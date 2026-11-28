@@ -1,0 +1,402 @@
+# MDDS Phase 02 Closure Audit
+
+Audit date: 2026-11-28
+
+## Scope and result
+
+This was a read-only repository, remote, conflict, and database audit. The only workspace file created by this audit is this report. No conflict file, remote configuration, database, index, branch, or commit was changed. A temporary bare Git object store under the system temp directory was used to compare history and then removed. No database row values or environment-variable values were displayed.
+
+**Closure result:** Phase 02 code was previously accepted provisionally, but repository closure is not safe yet. A merge is still in progress against a cached branch from a configured URL that now returns 404. The expected repository has the same MDDS source lineage by file content but has no shared Git ancestry with this checkout. The current SQLite file and merge stages contain different user/prediction rows; two snapshots have 51 orphaned prediction references.
+
+## 1. Git state
+
+Current HEAD is a9484221e265a2c206cd404b32f0a93790098b24 on main. The branch tracks origin/main and is reported as 1 commit ahead and 4 behind the cached tracking ref. MERGE_HEAD exists and is 4e74ffe81cf20f211ca24e427fa42b3ef085acf3, matching the cached origin/main merge target. This is an in-progress merge, not merely a dirty worktree.
+
+There are **15 unresolved paths**: 1 application factory, 2 bytecode files, 8 page templates, 3 frontend static assets, and the database. The exact conflict-stage blob IDs are in the matrix and raw ls-files -u output below.
+
+
+| Unmerged path | Stage 1 (base) | Stage 2 (HEAD side) | Stage 3 (MERGE_HEAD side) |
+|---|---|---|---|
+| app/__init__.py | 0c3eb09568554a0ea58ef37252e884396570fefd | be4f03dccf85bac2fa9fb6047316a88553fc48dd | 47dae1fb290bb01e3982d0549f20605dcb2a0f19 |
+| app/__pycache__/__init__.cpython-313.pyc | 10eff4ee40a9213cde670e1ccd0b23b20c74c16c | 20b16ea5d3c90ae497f34949539dc99859e84d61 | 983126ee93407b68e288d762dfc64c52c7a519a5 |
+| app/__pycache__/routes.cpython-313.pyc | 5344ae0830677faf5d5a889908cbfd323484dfcd | 08f38c9fc157c30e34058a87608de0a9ac08f248 | fbd0cd5441efdc33669f5ae137a8edb9f3264f17 |
+| app/ui/pages/brain_tumor.html | 09c8136eee29f35e2c05857c3e654986c30f6225 | 5221727a70ce9d6015ee5b7705a291072620f9a6 | 248cb9ee785053fb9870b766ef9e9e630b75214f |
+| app/ui/pages/chatbot.html | e5d13c088330803b838dd82a18feaa24cb74fb7c | 9be3455b9f78461c26103f7b2d0ea89212d4a9e7 | f2ce67313c16142ab59025b724c1c8f7febe3746 |
+| app/ui/pages/dashboard.html | adcb114b94ecb366ad0db7b475fe81f52a0549d7 | 57aa7db19ae87a256d80165e8c34ab1d1e93aad3 | deeeee47d6ce77f6ab08a44985af14da12cf983b |
+| app/ui/pages/heart_disease.html | 250aed4b44c48b1b035ba8f0c0c03f2cdff84a8f | 4c1c66f2b7e4c020062ff8ba4c759d81be8c84af | 71d084a8ada879a91d695634ab1b72e19bcd827b |
+| app/ui/pages/login.html | 1d75474301526c647102f98b3d004d524fc941ed | 8e835e95a682cfd295e8bb75b4fb1a941b524d5d | 330dc7f708a8cfe0ba3b6d58f892730d259f761a |
+| app/ui/pages/register.html | 63e5fcbb4dec0d3e438725f978abc7c1c4699ca2 | 9318f0b176509dee9de3f64ef9a6fda0efed4d16 | 58aa2710da236fa6698fad4ed298ee657a6feef4 |
+| app/ui/pages/settings.html | d297ad51584a1d7bbfd2a60ceecad2ecafb4b1aa | d794b07f9780da800f660710e2112d567f94dca4 | 388f124d3319a6adc6c6dc4067350d59577d996c |
+| app/ui/pages/welcome.html | 1de5feb7a228c84a1397b5f870be41d7e3f7b11f | c7e10c1bc06c5901562a8d81da04e0725dccb632 | 2f470f9b3eb7e4a3b3868b7042b1bc3f276f229b |
+| app/ui/static/js/app.js | ? | 931a6a89e17318436b65c0e9fbbfccef8223db4b | e5a788b3b47d20eabbf2c09f10f2eb9b44eb308d |
+| app/ui/static/js/interactive-grid.js | ? | 1d7f93fd8ca573b076395639fad56a587a089be8 | 3bb0ec9df001502a350619fb3ab18fb54de80537 |
+| app/ui/static/styles/main.css | ? | 87dd7cd2904c9aaf98acd3384c90c4ad4c5a9156 | 894b2f7fbb53857cdad15b9b9ae33b99919691f2 |
+| instance/app.db | 86f49b5b5fea8eeb1c3bf0e778b0dfc189d60af5 | c2c86fce5ca224b3ffe95e72d0469f4bc61bc678 | 00721b7676eb9c714223a24a06776746578f7851 |
+
+For the text conflicts, stage 2 and stage 3 of all eight page templates have identical text after CRLF/LF normalization. Their current worktree files also contain the previously accepted Phase 02 edits, which must remain part of any resolution. The three static assets have no stage 1 because they are add/add conflicts; their stage 2 and stage 3 text is identical after newline normalization.
+
+The application factory is genuinely divergent. Stage 2 has a placeholder CSRF helper and legacy chatbot formatting (normalizes literal br tags and strips Markdown bold) but does not escape HTML. Stage 3 escapes HTML and initializes Flask-WTF CSRF, but still hardcodes the secret key and disables default CSRF checking. The accepted Phase 02 worktree version has additional environment-based configuration and CSRF hardening. A resolution must preserve those improvements and deliberately decide whether to retain the legacy text-formatting behavior while applying HTML escaping.
+
+The two unresolved pyc files are generated bytecode for Python 3.13, not source. Their stage blobs are preserved in the index. Do not choose or delete them until a copy/hash manifest has been made and the exact tracking cleanup is approved.
+
+### Modified .env and staged stylesheet deletion
+
+The .env file is tracked in HEAD. Its index content matches HEAD, while the worktree differs only in the value assigned to GROQ_API_KEY; the value is intentionally omitted from this report. The current .gitignore rule does not stop Git tracking a file already in history. Do not stage or publish this file. If a committed value was a live credential, rotate it through the provider.
+
+The existing staged deletion is app/ui/styles/main.css: its HEAD blob is 34,353 bytes (SHA-256 de944567b868c58e1a6b62b7873b58514ef77565bf41e12dc90a7de88f951918), and the worktree path is absent. It is a different file from the referenced stylesheet and is not byte/text-equivalent to it. Flask serves from app/ui/static; all eight pages refer to static/styles/main.css. Preserve the staged deletion unless the owner explicitly asks to restore that old path.
+
+The requested app/ui/static/css/main.css path does not exist in the index or worktree. The actual conflicted and referenced asset is app/ui/static/styles/main.css.
+
+## 2. GitHub remote verification
+
+Configured origin is https://github.com/MahmoudNagiubX/Multi-Disease-Detection-Application.git. A read-only ls-remote attempt returned ?Repository not found.? The user-specified https://github.com/MahmoudNagiubX/Multi-Disease-Detection-System.git exists; its main and HEAD both resolve to 123978e220ba30027842ae61037615697f02cfb1.
+
+The current merge target is the cached origin/main commit 4e74ffe, not the user-specified repository head. The local HEAD is a948422. The isolated history comparison found:
+
+- Local main versus expected main: 12 local-only commits and 17 expected-only commits; git merge-base found no common ancestor.
+- Cached origin/main versus expected main: 15 origin-only commits and 17 expected-only commits; no common ancestor.
+- Local source tree: 7,325 tracked paths; expected tree: 100 paths. They share 80 path names, and 54 shared paths have identical Git blobs, including core Flask modules, the heart dataset, model code, templates, and training code. The local tree also tracks node_modules and substantially more dataset/artifact paths.
+
+Conclusion: this is recognizably the same MDDS codebase by source content, but this checkout is not an ancestor/descendant of the expected remote history. It contains 12 commits not reachable from the expected main. The configured URL mismatch explains why the active merge targets the wrong cached tracking branch; the local metadata cannot establish why that URL was originally configured. Do not merge unrelated histories or push this branch as-is.
+
+No origin change, pull, commit, or push was performed. The expected remote was read into a temporary isolated object store only for ancestry comparison; that store was removed.
+
+## 3. Database findings
+
+The four inspected snapshots were read as bytes and deserialized into in-memory SQLite connections. The original instance/app.db was not opened by the application and was not written. Each snapshot returned integrity_check = ok. No patient/user row values were read into output.
+
+All four snapshots have the same users, prediction_logs, and chat_logs schema, matching the current DatabaseManager table definitions. PRAGMA user_version and application_id are both 0: the project has no explicit schema/migration version. init_db uses CREATE TABLE IF NOT EXISTS only; it creates missing tables but cannot repair ownership references or migrate changed columns.
+
+| Snapshot | Git blob / SHA-256 | Users | Prediction rows | Chat rows | integrity_check | FK violations |
+|---|---|---:|---:|---:|---|---:|
+| Stage 1 base | 86f49b5b5fea8eeb1c3bf0e778b0dfc189d60af5 / 7666d87199dfd9e33a33f37e7412b91264bffedb9b2199b1c64f339b86d7d1ce | 1 | 48 | 0 | ok | 0 |
+| Stage 2, current HEAD side | c2c86fce5ca224b3ffe95e72d0469f4bc61bc678 / 6b72833e05f22fca8874a5c147aef305038184ad9e09e97a21a40a83c71d6d65 | 0 | 51 | 0 | ok | 51 |
+| Stage 3, merge-target side | 00721b7676eb9c714223a24a06776746578f7851 / caa108fda608a2068764ecd52335dad362fb19993e0adc626a29cffd826464df | 3 | 62 | 0 | ok | 0 |
+| Current worktree | not yet indexed / 0f28ef4a869dadabaaa23d11e219d133dfe737e3d27fa7811656df5e2f6e7ad4 | 1 | 54 | 0 | ok | 51 |
+
+The worktree is not identical to either index database version. Safe in-memory row comparisons showed that stage 1 and stage 3 share 1 exact user row and 45 prediction rows; stage 1 has 3 prediction rows not in stage 3. Stage 2 and the worktree share 51 exact prediction rows, with 3 additional worktree predictions, but stage 2 has no users and the worktree has one different user row. Stage 3 and the worktree share 45 prediction rows and no identical user row. These are counts only; no record values were emitted.
+
+The database files are structurally readable and the schema is compatible, but referential ownership is not sound in stage 2 or the current worktree. Stage 3 passes its foreign-key check but is not a superset of the base/worktree records. No single version can be selected as authoritative from integrity checks or row counts alone. Existing rows are recoverable from each intact snapshot, but orphaned prediction ownership must be reconciled without guessing user identity.
+
+### Safe backup and migration plan (not executed)
+
+1. Stop the application and create a restricted-access, timestamped backup directory outside the repository. Copy the current database as raw bytes and export stage 1, 2, and 3 directly from the Git index; record SHA-256 hashes and retain the source blob IDs.
+2. Validate the copied files with SQLite integrity_check, foreign_key_check, schema, and row counts. Preserve the stage 2/worktree copies unchanged even though they have orphan references.
+3. Ask the owner to choose a canonical user/account source and approve a record-ownership mapping. Do not delete, relink, deduplicate, or merge rows based only on IDs/counts.
+4. Build a candidate database at a new path, combining only approved rows and preserving source IDs or explicitly remapping foreign keys. Require zero FK violations and successful application read-only/functional checks before considering replacement.
+5. Keep the original and all four source snapshots until the candidate is approved. Replace the configured database only as a separate, approved operation with a second verified backup.
+
+## 4. Frontend findings
+
+All eight page templates link to /static/styles/main.css, which maps to app/ui/static/styles/main.css under the Flask static folder. The asked-for static/css path is absent. The three stage assets have identical text after newline normalization, so their two conflict sides do not contain competing feature edits.
+
+The current worktree files still contain literal conflict markers at lines 1, 179, and 357 in app.js; lines 1, 259, and 517 in interactive-grid.js; and lines 1, 664, and 1327 in main.css. Node --check passes for each stage-2 JavaScript asset but fails on each current worktree JavaScript file at the leading conflict marker. Thus the frontend is not currently reliable. The exact staged asset content is syntactically valid JavaScript and should be recoverable without redesign; a browser smoke check is still required after an approved resolution. The CSS conflict likewise must be reduced to one copy before browser verification.
+
+## 5. Proposed minimal resolution steps
+
+1. Snapshot the current index, all conflicted worktree files, modified/staged files, and untracked assets outside the repository; hash the snapshot before changing merge state.
+2. Decide whether to finish or abandon the in-progress merge whose MERGE_HEAD is 4e74ffe. Do not continue it as an integration with the expected repository.
+3. Preserve the accepted Phase 02 worktree implementation. Manually reconcile app/__init__.py; retain its environment-based secret, real CSRF protection, and escaping, plus any still-required legacy chatbot formatting. Keep current Phase 02 template changes. For the three static files, remove only the conflict wrappers while retaining the identical common text. Handle the two pyc conflicts only after preserving their blobs; prefer a precise generated-file cleanup over keeping machine-specific bytecode, if approved.
+4. Keep the staged deletion of app/ui/styles/main.css as-is unless the owner requests restoration. Do not confuse it with app/ui/static/styles/main.css.
+5. After a separately approved database backup and ownership decision, create and validate a new candidate database; do not repair the current file in place.
+6. After remote confirmation, update origin to the expected URL only with approval. Because histories are unrelated, select a safe integration route (for example, a separate clone/branch and reviewed file/commit transfer); do not use unrelated-history merge or force push.
+7. Once conflicts are resolved, rerun tests and verify login, stylesheet/JavaScript loading, and core pages in a browser using the approved candidate database.
+
+## 6. Remaining risks
+
+- Merge is active against a stale cached origin/main from a URL that currently returns 404.
+- The expected repository and local branch have no common Git ancestor; local commits and uncommitted work need a deliberate preservation/integration strategy.
+- Database user ownership is inconsistent in two snapshots; counts do not establish which snapshot or user identity is authoritative.
+- The tracked .env may contain a previously committed live credential; the value was not displayed.
+- Current static worktree assets contain conflict markers; frontend route responses alone do not establish working behavior.
+- The local repository tracks thousands of extra files, including node_modules and dataset/artifact paths; broad cleanup would risk user work and was not attempted.
+
+## 7. Actions requiring approval
+
+Before any follow-up changes, approve these decisions explicitly:
+
+1. Whether the expected System repository is the destination and whether origin may be changed to it.
+2. Whether to finish or abandon the current merge against cached commit 4e74ffe, after a verified snapshot.
+3. The database canonical source and policy for reconciling orphaned predictions with accounts; this is required before changing or replacing instance/app.db.
+4. Exact cleanup of the two conflicted pyc files and whether the existing staged deletion of app/ui/styles/main.css should remain.
+5. Removing .env from Git tracking while retaining the local file; rotate the credential if a committed value was live.
+
+This audit made no such changes. The following appendix records the exact Git command output captured before this report was written. The report is inside the already-untracked docs directory, so porcelain v2 continues to show that directory as untracked.
+
+### git status --porcelain=v2
+
+```text
+1 .M N... 100644 100644 100644 c2b9f3aa51f9859c64debcdf4830e2828b2e6a85 c2b9f3aa51f9859c64debcdf4830e2828b2e6a85 .env
+1 .M N... 100644 100644 100644 23491b462f373287afb07ecff84c22373a5d003e 23491b462f373287afb07ecff84c22373a5d003e .gitignore
+1 AM N... 000000 100644 100644 0000000000000000000000000000000000000000 9553affba900d00451ba8fba68fc3086acea149e app/__pycache__/__init__.cpython-311.pyc
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 fb10d8296cb70d32fba2fe5e779ac6a2ec1dbe89 app/__pycache__/routes.cpython-311.pyc
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 73599f2223e221c4a86b2d7e2f096fc58b7ac5eb app/core/managers/__pycache__/database_manager.cpython-311.pyc
+1 MM N... 100644 100644 100644 f169c82c8655e521a50b8484dd786f2219c1b3ab 0e3161cce96e22037644e32b0a8f240244b3cb41 app/core/managers/__pycache__/database_manager.cpython-313.pyc
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 7252ddac2556dc54d62f95a2d6bda7996cef6020 app/core/managers/__pycache__/model_manager.cpython-311.pyc
+1 MM N... 100644 100644 100644 3a824d989bad24e656d2160507da4d189d833df5 14ca5fba1e7005a24ff8439cc13012c9b4619bec app/core/managers/__pycache__/model_manager.cpython-313.pyc
+1 .M N... 100644 100644 100644 791963611d793305c645e7bdcfef6dbcbacb5f75 791963611d793305c645e7bdcfef6dbcbacb5f75 app/core/managers/database_manager.py
+1 .M N... 100644 100644 100644 5cda0b07c8f478c75f345468da4ec9bfab4e1cea 5cda0b07c8f478c75f345468da4ec9bfab4e1cea app/core/managers/model_manager.py
+1 MM N... 100644 100644 100644 d4ecd1f2a95b80c66d758460c880dadf188d14e4 75aad67ff8963c7b1a0a31f97829fd7bd2d23c0f app/models/__pycache__/base_model.cpython-313.pyc
+1 MM N... 100644 100644 100644 e3ecd8f44dd91f2e1bfe35d32328f3b9a6f25c80 d17842cba638fd4914a41d1816d8da29007d2d9e app/models/brain/__pycache__/brain_tumor_model.cpython-313.pyc
+1 MM N... 100644 100644 100644 d4e9f495bd7b727350ee77b3d14fbf858fa80617 39bd15e70d346f7c355a51b3da5680859f24a4e1 app/models/brain/brain_tumor_model.py
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 77cdda0c8ddfe82e0c90108daed24b07a3b7b906 app/models/heart/__pycache__/heart_disease_model.cpython-311.pyc
+1 MM N... 100644 100644 100644 6a89e6728a128949030f9ae1a5263e502456429e 4be855337bc6b9ce56b16f7cc2e40be7dffd68a3 app/models/heart/__pycache__/heart_disease_model.cpython-313.pyc
+1 MM N... 100644 100644 100644 ded016e016b2e0881178ed6d39a85f883ea37e5b 3ebcfc01f2962d82c763a9c8a2855de564a2cc04 app/models/heart/heart_disease_model.py
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 543e4aaf599dff1586968d4d67a98eb0ab8a0e42 app/models/user/__pycache__/user.cpython-311.pyc
+1 MM N... 100644 100644 100644 d3dbc71fcc023efd6f51a0e32c1eb28689d86ae0 195f49b2c49ebb0b85522ae0ecea787e306ffd86 app/models/user/__pycache__/user.cpython-313.pyc
+1 .M N... 100644 100644 100644 53a1f5522faaf646253bfc988df39886a042cd95 53a1f5522faaf646253bfc988df39886a042cd95 app/routes.py
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 app/services/__init__.py
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 30e2ec22d7fda0db95bb30ea780cc1b4229ced80 app/services/__pycache__/__init__.cpython-311.pyc
+1 MM N... 100644 100644 100644 1430c55ffd9314c725cd31c74d2414b02fcc8015 a333236a10f4383d7033e1757a4fc4eabadd3001 app/services/__pycache__/__init__.cpython-313.pyc
+1 M. N... 100644 100644 100644 e6d084393d4af6d739efe67f97d0d5c816f12cb4 fd68395bf968182eae677eeba1cd433ce6137385 app/services/__pycache__/base_service.cpython-313.pyc
+1 MM N... 100644 100644 100644 328c221167e602ee14eb87b5df77c74aebe06ae2 e60b7fa041ffe1b708deba9ab71aaf07d789bcc7 app/services/authentication/__pycache__/auth_service.cpython-313.pyc
+1 MM N... 100644 100644 100644 0fdd6cd46e0f1987bfc2e8f4fe9324b06d9fc9c9 aab554d59c6358039ca5fd7c1abffedb503ba782 app/services/authentication/auth_service.py
+1 MM N... 100644 100644 100644 5835f1b016d3adad784ebe0787022c20fb8df6ea 82b05bc14e3e36ca178e98edde1dd56030b4c6be app/services/chatbot/__pycache__/chatbot_service.cpython-313.pyc
+1 MM N... 100644 100644 100644 d7279288666964c069adc97cb1f6f9920708cf90 6e4b45ebcbe0c15a4be8e40ef9998a1bccbd2b48 app/services/chatbot/chatbot_service.py
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 897c7bd7f3945fde42284b2defa0522895907a3e app/services/prediction/__pycache__/prediction_service.cpython-311.pyc
+1 MM N... 100644 100644 100644 8e744b33e595eb3f5c5cb65d4b7add40ae595895 7334f8532b4c975b0cf02ff61ff6f91abb4592d0 app/services/prediction/__pycache__/prediction_service.cpython-313.pyc
+1 MM N... 100644 100644 100644 9af3ff81e5bd018ce673a029c0281dbd84caf29f 1e1fcc2e40db9c6cdda76f77a9de92089976374f app/services/prediction/prediction_service.py
+1 MM N... 100644 100644 100644 b1f1751f2d0ffe244d4f7b381b3aa9f8d6ffb6b3 1cf0194c42f74d91508fbc5ba88641d401947bb5 app/services/report/__pycache__/report_service.cpython-313.pyc
+1 MM N... 100644 100644 100644 c0a6966bbbe895f2aa5d004f821d883816ed4d37 5d7a8cd803550d59510144d47d7743c42a089625 app/services/report/report_service.py
+1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 a93789301930a6dec3b7ec29b6157f89ee9f9740 app/services/user_settings/__pycache__/user_settings_service.cpython-311.pyc
+1 MM N... 100644 100644 100644 d9670e4de11db8c752732c8608cee53226837b9d fbfad387e65ad029b43b7f537cc88f9668f87be1 app/services/user_settings/__pycache__/user_settings_service.cpython-313.pyc
+1 MM N... 100644 100644 100644 2a5c49288a5fc43557f0d33a51c09a2e144da0d0 561f92d7c2c76f0d4e2e89cd410361c4d4e6cab5 app/services/user_settings/user_settings_service.py
+1 D. N... 100644 000000 000000 73fe40e29de0b60e2058ddccc4f64ad5b342aa96 0000000000000000000000000000000000000000 app/ui/styles/main.css
+1 M. N... 100644 100644 100644 413eab85b28765fd09e047da2570d166d3312eb9 dbf706e67355dc9d120456de366b633ff0c3d5e0 model_training/heart_disease/train_heart_model.py
+1 AM N... 000000 100644 100644 0000000000000000000000000000000000000000 c6cd0323cb61e84d1f8f2a6b1a4591f6069be155 requirements.txt
+1 MM N... 100644 100644 100644 48eef959b82cc7d2ac2598d979773d1980991162 2b3315bbdb32404059d8722c7d76a4df052da26e run.py
+u UU N... 100644 100644 100644 100644 0c3eb09568554a0ea58ef37252e884396570fefd be4f03dccf85bac2fa9fb6047316a88553fc48dd 47dae1fb290bb01e3982d0549f20605dcb2a0f19 app/__init__.py
+u UU N... 100644 100644 100644 100644 10eff4ee40a9213cde670e1ccd0b23b20c74c16c 20b16ea5d3c90ae497f34949539dc99859e84d61 983126ee93407b68e288d762dfc64c52c7a519a5 app/__pycache__/__init__.cpython-313.pyc
+u UU N... 100644 100644 100644 100644 5344ae0830677faf5d5a889908cbfd323484dfcd 08f38c9fc157c30e34058a87608de0a9ac08f248 fbd0cd5441efdc33669f5ae137a8edb9f3264f17 app/__pycache__/routes.cpython-313.pyc
+u UU N... 100644 100644 100644 100644 09c8136eee29f35e2c05857c3e654986c30f6225 5221727a70ce9d6015ee5b7705a291072620f9a6 248cb9ee785053fb9870b766ef9e9e630b75214f app/ui/pages/brain_tumor.html
+u UU N... 100644 100644 100644 100644 e5d13c088330803b838dd82a18feaa24cb74fb7c 9be3455b9f78461c26103f7b2d0ea89212d4a9e7 f2ce67313c16142ab59025b724c1c8f7febe3746 app/ui/pages/chatbot.html
+u UU N... 100644 100644 100644 100644 adcb114b94ecb366ad0db7b475fe81f52a0549d7 57aa7db19ae87a256d80165e8c34ab1d1e93aad3 deeeee47d6ce77f6ab08a44985af14da12cf983b app/ui/pages/dashboard.html
+u UU N... 100644 100644 100644 100644 250aed4b44c48b1b035ba8f0c0c03f2cdff84a8f 4c1c66f2b7e4c020062ff8ba4c759d81be8c84af 71d084a8ada879a91d695634ab1b72e19bcd827b app/ui/pages/heart_disease.html
+u UU N... 100644 100644 100644 100644 1d75474301526c647102f98b3d004d524fc941ed 8e835e95a682cfd295e8bb75b4fb1a941b524d5d 330dc7f708a8cfe0ba3b6d58f892730d259f761a app/ui/pages/login.html
+u UU N... 100644 100644 100644 100644 63e5fcbb4dec0d3e438725f978abc7c1c4699ca2 9318f0b176509dee9de3f64ef9a6fda0efed4d16 58aa2710da236fa6698fad4ed298ee657a6feef4 app/ui/pages/register.html
+u UU N... 100644 100644 100644 100644 d297ad51584a1d7bbfd2a60ceecad2ecafb4b1aa d794b07f9780da800f660710e2112d567f94dca4 388f124d3319a6adc6c6dc4067350d59577d996c app/ui/pages/settings.html
+u UU N... 100644 100644 100644 100644 1de5feb7a228c84a1397b5f870be41d7e3f7b11f c7e10c1bc06c5901562a8d81da04e0725dccb632 2f470f9b3eb7e4a3b3868b7042b1bc3f276f229b app/ui/pages/welcome.html
+u AA N... 000000 100644 100644 100644 0000000000000000000000000000000000000000 931a6a89e17318436b65c0e9fbbfccef8223db4b e5a788b3b47d20eabbf2c09f10f2eb9b44eb308d app/ui/static/js/app.js
+u AA N... 000000 100644 100644 100644 0000000000000000000000000000000000000000 1d7f93fd8ca573b076395639fad56a587a089be8 3bb0ec9df001502a350619fb3ab18fb54de80537 app/ui/static/js/interactive-grid.js
+u AA N... 000000 100644 100644 100644 0000000000000000000000000000000000000000 87dd7cd2904c9aaf98acd3384c90c4ad4c5a9156 894b2f7fbb53857cdad15b9b9ae33b99919691f2 app/ui/static/styles/main.css
+u UU N... 100644 100644 100644 100644 86f49b5b5fea8eeb1c3bf0e778b0dfc189d60af5 c2c86fce5ca224b3ffe95e72d0469f4bc61bc678 00721b7676eb9c714223a24a06776746578f7851 instance/app.db
+? .env.example
+? Project Video Arabic Version.mp4
+? README.md
+? app/ui/static/uploads/brain/Screenshot_2025-12-16_100809.png
+? app/ui/static/uploads/brain/Screenshot_2025-12-16_102040.png
+? docs/
+? requirements-dev.txt
+? tests/
+```
+
+### git ls-files -u
+
+```text
+100644 0c3eb09568554a0ea58ef37252e884396570fefd 1	app/__init__.py
+100644 be4f03dccf85bac2fa9fb6047316a88553fc48dd 2	app/__init__.py
+100644 47dae1fb290bb01e3982d0549f20605dcb2a0f19 3	app/__init__.py
+100644 10eff4ee40a9213cde670e1ccd0b23b20c74c16c 1	app/__pycache__/__init__.cpython-313.pyc
+100644 20b16ea5d3c90ae497f34949539dc99859e84d61 2	app/__pycache__/__init__.cpython-313.pyc
+100644 983126ee93407b68e288d762dfc64c52c7a519a5 3	app/__pycache__/__init__.cpython-313.pyc
+100644 5344ae0830677faf5d5a889908cbfd323484dfcd 1	app/__pycache__/routes.cpython-313.pyc
+100644 08f38c9fc157c30e34058a87608de0a9ac08f248 2	app/__pycache__/routes.cpython-313.pyc
+100644 fbd0cd5441efdc33669f5ae137a8edb9f3264f17 3	app/__pycache__/routes.cpython-313.pyc
+100644 09c8136eee29f35e2c05857c3e654986c30f6225 1	app/ui/pages/brain_tumor.html
+100644 5221727a70ce9d6015ee5b7705a291072620f9a6 2	app/ui/pages/brain_tumor.html
+100644 248cb9ee785053fb9870b766ef9e9e630b75214f 3	app/ui/pages/brain_tumor.html
+100644 e5d13c088330803b838dd82a18feaa24cb74fb7c 1	app/ui/pages/chatbot.html
+100644 9be3455b9f78461c26103f7b2d0ea89212d4a9e7 2	app/ui/pages/chatbot.html
+100644 f2ce67313c16142ab59025b724c1c8f7febe3746 3	app/ui/pages/chatbot.html
+100644 adcb114b94ecb366ad0db7b475fe81f52a0549d7 1	app/ui/pages/dashboard.html
+100644 57aa7db19ae87a256d80165e8c34ab1d1e93aad3 2	app/ui/pages/dashboard.html
+100644 deeeee47d6ce77f6ab08a44985af14da12cf983b 3	app/ui/pages/dashboard.html
+100644 250aed4b44c48b1b035ba8f0c0c03f2cdff84a8f 1	app/ui/pages/heart_disease.html
+100644 4c1c66f2b7e4c020062ff8ba4c759d81be8c84af 2	app/ui/pages/heart_disease.html
+100644 71d084a8ada879a91d695634ab1b72e19bcd827b 3	app/ui/pages/heart_disease.html
+100644 1d75474301526c647102f98b3d004d524fc941ed 1	app/ui/pages/login.html
+100644 8e835e95a682cfd295e8bb75b4fb1a941b524d5d 2	app/ui/pages/login.html
+100644 330dc7f708a8cfe0ba3b6d58f892730d259f761a 3	app/ui/pages/login.html
+100644 63e5fcbb4dec0d3e438725f978abc7c1c4699ca2 1	app/ui/pages/register.html
+100644 9318f0b176509dee9de3f64ef9a6fda0efed4d16 2	app/ui/pages/register.html
+100644 58aa2710da236fa6698fad4ed298ee657a6feef4 3	app/ui/pages/register.html
+100644 d297ad51584a1d7bbfd2a60ceecad2ecafb4b1aa 1	app/ui/pages/settings.html
+100644 d794b07f9780da800f660710e2112d567f94dca4 2	app/ui/pages/settings.html
+100644 388f124d3319a6adc6c6dc4067350d59577d996c 3	app/ui/pages/settings.html
+100644 1de5feb7a228c84a1397b5f870be41d7e3f7b11f 1	app/ui/pages/welcome.html
+100644 c7e10c1bc06c5901562a8d81da04e0725dccb632 2	app/ui/pages/welcome.html
+100644 2f470f9b3eb7e4a3b3868b7042b1bc3f276f229b 3	app/ui/pages/welcome.html
+100644 931a6a89e17318436b65c0e9fbbfccef8223db4b 2	app/ui/static/js/app.js
+100644 e5a788b3b47d20eabbf2c09f10f2eb9b44eb308d 3	app/ui/static/js/app.js
+100644 1d7f93fd8ca573b076395639fad56a587a089be8 2	app/ui/static/js/interactive-grid.js
+100644 3bb0ec9df001502a350619fb3ab18fb54de80537 3	app/ui/static/js/interactive-grid.js
+100644 87dd7cd2904c9aaf98acd3384c90c4ad4c5a9156 2	app/ui/static/styles/main.css
+100644 894b2f7fbb53857cdad15b9b9ae33b99919691f2 3	app/ui/static/styles/main.css
+100644 86f49b5b5fea8eeb1c3bf0e778b0dfc189d60af5 1	instance/app.db
+100644 c2c86fce5ca224b3ffe95e72d0469f4bc61bc678 2	instance/app.db
+100644 00721b7676eb9c714223a24a06776746578f7851 3	instance/app.db
+```
+
+### git branch -vv
+
+```text
+* main a948422 [origin/main: ahead 1, behind 4] Final Changes
+```
+
+### git remote -v
+
+```text
+origin	https://github.com/MahmoudNagiubX/Multi-Disease-Detection-Application.git (fetch)
+origin	https://github.com/MahmoudNagiubX/Multi-Disease-Detection-Application.git (push)
+```
+
+### git log --all --oneline --decorate -15
+
+```text
+a948422 (HEAD -> main) Final Changes
+4e74ffe (origin/main, origin/HEAD) Delete ui directory
+cf88f6f Add files via upload
+10e862e Add files via upload
+1c83563 added new files
+17a8558 Ui Error Update
+d969afe Inheritance Add
+a39f1ab Clean commit without secrets
+3ac1d93 Edit
+c0776f5 Delete Unneeded
+b9f45b0 Unwanted Files Deleted
+199e8ae CSS Done
+30dc705 HTML Done
+17943b1 NLP Done
+ee714af Handling Errors Done
+```
+
+### git diff --cached --name-status
+
+```text
+U	app/__init__.py
+A	app/__pycache__/__init__.cpython-311.pyc
+U	app/__pycache__/__init__.cpython-313.pyc
+A	app/__pycache__/routes.cpython-311.pyc
+U	app/__pycache__/routes.cpython-313.pyc
+A	app/core/managers/__pycache__/database_manager.cpython-311.pyc
+M	app/core/managers/__pycache__/database_manager.cpython-313.pyc
+A	app/core/managers/__pycache__/model_manager.cpython-311.pyc
+M	app/core/managers/__pycache__/model_manager.cpython-313.pyc
+M	app/models/__pycache__/base_model.cpython-313.pyc
+M	app/models/brain/__pycache__/brain_tumor_model.cpython-313.pyc
+M	app/models/brain/brain_tumor_model.py
+A	app/models/heart/__pycache__/heart_disease_model.cpython-311.pyc
+M	app/models/heart/__pycache__/heart_disease_model.cpython-313.pyc
+M	app/models/heart/heart_disease_model.py
+A	app/models/user/__pycache__/user.cpython-311.pyc
+M	app/models/user/__pycache__/user.cpython-313.pyc
+A	app/services/__init__.py
+A	app/services/__pycache__/__init__.cpython-311.pyc
+M	app/services/__pycache__/__init__.cpython-313.pyc
+M	app/services/__pycache__/base_service.cpython-313.pyc
+M	app/services/authentication/__pycache__/auth_service.cpython-313.pyc
+M	app/services/authentication/auth_service.py
+M	app/services/chatbot/__pycache__/chatbot_service.cpython-313.pyc
+M	app/services/chatbot/chatbot_service.py
+A	app/services/prediction/__pycache__/prediction_service.cpython-311.pyc
+M	app/services/prediction/__pycache__/prediction_service.cpython-313.pyc
+M	app/services/prediction/prediction_service.py
+M	app/services/report/__pycache__/report_service.cpython-313.pyc
+M	app/services/report/report_service.py
+A	app/services/user_settings/__pycache__/user_settings_service.cpython-311.pyc
+M	app/services/user_settings/__pycache__/user_settings_service.cpython-313.pyc
+M	app/services/user_settings/user_settings_service.py
+U	app/ui/pages/brain_tumor.html
+U	app/ui/pages/chatbot.html
+U	app/ui/pages/dashboard.html
+U	app/ui/pages/heart_disease.html
+U	app/ui/pages/login.html
+U	app/ui/pages/register.html
+U	app/ui/pages/settings.html
+U	app/ui/pages/welcome.html
+U	app/ui/static/js/app.js
+U	app/ui/static/js/interactive-grid.js
+U	app/ui/static/styles/main.css
+D	app/ui/styles/main.css
+U	instance/app.db
+M	model_training/heart_disease/train_heart_model.py
+A	requirements.txt
+M	run.py
+```
+
+### git diff --name-status
+
+```text
+M	.env
+M	.gitignore
+U	app/__init__.py
+M	app/__init__.py
+M	app/__pycache__/__init__.cpython-311.pyc
+U	app/__pycache__/__init__.cpython-313.pyc
+M	app/__pycache__/__init__.cpython-313.pyc
+U	app/__pycache__/routes.cpython-313.pyc
+M	app/__pycache__/routes.cpython-313.pyc
+M	app/core/managers/__pycache__/database_manager.cpython-313.pyc
+M	app/core/managers/__pycache__/model_manager.cpython-313.pyc
+M	app/core/managers/database_manager.py
+M	app/core/managers/model_manager.py
+M	app/models/__pycache__/base_model.cpython-313.pyc
+M	app/models/brain/__pycache__/brain_tumor_model.cpython-313.pyc
+M	app/models/brain/brain_tumor_model.py
+M	app/models/heart/__pycache__/heart_disease_model.cpython-313.pyc
+M	app/models/heart/heart_disease_model.py
+M	app/models/user/__pycache__/user.cpython-313.pyc
+M	app/routes.py
+M	app/services/__pycache__/__init__.cpython-313.pyc
+M	app/services/authentication/__pycache__/auth_service.cpython-313.pyc
+M	app/services/authentication/auth_service.py
+M	app/services/chatbot/__pycache__/chatbot_service.cpython-313.pyc
+M	app/services/chatbot/chatbot_service.py
+M	app/services/prediction/__pycache__/prediction_service.cpython-313.pyc
+M	app/services/prediction/prediction_service.py
+M	app/services/report/__pycache__/report_service.cpython-313.pyc
+M	app/services/report/report_service.py
+M	app/services/user_settings/__pycache__/user_settings_service.cpython-313.pyc
+M	app/services/user_settings/user_settings_service.py
+U	app/ui/pages/brain_tumor.html
+M	app/ui/pages/brain_tumor.html
+U	app/ui/pages/chatbot.html
+M	app/ui/pages/chatbot.html
+U	app/ui/pages/dashboard.html
+M	app/ui/pages/dashboard.html
+U	app/ui/pages/heart_disease.html
+M	app/ui/pages/heart_disease.html
+U	app/ui/pages/login.html
+M	app/ui/pages/login.html
+U	app/ui/pages/register.html
+M	app/ui/pages/register.html
+U	app/ui/pages/settings.html
+M	app/ui/pages/settings.html
+U	app/ui/pages/welcome.html
+U	app/ui/static/js/app.js
+M	app/ui/static/js/app.js
+U	app/ui/static/js/interactive-grid.js
+M	app/ui/static/js/interactive-grid.js
+U	app/ui/static/styles/main.css
+M	app/ui/static/styles/main.css
+U	instance/app.db
+M	instance/app.db
+M	requirements.txt
+M	run.py
+```
+
+### Read-only remote checks
+
+Expected repository HEAD and main:
+
+```text
+123978e220ba30027842ae61037615697f02cfb1	HEAD
+123978e220ba30027842ae61037615697f02cfb1	refs/heads/main
+```
+
+Configured origin result:
+
+```text
+remote: Repository not found.
+fatal: repository 'https://github.com/MahmoudNagiubX/Multi-Disease-Detection-Application.git/' not found
+```

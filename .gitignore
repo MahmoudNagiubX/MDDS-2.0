@@ -1,0 +1,55 @@
+﻿# Local secrets; keep only the placeholder template
+.env
+.env.*
+!.env.example
+
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Frontend dependencies and build output
+node_modules/
+dist/
+build/
+
+# Local databases (do not ignore the whole instance directory)
+instance/*.db
+instance/*.db-*
+instance/*.sqlite
+instance/*.sqlite3
+*.db
+*.sqlite
+*.sqlite3
+
+# Private uploads, patient data, generated reports, and temporary output
+uploads/
+private_uploads/
+patient_data/
+app/ui/uploads/
+app/ui/static/uploads/
+instance/uploads/
+reports/
+generated_reports/
+temp/
+tmp/
+
+# Raw datasets and model artifacts require separate approval
+raw_data/
+datasets/
+app/data/datasets/
+app/data/brain_mri/
+app/data/saved_models/
+
+# Local logs
+*.log

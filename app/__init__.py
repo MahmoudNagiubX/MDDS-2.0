@@ -1,0 +1,71 @@
+import logging
+import os
+import secrets
+from pathlib import Path
+from typing import Any
+
+from dotenv import load_dotenv
+from flask import Flask
+from flask_wtf.csrf import CSRFProtect
+from markupsafe import Markup, escape
+
+from .core.managers.database_manager import db_manager
+from .routes import main_bp
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+csrf = CSRFProtect()
+
+
+def nl2br(value: str | None) -> Markup:
+    """Convert newlines to HTML breaks for the chatbot template."""
+    if value is None:
+        return Markup("")
+    text = str(value).replace("<br />", "\n").replace("<br/>", "\n").replace("<br>", "\n")
+    lines = text.replace("**", "").split("\n")
+    return Markup("<br>\n").join(escape(line) for line in lines)
+
+
+def create_app(test_config: dict[str, Any] | None = None) -> Flask:
+    load_dotenv(PROJECT_ROOT / ".env", override=False)
+
+    app = Flask(
+        __name__,
+        template_folder="ui/pages",
+        static_folder="ui/static",
+        instance_path=str(PROJECT_ROOT / "instance"),
+    )
+
+    secret_key = (test_config or {}).get("SECRET_KEY") or os.getenv("SECRET_KEY")
+    if not secret_key:
+        secret_key = secrets.token_urlsafe(32)
+        logging.warning(
+            "SECRET_KEY is unset; using a temporary key. Configure SECRET_KEY "
+            "in the local environment for sessions that survive restarts."
+        )
+
+    app.config.update(
+        SECRET_KEY=secret_key,
+        DATABASE_PATH=os.getenv("DATABASE_PATH", str(PROJECT_ROOT / "instance" / "app.db")),
+        MAX_CONTENT_LENGTH=8 * 1024 * 1024,
+        WTF_CSRF_ENABLED=True,
+        WTF_CSRF_CHECK_DEFAULT=True,
+        WTF_CSRF_METHODS=["POST", "PUT", "PATCH", "DELETE"],
+        WTF_CSRF_TIME_LIMIT=3600,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "").lower() == "true",
+    )
+    if test_config:
+        app.config.update(test_config)
+
+    database_path = Path(app.config["DATABASE_PATH"]).expanduser()
+    if not database_path.is_absolute():
+        database_path = PROJECT_ROOT / database_path
+    db_manager.db_path = database_path
+
+    csrf.init_app(app)
+    app.jinja_env.filters["nl2br"] = nl2br
+    db_manager.init_db()
+    app.register_blueprint(main_bp)
+    return app
