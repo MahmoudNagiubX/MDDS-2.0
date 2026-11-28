@@ -1,0 +1,166 @@
+{
+  "dataset": "Cardiovascular Disease dataset v1",
+  "source": "https://www.kaggle.com/datasets/sulianova/cardiovascular-disease-dataset",
+  "task": "classification of recorded cardiovascular disease label",
+  "features": [
+    {
+      "name": "age_years",
+      "dtype": "numeric",
+      "unit": "years",
+      "description": "Source age in days divided by 365.25.",
+      "categories": null
+    },
+    {
+      "name": "gender",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "Source code: 1=female, 2=male.",
+      "categories": {
+        "1": "female",
+        "2": "male"
+      }
+    },
+    {
+      "name": "height",
+      "dtype": "numeric",
+      "unit": "cm",
+      "description": "Measured height.",
+      "categories": null
+    },
+    {
+      "name": "weight",
+      "dtype": "numeric",
+      "unit": "kg",
+      "description": "Measured weight.",
+      "categories": null
+    },
+    {
+      "name": "ap_hi",
+      "dtype": "numeric",
+      "unit": "mmHg",
+      "description": "Systolic blood pressure.",
+      "categories": null
+    },
+    {
+      "name": "ap_lo",
+      "dtype": "numeric",
+      "unit": "mmHg",
+      "description": "Diastolic blood pressure.",
+      "categories": null
+    },
+    {
+      "name": "cholesterol",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "1=normal, 2=above normal, 3=well above normal.",
+      "categories": {
+        "1": "normal",
+        "2": "above normal",
+        "3": "well above normal"
+      }
+    },
+    {
+      "name": "gluc",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "1=normal, 2=above normal, 3=well above normal.",
+      "categories": {
+        "1": "normal",
+        "2": "above normal",
+        "3": "well above normal"
+      }
+    },
+    {
+      "name": "smoke",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "0=no, 1=yes.",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      }
+    },
+    {
+      "name": "alco",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "0=no, 1=yes.",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      }
+    },
+    {
+      "name": "active",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "0=no, 1=yes.",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      }
+    },
+    {
+      "name": "bmi",
+      "dtype": "numeric",
+      "unit": "kg/m^2",
+      "description": "Weight divided by squared height in metres.",
+      "categories": null
+    },
+    {
+      "name": "pulse_pressure",
+      "dtype": "numeric",
+      "unit": "mmHg",
+      "description": "Systolic minus diastolic pressure.",
+      "categories": null
+    }
+  ],
+  "feature_order": [
+    "age_years",
+    "gender",
+    "height",
+    "weight",
+    "ap_hi",
+    "ap_lo",
+    "cholesterol",
+    "gluc",
+    "smoke",
+    "alco",
+    "active",
+    "bmi",
+    "pulse_pressure"
+  ],
+  "categorical_features": [
+    "gender",
+    "cholesterol",
+    "gluc",
+    "smoke",
+    "alco",
+    "active"
+  ],
+  "target": {
+    "name": "cardio",
+    "mapping": {
+      "0": "recorded absence",
+      "1": "recorded presence"
+    },
+    "interpretation": "Cross-sectional recorded label; not a prospective 5- or 10-year risk estimate."
+  },
+  "excluded_fields": {
+    "id": "Source record identifier; never a model feature."
+  },
+  "missing_value_policy": "Rows with missing or non-numeric required inputs are excluded and counted.",
+  "cleaning_rules": [
+    "Age must convert to 1 through 120 years.",
+    "Height and weight must be positive.",
+    "Systolic pressure must be 30-300 mmHg and diastolic pressure 20-300 mmHg.",
+    "Diastolic pressure greater than systolic pressure is rejected.",
+    "Source categorical encodings and the binary target are validated.",
+    "Valid unusual values are retained; pressure bounds target obvious unit/entry errors."
+  ],
+  "derived_features": {
+    "age_years": "age_days / 365.25",
+    "bmi": "weight_kg / (height_cm / 100)^2",
+    "pulse_pressure": "ap_hi - ap_lo"
+  }
+}

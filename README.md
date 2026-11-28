@@ -52,3 +52,17 @@ See [`models/README.md`](models/README.md) for exact expected filenames, destina
 
 Set `GROQ_API_KEY` in the private local `.env` file to enable chatbot requests. Do not send patient records or identifying information. The service is an informational prototype and does not diagnose or prescribe.
 
+## Dataset preparation (Phase 03)
+
+Dataset preparation uses an isolated Python 3.12 environment and keeps raw data, prepared rows, row-level manifests, and MRI quality-control images out of Git:
+
+```powershell
+py -3.12 -m venv .venv-training
+.\.venv-training\Scripts\python.exe -m pip install -r requirements-training.txt
+.\.venv-training\Scripts\python.exe model_training\prepare_datasets.py acquire
+.\.venv-training\Scripts\python.exe model_training\prepare_datasets.py prepare
+.\.venv-training\Scripts\python.exe -m pytest tests\test_dataset_preparation.py tests\test_brain_data_loaders.py -q
+```
+
+Source versions, checksums, cleaning rules, split policies, and dataset limitations are documented in [`docs/DATASETS.md`](docs/DATASETS.md). Preparation creates local files beneath `data/raw/`, `data/processed/`, and `data/manifests/`. No model training occurs in these commands.
+

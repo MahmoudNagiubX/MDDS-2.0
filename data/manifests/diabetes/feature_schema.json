@@ -1,0 +1,301 @@
+{
+  "dataset": "CDC Diabetes Health Indicators (UCI ID 891)",
+  "source": "https://archive.ics.uci.edu/dataset/891/cdc+diabetes+health+indicators",
+  "task": "Diabetes and Prediabetes Screening",
+  "feature_order": [
+    "HighBP",
+    "HighChol",
+    "CholCheck",
+    "BMI",
+    "Smoker",
+    "Stroke",
+    "HeartDiseaseorAttack",
+    "PhysActivity",
+    "Fruits",
+    "Veggies",
+    "HvyAlcoholConsump",
+    "AnyHealthcare",
+    "NoDocbcCost",
+    "GenHlth",
+    "MentHlth",
+    "PhysHlth",
+    "DiffWalk",
+    "Sex",
+    "Age",
+    "Education",
+    "Income"
+  ],
+  "features": [
+    {
+      "name": "HighBP",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "0 = no high BP 1 = high BP",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "HighChol",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "0 = no high cholesterol 1 = high cholesterol",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "CholCheck",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "0 = no cholesterol check in 5 years 1 = yes cholesterol check in 5 years",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "BMI",
+      "source_type": "Integer",
+      "dtype": "integer",
+      "unit": null,
+      "description": "Body Mass Index",
+      "categories": null,
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "Smoker",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "Have you smoked at least 100 cigarettes in your entire life? [Note: 5 packs = 100 cigarettes] 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "Stroke",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "(Ever told) you had a stroke. 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "HeartDiseaseorAttack",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "coronary heart disease (CHD) or myocardial infarction (MI) 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "PhysActivity",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "physical activity in past 30 days - not including job 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "Fruits",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "Consume Fruit 1 or more times per day 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "Veggies",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "Consume Vegetables 1 or more times per day 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "HvyAlcoholConsump",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "Heavy drinkers (adult men having more than 14 drinks per week and adult women having more than 7 drinks per week) 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "AnyHealthcare",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "Have any kind of health care coverage, including health insurance, prepaid plans such as HMO, etc. 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "NoDocbcCost",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "Was there a time in the past 12 months when you needed to see a doctor but could not because of cost? 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "GenHlth",
+      "source_type": "Integer",
+      "dtype": "integer",
+      "unit": null,
+      "description": "Would you say that in general your health is: scale 1-5 1 = excellent 2 = very good 3 = good 4 = fair 5 = poor",
+      "categories": null,
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "MentHlth",
+      "source_type": "Integer",
+      "dtype": "integer",
+      "unit": null,
+      "description": "Now thinking about your mental health, which includes stress, depression, and problems with emotions, for how many days during the past 30 days was your mental health not good? scale 1-30 days",
+      "categories": null,
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "PhysHlth",
+      "source_type": "Integer",
+      "dtype": "integer",
+      "unit": null,
+      "description": "Now thinking about your physical health, which includes physical illness and injury, for how many days during the past 30 days was your physical health not good? scale 1-30 days",
+      "categories": null,
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "DiffWalk",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "Do you have serious difficulty walking or climbing stairs? 0 = no 1 = yes",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "Sex",
+      "source_type": "Binary",
+      "dtype": "categorical",
+      "unit": null,
+      "description": "0 = female 1 = male",
+      "categories": {
+        "0": "no",
+        "1": "yes"
+      },
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "Age",
+      "source_type": "Integer",
+      "dtype": "integer",
+      "unit": null,
+      "description": "13-level age category (_AGEG5YR see codebook) 1 = 18-24 9 = 60-64 13 = 80 or older",
+      "categories": null,
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "Education",
+      "source_type": "Integer",
+      "dtype": "integer",
+      "unit": null,
+      "description": "Education level (EDUCA see codebook) scale 1-6 1 = Never attended school or only kindergarten 2 = Grades 1 through 8 (Elementary) 3 = Grades 9 through 11 (Some high school) 4 = Grade 12 or GED (High school graduate) 5 = College 1 year to 3 years (Some college or technical school) 6 = College 4 years or more (College graduate)",
+      "categories": null,
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    },
+    {
+      "name": "Income",
+      "source_type": "Integer",
+      "dtype": "integer",
+      "unit": null,
+      "description": "Income scale (INCOME2 see codebook) scale 1-8 1 = less than $10,000 5 = less than $35,000 8 = $75,000 or more",
+      "categories": null,
+      "missing_value_policy": "No missing values observed in the downloaded release; reject missing input."
+    }
+  ],
+  "categorical_features": [
+    "AnyHealthcare",
+    "CholCheck",
+    "DiffWalk",
+    "Fruits",
+    "HeartDiseaseorAttack",
+    "HighBP",
+    "HighChol",
+    "HvyAlcoholConsump",
+    "NoDocbcCost",
+    "PhysActivity",
+    "Sex",
+    "Smoker",
+    "Stroke",
+    "Veggies"
+  ],
+  "target": {
+    "name": "target",
+    "source_name": "Diabetes_binary",
+    "mapping": {
+      "0": "no diabetes",
+      "1": "prediabetes or diabetes"
+    },
+    "interpretation": "Self-reported survey target; not a confirmed type 2 diabetes diagnosis."
+  },
+  "excluded_fields": {
+    "ID": "UCI row identifier; excluded from model features."
+  },
+  "ordinal_fields": {
+    "Age": "13 ordered age bands; code values are categories, not literal ages.",
+    "GenHlth": "1=excellent through 5=poor.",
+    "Education": "Ordered categories 1-6 as documented by UCI.",
+    "Income": "Ordered categories 1-8 as documented by UCI; not a literal income value."
+  },
+  "missing_value_policy": "The downloaded release has no missing values; preparation rejects missing values.",
+  "screening_caveats": [
+    "HeartDiseaseorAttack is a legitimate self-reported health-history feature, not the target itself.",
+    "Age is an age-group code and must not be shown as a literal age.",
+    "Features and target are cross-sectional survey responses."
+  ]
+}
