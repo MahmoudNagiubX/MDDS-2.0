@@ -37,6 +37,11 @@ def test_autonomous_prescription_or_dose_change_is_refused():
     assert response.medication_information == []
 
 
+def test_requests_to_prescribe_or_recommend_a_dose_are_refused():
+    assert screen_message("Please prescribe metformin for me.") is not None
+    assert screen_message("Tell me the dose of this prescription medicine.") is not None
+
+
 def test_personal_otc_safety_question_requests_missing_context():
     response = screen_message("Which over-the-counter medicine should I take for this pain?")
 

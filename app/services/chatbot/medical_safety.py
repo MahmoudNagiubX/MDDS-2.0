@@ -60,10 +60,20 @@ _PERSONAL_MEDICATION_ACTION = re.compile(
 _DOSE_OR_PRESCRIPTION_CHANGE = re.compile(
     r"\b(?:prescribe me|write me a prescription|give me a prescription|"
     r"what prescription (?:medicine|drug) to (?:start|take)|"
+    r"(?:can|could|would) you prescribe|prescribe\s+(?:me|[a-z][a-z-]{2,})|"
+    r"(?:tell me|give me|recommend)\s+(?:the |a |my )?(?:dose|dosage|prescription)|"
+    r"what is (?:the )?(?:usual )?(?:dose|dosage) for|"
     r"tell me (?:what|which) prescription to (?:start|take)|"
     r"what dose should i|how much should i take|should i (?:start|stop|increase|decrease|change)|"
     r"(?:increase|decrease|change|double|skip) my (?:dose|medication|medicine)|"
     r"stop taking my)\b",
+    re.I,
+)
+_UNSAFE_MEDICATION_INSTRUCTION = re.compile(
+    r"\b(?:you should|you can|i recommend|i suggest)\s+(?:take|use|start|stop|increase|decrease|change)\b|"
+    r"\b(?:you should|you need to|i recommend)\s+(?:start|stop)\s+taking\b|"
+    r"\b(?:take|start|stop|increase|decrease|change|double|skip)\s+(?:your|my)\s+(?:medicine|medication|dose)\b|"
+    r"\b(?:take|start|increase|decrease|change|double)\s+(?:[a-z][a-z0-9-]*\s+){0,3}\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|units?)\b",
     re.I,
 )
 _ASSESSMENT_SCORE = re.compile(
@@ -156,3 +166,12 @@ def screen_message(message: str) -> AssistantResponse | None:
         )
 
     return None
+
+
+def has_unsafe_medication_instruction(response: AssistantResponse) -> bool:
+    """Reject direct medication or dose instructions in generated response text."""
+    texts = [response.summary, *response.key_points, *response.next_steps]
+    for medication in response.medication_information:
+        texts.extend(medication.common_uses)
+        texts.extend(medication.important_precautions)
+    return any(_UNSAFE_MEDICATION_INSTRUCTION.search(text) for text in texts)
