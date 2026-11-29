@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import shutil
 from pathlib import Path
@@ -10,9 +9,9 @@ from uuid import uuid4
 
 from flask import Blueprint, abort, current_app, jsonify, request, send_file, session, url_for
 from flask_wtf.csrf import CSRFError, generate_csrf
-from pydantic import ValidationError
 
 from app.core.managers.database_manager import db_manager
+from app.core.managers.selected_model_manager import selected_model_manager
 from app.models.user.user import User
 from app.services.authentication.auth_service import auth_service
 from app.services.patient_workspace_service import patient_workspace_service
@@ -42,13 +41,6 @@ def _current_user_id() -> int | None:
         return None
     row = db_manager.fetch_one("SELECT id FROM users WHERE id = ? AND is_active = 1", (user_id,))
     return int(row["id"]) if row is not None else None
-
-
-def _require_user() -> tuple[int | None, tuple]:
-    user_id = _current_user_id()
-    if user_id is None:
-        return None, (jsonify({"error": {"code": "unauthorized", "message": "Authentication required."}}), 401)
-    return user_id, ()
 
 
 def _json_object() -> dict | None:
@@ -202,6 +194,11 @@ def assessment_schemas():
         "maximum_bytes": 7 * 1024 * 1024,
         "minimum_dimensions": [32, 32],
         "maximum_pixels": 25_000_000,
+        "class_mapping": selected_model_manager.model_metadata("brain_efficientnet_b2")["output_schema"]["classes"],
+        "preprocessing": {
+            "classifier": {"width": 260, "height": 260, "color_mode": "RGB", "normalization": "ImageNet mean/std"},
+            "segmentation": {"width": 256, "height": 256, "color_mode": "RGB", "normalization": "ImageNet mean/std", "threshold": selected_model_manager.model_metadata("brain_unet_resnet34")["threshold_calibration_metadata"]["threshold"]},
+        },
         "help": "A 2D MRI-like image. DICOM, CT, screenshots, and other MRI domains are not validated.",
     }
     return jsonify({"status": "success", "schemas": schemas})

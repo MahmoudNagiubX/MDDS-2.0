@@ -88,6 +88,29 @@ class SelectedAssessmentService:
                 if module == "diabetes" and name == "Sex":
                     categories = {"0": "female", "1": "male"}
                 label = feature.get("user_facing_label") or DIABETES_FIELD_LABELS.get(name) or name.replace("_", " ").title()
+                constraints: dict[str, Any] = {}
+                if module == "cardiovascular":
+                    constraints = {
+                        "age_years": {"minimum": 1, "maximum": 120},
+                        "height": {"minimum": 55, "maximum": 250},
+                        "weight": {"minimum": 20, "maximum": 350},
+                        "ap_hi": {"minimum": 50, "maximum": 300},
+                        "ap_lo": {"minimum": 20, "maximum": 200, "maximum_relation": "must not exceed ap_hi"},
+                    }.get(name, {})
+                elif module == "diabetes":
+                    constraints = {
+                        "BMI": {"minimum": 12, "maximum": 98},
+                        "GenHlth": {"minimum": 1, "maximum": 5},
+                        "MentHlth": {"minimum": 0, "maximum": 30},
+                        "PhysHlth": {"minimum": 0, "maximum": 30},
+                        "Age": {"minimum": 1, "maximum": 13, "meaning": "ordered age band, not age in years"},
+                        "Education": {"minimum": 1, "maximum": 6},
+                        "Income": {"minimum": 1, "maximum": 8},
+                    }.get(name, {})
+                elif module == "kidney" and name == "age":
+                    constraints = {"minimum": 0, "maximum": 120}
+                elif module == "kidney" and feature.get("dtype") == "numeric":
+                    constraints = {"minimum": 0, "maximum": None, "unit": "not specified by verified source"}
                 fields.append({
                     "name": name,
                     "label": label,
@@ -95,6 +118,7 @@ class SelectedAssessmentService:
                     "unit": feature.get("unit"),
                     "required": module != "kidney",
                     "categories": categories,
+                    "constraints": constraints,
                     "missing_value_policy": feature.get("missing_value_policy"),
                     "help": feature.get("description") or feature.get("medical_meaning"),
                 })
@@ -104,6 +128,12 @@ class SelectedAssessmentService:
                     if field["name"] in {"height", "weight"}:
                         field["required"] = True
             result[module] = {"fields": fields, "target": schema.get("target"), "limitations": self._limitations(MODEL_IDS[module])}
+            if module == "kidney":
+                result[module]["completeness_policy"] = {
+                    "minimum_observed_features": KIDNEY_MINIMUM_OBSERVED,
+                    "total_features": 24,
+                    "note": "Engineering validation rule; it does not establish clinical suitability for every missingness pattern.",
+                }
         return result
 
     @staticmethod

@@ -75,6 +75,15 @@ def test_assessment_schema_and_readiness_are_truthful(client):
     schema = client.get("/api/assessment-schemas")
     assert schema.status_code == 200
     assert schema.json["schemas"]["brain"]["maximum_bytes"] == 7 * 1024 * 1024
+    assert schema.json["schemas"]["brain"]["class_mapping"] == {
+        "0": "glioma", "1": "meningioma", "2": "no_tumor", "3": "pituitary",
+    }
+    assert schema.json["schemas"]["brain"]["preprocessing"]["segmentation"]["threshold"] == 0.3
+    heart_fields = {field["name"]: field for field in schema.json["schemas"]["cardiovascular"]["fields"]}
+    assert heart_fields["ap_hi"]["constraints"]["minimum"] == 50
+    diabetes_fields = {field["name"]: field for field in schema.json["schemas"]["diabetes"]["fields"]}
+    assert diabetes_fields["Age"]["constraints"]["meaning"] == "ordered age band, not age in years"
+    assert schema.json["schemas"]["kidney"]["completeness_policy"]["minimum_observed_features"] == 12
     readiness = client.get("/api/ready")
     assert readiness.status_code == 503
     assert readiness.json["models"]["brain_unet_resnet34"] in {"missing", "dependency_unavailable", "not_loaded"}
