@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import importlib
+import statistics
 import tempfile
 import time
 from io import BytesIO
@@ -127,6 +128,32 @@ def main() -> None:
     if torch.cuda.is_available():
         torch.cuda.synchronize()
         torch.cuda.reset_peak_memory_stats()
+
+    image_bytes = image_path.read_bytes()
+
+    def benchmark_inference(callback) -> dict[str, float | int]:
+        durations: list[float] = []
+        for _ in range(5):
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+            started = time.perf_counter()
+            callback()
+            if torch.cuda.is_available():
+                torch.cuda.synchronize()
+            durations.append((time.perf_counter() - started) * 1000)
+        return {
+            "warmup_iterations": 1,
+            "measured_runs": len(durations),
+            "median_latency_ms": round(statistics.median(durations), 1),
+            "mean_latency_ms": round(statistics.mean(durations), 1),
+        }
+
+    model_inference_latency_ms = {
+        "cardiovascular": benchmark_inference(lambda: selected_assessment_service.assess_tabular("cardiovascular", CARDIOVASCULAR)),
+        "diabetes": benchmark_inference(lambda: selected_assessment_service.assess_tabular("diabetes", DIABETES)),
+        "kidney": benchmark_inference(lambda: selected_assessment_service.assess_tabular("kidney", KIDNEY)),
+        "brain_classification_gradcam_segmentation": benchmark_inference(lambda: brain_service.analyze(image_bytes)),
+    }
 
     with tempfile.TemporaryDirectory(prefix="mdds-phase08-") as temporary:
         temporary_path = Path(temporary)
@@ -289,7 +316,7 @@ def main() -> None:
             "endpoint_latency_ms": {key: round(value, 1) for key, value in timing.items()},
             "component_timing_ms": component_timing,
             "model_loading_ms": model_loading_ms,
-            "warmup_iterations_per_model": 1,
+            "model_inference_latency_ms": model_inference_latency_ms,
             "warmup_inference_ms": warmup_inference_ms,
             "brain_devices": {"classifier": str(classifier_device), "segmenter": str(segmentation_device)},
             "cuda_peak_allocated_bytes": int(torch.cuda.max_memory_allocated()) if torch.cuda.is_available() else None,
