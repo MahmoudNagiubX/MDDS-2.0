@@ -71,6 +71,17 @@ def test_inactive_or_deleted_session_user_is_rejected(client):
     assert response.status_code == 401
 
 
+def test_chat_endpoint_starts_without_groq_configuration_and_returns_503(client, monkeypatch):
+    authenticate(client)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    response = client.post("/api/assistant/chat", json={"message": "Explain blood pressure."})
+
+    assert response.status_code == 503
+    assert response.get_json()["status"] == "service_unavailable"
+    assert "sources" in response.get_json()
+
+
 def test_provider_unavailable_and_rate_limit_have_appropriate_http_statuses(client, monkeypatch):
     authenticate(client)
     monkeypatch.setattr(
