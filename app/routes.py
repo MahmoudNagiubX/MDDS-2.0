@@ -5,7 +5,6 @@ from app.services.chatbot.medical_agent import medical_agent
 from app.services.chatbot.response_schema import AssistantRequest
 from app.services.report.report_service import report_service
 from app.core.managers.database_manager import db_manager
-from app.core.managers.model_manager import model_manager
 from app.core.managers.selected_model_manager import selected_model_manager
 from werkzeug.utils import secure_filename
 from app.models.user.user import User
@@ -390,6 +389,10 @@ def _active_session_user_id() -> int | None:
     return int(row["id"]) if row is not None else None
 
 
+def _assistant_api_error(code: str, message: str, status: int):
+    return jsonify({"error": {"code": code, "message": message}}), status
+
+
 @main_bp.get("/api/assistant/csrf-token")
 def assistant_csrf_token():
     """Issue a same-origin CSRF token for API clients using Flask sessions."""
@@ -401,14 +404,14 @@ def assistant_chat_api():
     """Authenticated structured medical-assistant endpoint for future clients."""
     user_id = _active_session_user_id()
     if user_id is None:
-        return jsonify({"error": "Authentication required."}), 401
+        return _assistant_api_error("unauthorized", "Authentication required.", 401)
     if not request.is_json:
-        return jsonify({"error": "Send a JSON request body."}), 415
+        return _assistant_api_error("unsupported_media_type", "Send a JSON request body.", 415)
     body = request.get_json(silent=True)
     try:
         assistant_request = AssistantRequest.model_validate(body)
     except ValidationError:
-        return jsonify({"error": "The assistant request is invalid."}), 400
+        return _assistant_api_error("invalid_request", "The assistant request is invalid.", 400)
 
     response = medical_agent.respond(
         user_id,

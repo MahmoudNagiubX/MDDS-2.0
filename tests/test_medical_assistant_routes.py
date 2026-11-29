@@ -21,18 +21,24 @@ def test_chat_endpoint_requires_authenticated_active_session(client):
     response = client.post("/api/assistant/chat", json={"message": "Explain blood pressure."})
 
     assert response.status_code == 401
-    assert response.get_json()["error"] == "Authentication required."
+    assert response.get_json()["error"] == {
+        "code": "unauthorized",
+        "message": "Authentication required.",
+    }
 
 
 def test_chat_endpoint_requires_json_and_rejects_client_patient_identity(client):
     authenticate(client)
-    assert client.post("/api/assistant/chat", data="hello").status_code == 415
+    unsupported = client.post("/api/assistant/chat", data="hello")
+    assert unsupported.status_code == 415
+    assert unsupported.get_json()["error"]["code"] == "unsupported_media_type"
 
     response = client.post(
         "/api/assistant/chat",
         json={"message": "Explain blood pressure.", "user_id": 999, "use_patient_context": True},
     )
     assert response.status_code == 400
+    assert response.get_json()["error"]["code"] == "invalid_request"
 
 
 def test_chat_endpoint_uses_only_session_user_and_returns_structured_contract(client, monkeypatch):
