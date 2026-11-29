@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import pytest
+import requests
+
+from app.core.managers.database_manager import db_manager
+from app.services.authentication.auth_service import auth_service
+from app.services.chatbot.medical_tools import MedicalTools
+
+
+@dataclass
+class FakeResponse:
+    content: bytes = b""
+    data: object = None
+    status_code: int = 200
+
+    def json(self):
+        if isinstance(self.data, Exception):
+            raise self.data
+        return self.data
+
+
+class FakeSession:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def get(self, url, *, params=None, timeout=None, headers=None):
+        self.calls.append({"url": url, "params": params, "timeout": timeout, "headers": headers})
+        result = self.responses.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+def make_tools(responses):
+    session = FakeSession(responses)
+    return MedicalTools(db=db_manager, http_session=session, sleeper=lambda _seconds: None), session
+
+
+def test_medlineplus_returns_verified_topic_and_sanitizes_identifiers():
+    xml = b'''<?xml version="1.0"?>
+    <nlmSearchResult><list><document url="https://medlineplus.gov/diabetes.html">
+      <content name="title">Diabetes</content>
+      <content name="fullSummary"><p>Diabetes affects blood glucose.</p></content>
+    </document></list></nlmSearchResult>'''
+    tools, session = make_tools([FakeResponse(content=xml)])
+
+    result = tools.search_medical_knowledge(
+        "diabetes my name is Alice email alice@example.test phone 555-123-4567 patient 123456789"
+    )
+
+    assert result["status"] == "ok"
+    assert result["results"][0]["title"] == "Diabetes"
+    assert result["results"][0]["summary"] == "Diabetes affects blood glucose."
+    assert result["sources"][0]["url"] == "https://medlineplus.gov/diabetes.html"
+    query = session.calls[0]["params"]["term"]
+    assert "alice" not in query and "example.test" not in query
+    assert "123456789" not in query and "555" not in query
+
+
+def test_medlineplus_no_results_is_explicit():
+    tools, _session = make_tools(
+        [FakeResponse(content=b'<nlmSearchResult><list /></nlmSearchResult>')]
+    )
+    assert tools.search_medical_knowledge("rare health topic") == {
+        "status": "no_results",
+        "results": [],
+        "sources": [],
+    }
+
+
+def test_medlineplus_invalid_xml_and_timeout_fail_safely():
+    invalid_xml, _ = make_tools([FakeResponse(content=b"<!DOCTYPE x><x/>")])
+    assert invalid_xml.search_medical_knowledge("blood pressure")["status"] == "unavailable"
+
+    timeout, timeout_session = make_tools([requests.Timeout("timed out"), requests.Timeout("timed out")])
+    assert timeout.search_medical_knowledge("blood pressure")["status"] == "unavailable"
+    assert len(timeout_session.calls) == 2
+
+
+def test_dailymed_returns_one_product_specific_label_and_precautions():
+    names = {"data": [{"drug_name": "METFORMIN HYDROCHLORIDE", "name_type": "G"}]}
+    spls = {
+        "data": [
+            {
+                "title": "METFORMIN HYDROCHLORIDE 500 MG TABLET [EXAMPLE LABELER]",
+                "setid": "11111111-2222-4333-8444-555555555555",
+                "published_date": "Jan 01, 2025",
+            }
+        ]
+    }
+    label = b'''<?xml version="1.0"?>
+    <document xmlns="urn:hl7-org:v3">
+      <code displayName="HUMAN PRESCRIPTION DRUG LABEL" />
+      <section><title>INDICATIONS AND USAGE</title><text><paragraph>Indication text from this label.</paragraph></text></section>
+      <section><title>CONTRAINDICATIONS</title><text><paragraph>Contraindication text from this label.</paragraph></text></section>
+      <section><title>WARNINGS AND PRECAUTIONS</title><text><paragraph>Warning text from this label.</paragraph></text></section>
+      <section><title>DOSAGE AND ADMINISTRATION</title><text><paragraph>Do not turn label dosing into personal advice.</paragraph></text></section>
+    </document>'''
+    tools, session = make_tools(
+        [FakeResponse(data=names), FakeResponse(data=spls), FakeResponse(content=label)]
+    )
+
+    result = tools.lookup_medication("metformin 500 mg tablet")
+
+    assert result["status"] == "ok"
+    info = result["medication_information"]
+    assert info["generic_name"] == "METFORMIN HYDROCHLORIDE"
+    assert info["product_label_id"] == "11111111-2222-4333-8444-555555555555"
+    assert info["prescription_status"] == "prescription"
+    assert info["common_uses"] == ["Indication text from this label."]
+    assert "Contraindication text" in " ".join(info["important_precautions"])
+    assert "Do not turn label dosing" not in " ".join(info["common_uses"] + info["important_precautions"])
+    assert result["sources"][0]["provider"] == "DailyMed"
+    assert len(session.calls) == 3
+
+
+def test_dailymed_ambiguous_name_returns_separate_candidates_without_combining_labels():
+    names = {
+        "data": [
+            {"drug_name": "METFORMIN HYDROCHLORIDE", "name_type": "G"},
+            {"drug_name": "SITAGLIPTIN AND METFORMIN HYDROCHLORIDE", "name_type": "G"},
+        ]
+    }
+    spls = {
+        "data": [
+            {"title": "METFORMIN 500 MG TABLET [LABELER A]", "setid": "11111111-2222-4333-8444-555555555555"},
+            {"title": "METFORMIN 500 MG TABLET [LABELER B]", "setid": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"},
+        ]
+    }
+    tools, session = make_tools([FakeResponse(data=names), FakeResponse(data=spls)])
+
+    result = tools.lookup_medication("metformin")
+
+    assert result["status"] == "ambiguous"
+    assert result["medication_information"] is None
+    assert len(result["candidates"]) == 2
+    assert all("sitagliptin" not in candidate["title"].lower() for candidate in result["candidates"])
+    assert len(session.calls) == 2  # No label is chosen without formulation details.
+
+
+def test_dailymed_handles_no_match_and_malformed_provider_data():
+    no_match, _ = make_tools([FakeResponse(data={"data": []})])
+    assert no_match.lookup_medication("unknown compound")["status"] == "no_results"
+
+    malformed, _ = make_tools([FakeResponse(data=ValueError("invalid json"))])
+    assert malformed.lookup_medication("metformin")["status"] == "unavailable"
+
+
+def test_patient_context_uses_only_fields_that_exist_and_never_returns_identity(app):
+    success, _ = auth_service.register("tool-context", "tool-context@example.test", "test-password")
+    assert success
+    user = auth_service.login("tool-context@example.test", "test-password")[1]
+    tools = MedicalTools(db=db_manager, http_session=FakeSession([]))
+
+    result = tools.get_patient_context(user.id)
+
+    assert result["status"] == "unavailable"
+    assert "username" not in str(result).lower()
+    assert "email" not in str(result).lower()
+
+
+def test_assessment_results_are_scoped_to_the_trusted_user_id(app):
+    for name in ("assessment-a", "assessment-b"):
+        success, _ = auth_service.register(f"{name}", f"{name}@example.test", "test-password")
+        assert success
+    alice = auth_service.login("assessment-a@example.test", "test-password")[1]
+    bob = auth_service.login("assessment-b@example.test", "test-password")[1]
+    for user, value in ((alice, "synthetic result A"), (bob, "synthetic result B")):
+        db_manager.execute(
+            "INSERT INTO prediction_logs (user_id, model_type, prediction_result, probability, created_at) "
+            "VALUES (?, 'heart_disease', ?, 0.61, '2026-01-01T00:00:00Z')",
+            (user.id, value),
+        )
+    tools = MedicalTools(db=db_manager, http_session=FakeSession([]))
+
+    result = tools.get_assessment_results(alice.id)
+
+    assert [item["prediction_result"] for item in result["results"]] == ["synthetic result A"]
+    definitions, handlers = tools.build_tool_bundle(alice.id, include_patient_context=True)
+    names = {item["function"]["name"] for item in definitions}
+    assert "get_assessment_results" in names
+    assert "patient_id" not in str(definitions)
+    assert handlers["get_assessment_results"]() == result

@@ -1,0 +1,573 @@
+"""Read-only, allowlisted evidence tools used by the medical assistant."""
+
+from __future__ import annotations
+
+import hashlib
+import html
+from html.parser import HTMLParser
+import logging
+import math
+import re
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable
+from urllib.parse import urlparse
+import xml.etree.ElementTree as ET
+
+import requests
+
+from app.core.managers.database_manager import db_manager
+
+
+logger = logging.getLogger(__name__)
+
+MEDLINEPLUS_URL = "https://wsearch.nlm.nih.gov/ws/query"
+DAILYMED_BASE_URL = "https://dailymed.nlm.nih.gov/dailymed/services/v2"
+DAILYMED_LABEL_URL = "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid={}"
+MAX_RESPONSE_BYTES = 2_000_000
+MAX_SEARCH_RESULTS = 3
+MAX_LABEL_CANDIDATES = 3
+
+
+class _ExternalNotFound(Exception):
+    pass
+
+
+class _ProviderUnavailable(Exception):
+    pass
+
+
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+
+def _plain_text(value: str, limit: int = 1200) -> str:
+    parser = _TextExtractor()
+    parser.feed(value)
+    text = " ".join(" ".join(parser.parts).split())
+    return html.unescape(text)[:limit].strip()
+
+
+def _local_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
+def _element_text(element: ET.Element) -> str:
+    return " ".join(" ".join(part for part in element.itertext() if part).split())
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _safe_external_query(value: str) -> str:
+    """Keep only generic, lowercase medical terms; drop recognizable identifiers."""
+    value = (value or "")[:500]
+    value = re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", " ", value)
+    value = re.sub(r"\b(?:my name is|patient name is|email is|phone is|mrn is)\b[^,.;]*", " ", value, flags=re.I)
+    value = re.sub(r"\b(?:\+?\d[\d .()/-]{5,}\d)\b", " ", value)
+    value = re.sub(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", " ", value, flags=re.I)
+    stop_words = {
+        "i", "me", "my", "mine", "we", "our", "you", "your", "patient", "person",
+        "name", "email", "phone", "mrn", "is", "are", "was", "were", "have", "has",
+        "had", "with", "for", "and", "the", "a", "an", "of", "to", "in", "on",
+    }
+    words = re.findall(r"[A-Za-z-]+", value)
+    generic_terms = [word.lower() for word in words if word.islower() and word.lower() not in stop_words]
+    return " ".join(generic_terms[:12])[:180]
+
+
+def _is_safe_medlineplus_url(value: str) -> bool:
+    parsed = urlparse(value)
+    return parsed.scheme == "https" and parsed.hostname == "medlineplus.gov" and not parsed.username
+
+
+def _make_source(source_id: str, title: str, url: str, provider: str, retrieved_at: str) -> dict[str, str]:
+    return {
+        "id": source_id,
+        "title": title[:240],
+        "url": url,
+        "provider": provider,
+        "retrieved_at": retrieved_at,
+    }
+
+
+class MedicalTools:
+    """Small, read-only adapters for MedlinePlus, DailyMed, and existing SQLite data."""
+
+    def __init__(
+        self,
+        db=None,
+        http_session=None,
+        timeout_seconds: float = 8.0,
+        sleeper: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.db = db or db_manager
+        self.http = http_session or requests.Session()
+        self.timeout_seconds = min(max(float(timeout_seconds), 1.0), 15.0)
+        self._sleep = sleeper
+
+    def _get(self, url: str, params: dict[str, Any] | None = None):
+        """Use only fixed HTTPS hosts, bounded response sizes, and one retry."""
+        for attempt in range(2):
+            try:
+                response = self.http.get(
+                    url,
+                    params=params,
+                    timeout=self.timeout_seconds,
+                    headers={"Accept": "application/json, application/xml, text/xml", "User-Agent": "MDDS-2.0-medical-assistant"},
+                )
+                status = int(response.status_code)
+                if status == 404:
+                    raise _ExternalNotFound
+                if status == 429 or status >= 500:
+                    if attempt == 0:
+                        self._sleep(0.2)
+                        continue
+                    raise _ProviderUnavailable
+                if status >= 400:
+                    raise _ProviderUnavailable
+                content = getattr(response, "content", b"")
+                if len(content) > MAX_RESPONSE_BYTES:
+                    raise _ProviderUnavailable
+                return response
+            except _ExternalNotFound:
+                raise
+            except (requests.Timeout, requests.ConnectionError, requests.HTTPError):
+                if attempt == 0:
+                    self._sleep(0.2)
+                    continue
+                raise _ProviderUnavailable from None
+        raise _ProviderUnavailable
+
+    def search_medical_knowledge(self, search_terms: str) -> dict[str, Any]:
+        """Search English MedlinePlus topics with generic terms, never arbitrary URLs."""
+        query = _safe_external_query(search_terms)
+        if not query:
+            return {"status": "no_results", "results": [], "sources": []}
+
+        try:
+            response = self._get(
+                MEDLINEPLUS_URL,
+                {"db": "healthTopics", "term": query, "rettype": "brief", "retmax": MAX_SEARCH_RESULTS, "tool": "MDDS20"},
+            )
+            raw_xml = response.content
+            if b"<!DOCTYPE" in raw_xml.upper() or b"<!ENTITY" in raw_xml.upper():
+                raise ValueError("DTD and entity declarations are not accepted.")
+            root = ET.fromstring(raw_xml)
+        except _ExternalNotFound:
+            return {"status": "no_results", "results": [], "sources": []}
+        except (requests.RequestException, _ProviderUnavailable, ET.ParseError, ValueError, TypeError):
+            logger.info("Medical knowledge lookup unavailable; provider response omitted from logs.")
+            return {"status": "unavailable", "results": [], "sources": []}
+
+        retrieved_at = _now_iso()
+        results: list[dict[str, Any]] = []
+        sources: list[dict[str, str]] = []
+        for document in (node for node in root.iter() if _local_name(node.tag) == "document"):
+            url = document.attrib.get("url", "")
+            if not _is_safe_medlineplus_url(url):
+                continue
+            title = ""
+            summary = ""
+            for content in (node for node in document if _local_name(node.tag) == "content"):
+                name = content.attrib.get("name", "").lower()
+                value = _plain_text(_element_text(content), 1400)
+                if name == "title" and not title:
+                    title = value
+                elif name in {"fullsummary", "snippet"} and len(value) > len(summary):
+                    summary = value
+            if not title:
+                continue
+            if not summary:
+                summary = "The MedlinePlus topic page contains further information."
+            source_id = "medlineplus-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+            source = _make_source(source_id, title, url, "MedlinePlus", retrieved_at)
+            sources.append(source)
+            results.append(
+                {
+                    "title": title[:240],
+                    "summary": summary[:1000],
+                    "source_id": source_id,
+                }
+            )
+            if len(results) == MAX_SEARCH_RESULTS:
+                break
+        if not results:
+            return {"status": "no_results", "results": [], "sources": []}
+        return {"status": "ok", "retrieved_at": retrieved_at, "results": results, "sources": sources}
+
+    @staticmethod
+    def _clean_drug_name(value: str) -> tuple[str, list[str]] | None:
+        value = " ".join((value or "").split())[:120]
+        if not value or len(value) < 2 or re.search(r"[@/:\\\n]|\b(?:my|patient|email|phone|mrn|i take|i have)\b", value, re.I):
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9 .,+()%-]+", value):
+            return None
+        raw_lower = value.lower()
+        qualifiers: list[str] = []
+        strength_matches = re.findall(r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|%)\b", raw_lower)
+        qualifiers.extend(re.sub(r"\s+", "", item) for item in strength_matches)
+        for term in (
+            "extended release", "immediate release", "delayed release", "oral solution",
+            "oral suspension", "chewable tablet", "film coated", "tablet", "capsule",
+            "injection", "topical cream", "topical",
+        ):
+            if term in raw_lower:
+                qualifiers.append(term)
+        base = re.sub(r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|%)\b", " ", raw_lower)
+        for term in sorted(
+            ("extended release", "immediate release", "delayed release", "oral solution", "oral suspension", "chewable tablet", "film coated", "tablet", "capsule", "injection", "topical cream", "topical"),
+            key=len,
+            reverse=True,
+        ):
+            base = base.replace(term, " ")
+        base = " ".join(re.findall(r"[a-z][a-z-]*", base))
+        if not base:
+            return None
+        return base, list(dict.fromkeys(qualifiers))
+
+    @staticmethod
+    def _is_combination_name(name: str) -> bool:
+        return bool(re.search(r"\b(?:and|with)\b|,", name, re.I))
+
+    @staticmethod
+    def _matches_qualifiers(title: str, qualifiers: list[str]) -> bool:
+        normalized_title = re.sub(r"[^a-z0-9]", "", title.lower())
+        for qualifier in qualifiers:
+            normalized_qualifier = re.sub(r"[^a-z0-9]", "", qualifier.lower())
+            if normalized_qualifier not in normalized_title:
+                return False
+        return True
+
+    def lookup_medication(self, generic_name: str) -> dict[str, Any]:
+        """Return one exact DailyMed label or distinct choices when the query is ambiguous."""
+        cleaned = self._clean_drug_name(generic_name)
+        if cleaned is None:
+            return {"status": "invalid_query", "message": "Provide only a generic drug name and, if needed, its strength or formulation.", "medication_information": None, "candidates": [], "sources": []}
+        base_name, qualifiers = cleaned
+
+        try:
+            name_response = self._get(
+                f"{DAILYMED_BASE_URL}/drugnames.json",
+                {"drug_name": base_name, "name_type": "generic", "pagesize": 100, "page": 1},
+            )
+            name_data = name_response.json()
+            records = name_data.get("data", []) if isinstance(name_data, dict) else []
+            if not isinstance(records, list):
+                raise ValueError("Invalid drug name response.")
+        except _ExternalNotFound:
+            return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
+        except (requests.RequestException, _ProviderUnavailable, ValueError, TypeError):
+            logger.info("Medication name lookup unavailable; provider response omitted from logs.")
+            return {"status": "unavailable", "medication_information": None, "candidates": [], "sources": []}
+
+        base_tokens = set(base_name.split())
+        canonical_names: list[str] = []
+        for record in records:
+            if not isinstance(record, dict) or str(record.get("name_type", "")).upper() not in {"G", "GENERIC"}:
+                continue
+            candidate_name = str(record.get("drug_name", "")).strip()
+            candidate_tokens = set(re.findall(r"[a-z]+", candidate_name.lower()))
+            if base_tokens.issubset(candidate_tokens) and not self._is_combination_name(candidate_name):
+                canonical_names.append(candidate_name)
+        canonical_names = list(dict.fromkeys(canonical_names))
+        exact_names = [name for name in canonical_names if " ".join(name.lower().split()) == base_name]
+        if len(exact_names) == 1:
+            canonical_name = exact_names[0]
+        elif len(canonical_names) == 1:
+            canonical_name = canonical_names[0]
+        elif len(canonical_names) > 1:
+            choices = canonical_names[:MAX_LABEL_CANDIDATES]
+            return {
+                "status": "ambiguous",
+                "message": "Several active ingredients match; specify the exact generic ingredient.",
+                "medication_information": None,
+                "candidates": [{"title": name, "source_id": None} for name in choices],
+                "sources": [],
+            }
+        else:
+            return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
+
+        try:
+            spl_response = self._get(
+                f"{DAILYMED_BASE_URL}/spls.json",
+                {"drug_name": canonical_name, "name_type": "generic", "pagesize": 100, "page": 1},
+            )
+            spl_data = spl_response.json()
+            spl_records = spl_data.get("data", []) if isinstance(spl_data, dict) else []
+            if not isinstance(spl_records, list):
+                raise ValueError("Invalid SPL search response.")
+        except _ExternalNotFound:
+            return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
+        except (requests.RequestException, _ProviderUnavailable, ValueError, TypeError):
+            logger.info("Medication label search unavailable; provider response omitted from logs.")
+            return {"status": "unavailable", "medication_information": None, "candidates": [], "sources": []}
+
+        candidates = []
+        for item in spl_records:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title", "")).strip()
+            set_id = str(item.get("setid", "")).strip().lower()
+            if not title or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", set_id):
+                continue
+            if self._is_combination_name(title):
+                continue
+            if qualifiers and not self._matches_qualifiers(title, qualifiers):
+                continue
+            candidates.append(
+                {
+                    "title": title[:240],
+                    "setid": set_id,
+                    "published_date": str(item.get("published_date", ""))[:80],
+                }
+            )
+        if not candidates:
+            return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
+
+        if len(candidates) != 1:
+            retrieved_at = _now_iso()
+            selected = candidates[:MAX_LABEL_CANDIDATES]
+            sources = [
+                _make_source(
+                    f"dailymed:{item['setid']}",
+                    f"DailyMed label: {item['title']}",
+                    DAILYMED_LABEL_URL.format(item["setid"]),
+                    "DailyMed",
+                    retrieved_at,
+                )
+                for item in selected
+            ]
+            return {
+                "status": "ambiguous",
+                "message": "Multiple product-specific labels match. Ask the user to specify the formulation or strength before summarizing a label.",
+                "medication_information": None,
+                "candidates": [
+                    {"title": item["title"], "setid": item["setid"], "published_date": item["published_date"], "source_id": f"dailymed:{item['setid']}"}
+                    for item in selected
+                ],
+                "sources": sources,
+            }
+
+        selected = candidates[0]
+        try:
+            label_response = self._get(f"{DAILYMED_BASE_URL}/spls/{selected['setid']}.xml")
+            raw_xml = label_response.content
+            if b"<!DOCTYPE" in raw_xml.upper() or b"<!ENTITY" in raw_xml.upper():
+                raise ValueError("DTD and entity declarations are not accepted.")
+            root = ET.fromstring(raw_xml)
+        except _ExternalNotFound:
+            return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
+        except (requests.RequestException, _ProviderUnavailable, ET.ParseError, ValueError, TypeError):
+            logger.info("Medication label retrieval unavailable; provider response omitted from logs.")
+            return {"status": "unavailable", "medication_information": None, "candidates": [], "sources": []}
+
+        indications: list[str] = []
+        precautions: list[str] = []
+        title_from_label = ""
+        prescription_status = "unknown"
+        for element in root.iter():
+            local = _local_name(element.tag)
+            if local == "code":
+                code_title = str(element.attrib.get("displayName", "")).upper()
+                if "HUMAN OTC DRUG LABEL" in code_title:
+                    prescription_status = "otc"
+                elif "HUMAN PRESCRIPTION DRUG LABEL" in code_title:
+                    prescription_status = "prescription"
+            elif local == "title" and not title_from_label:
+                title_from_label = _element_text(element)
+            elif local == "section":
+                section_title = ""
+                section_text = ""
+                for child in element:
+                    if _local_name(child.tag) == "title":
+                        section_title = _element_text(child).lower()
+                    elif _local_name(child.tag) == "text":
+                        section_text = _element_text(child)
+                section_text = section_text[:1600].strip()
+                if section_text and "contraindication" not in section_title and (
+                    "indication" in section_title or "uses" in section_title
+                ):
+                    indications.append(section_text)
+                if section_text and ("contraindication" in section_title or "warning" in section_title or "precaution" in section_title):
+                    precautions.append(section_text)
+
+        label_title = title_from_label or selected["title"]
+        brand_names: list[str] = []
+        leading_name = label_title.split("(", 1)[0].strip(" :–-.")
+        generic_first_word = canonical_name.lower().split()[0]
+        if leading_name and not leading_name.lower().startswith(generic_first_word):
+            brand_names.append(leading_name[:100])
+        retrieved_at = _now_iso()
+        source_id = f"dailymed:{selected['setid']}"
+        source = _make_source(
+            source_id,
+            f"DailyMed label: {selected['title']}",
+            DAILYMED_LABEL_URL.format(selected["setid"]),
+            "DailyMed",
+            retrieved_at,
+        )
+        medication_information = {
+            "generic_name": canonical_name,
+            "brand_names": brand_names,
+            "medication_class": None,
+            "common_uses": indications[:3],
+            "important_precautions": precautions[:4],
+            "prescription_status": prescription_status,
+            "source_ids": [source_id],
+            "product_label_id": selected["setid"],
+            "product_label_title": selected["title"],
+            "label_updated": selected["published_date"] or None,
+        }
+        return {
+            "status": "ok",
+            "retrieved_at": retrieved_at,
+            "medication_information": medication_information,
+            "candidates": [],
+            "sources": [source],
+        }
+
+    def get_patient_context(self, user_id: int) -> dict[str, Any]:
+        """Read only recognized health fields that happen to exist in the current users table."""
+        field_labels = {
+            "age": "age",
+            "medical_conditions": "existing medical conditions",
+            "known_allergies": "known allergies",
+            "allergies": "known allergies",
+            "current_medications": "current medications",
+            "medical_history": "relevant medical history",
+        }
+        try:
+            columns = self.db.fetch_all("PRAGMA table_info(users)")
+            available_columns = {str(row["name"]) for row in columns}
+            selected = [column for column in field_labels if column in available_columns]
+            if not selected:
+                return {
+                    "status": "unavailable",
+                    "message": "The current application database does not contain a patient health-profile schema.",
+                    "context": {},
+                }
+            fields_sql = ", ".join(selected)
+            row = self.db.fetch_one(
+                f"SELECT {fields_sql} FROM users WHERE id = ? AND is_active = 1",
+                (user_id,),
+            )
+            if row is None:
+                return {"status": "unavailable", "message": "No active user profile is available.", "context": {}}
+            context = {}
+            for column in selected:
+                value = row[column]
+                if value is None:
+                    continue
+                text = str(value).strip()[:500]
+                if text:
+                    context[field_labels[column]] = text
+            if not context:
+                return {"status": "unavailable", "message": "No health-profile details are stored for this account.", "context": {}}
+            return {"status": "available", "context": context}
+        except Exception:
+            logger.info("Patient context retrieval unavailable; record details omitted from logs.")
+            return {"status": "unavailable", "message": "Patient context could not be retrieved.", "context": {}}
+
+    def get_assessment_results(self, user_id: int) -> dict[str, Any]:
+        """Read recent owned screening outputs without raw inputs or new inference."""
+        limitations = {
+            "heart_disease": "Legacy cross-sectional screening output; not a diagnosis or calibrated future-risk estimate.",
+            "brain_tumor_multiclass": "Legacy MRI classifier output; not a diagnosis and not a radiologist interpretation.",
+        }
+        try:
+            rows = self.db.fetch_all(
+                """
+                SELECT id, model_type, prediction_result, probability, created_at
+                FROM prediction_logs
+                WHERE user_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT 5
+                """,
+                (user_id,),
+            )
+            results = []
+            for row in rows:
+                model_type = str(row["model_type"] or "unknown")[:80]
+                score = row["probability"]
+                if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(float(score)):
+                    score = None
+                results.append(
+                    {
+                        "assessment_type": model_type,
+                        "assessment_date": str(row["created_at"] or "")[:80],
+                        "model_identifier": model_type,
+                        "prediction_result": str(row["prediction_result"] or "")[:160],
+                        "model_score": float(score) if score is not None else None,
+                        "limitations": limitations.get(model_type, "Educational screening output; not a confirmed diagnosis."),
+                    }
+                )
+            return {"status": "available" if results else "no_results", "results": results}
+        except Exception:
+            logger.info("Assessment history unavailable; record details omitted from logs.")
+            return {"status": "unavailable", "results": []}
+
+    def build_tool_bundle(self, user_id: int, include_patient_context: bool) -> tuple[list[dict[str, Any]], dict[str, Callable[..., Any]]]:
+        """Return only approved tools. Patient identity is bound by this server-side closure."""
+        definitions = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "search_medical_knowledge",
+                    "description": "Search MedlinePlus for general consumer health information. Send only short, lowercase generic medical terms; never include a name, date, identifier, or personal narrative.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"search_terms": {"type": "string", "description": "Short generic medical topic terms, at most 180 characters."}},
+                        "required": ["search_terms"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "lookup_medication",
+                    "description": "Look up a generic medicine name and, when known, its strength or formulation in DailyMed. Do not ask for a dose or use this tool to prescribe.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"generic_name": {"type": "string", "description": "Generic drug name and optional exact strength/formulation, at most 120 characters."}},
+                        "required": ["generic_name"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+        ]
+        handlers: dict[str, Callable[..., Any]] = {
+            "search_medical_knowledge": self.search_medical_knowledge,
+            "lookup_medication": self.lookup_medication,
+        }
+        if include_patient_context:
+            definitions.extend(
+                [
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "get_patient_context",
+                            "description": "Read only this authenticated user's existing health-profile fields. Use only when relevant and consent was explicitly provided. No patient identifier is accepted.",
+                            "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+                        },
+                    },
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "get_assessment_results",
+                            "description": "Read recent screening results owned by the authenticated user. Use only when relevant and consent was explicitly provided. Never treat a score as a diagnosis. No patient identifier is accepted.",
+                            "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+                        },
+                    },
+                ]
+            )
+            handlers["get_patient_context"] = lambda: self.get_patient_context(user_id)
+            handlers["get_assessment_results"] = lambda: self.get_assessment_results(user_id)
+        return definitions, handlers

@@ -18,6 +18,7 @@ class AssistantRequest(StrictModel):
 
 class MedicationInformation(StrictModel):
     generic_name: str
+    brand_names: list[str]
     medication_class: str | None
     common_uses: list[str]
     important_precautions: list[str]
