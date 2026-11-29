@@ -20,6 +20,14 @@ def _api_login(client, username):
     return response
 
 
+from importlib import import_module
+
+from werkzeug.exceptions import RequestEntityTooLarge
+
+
+main_routes = import_module("app.routes")
+
+
 def test_json_auth_profile_dashboard_and_history_are_user_scoped(client, app):
     owner = _api_register(client, "api-owner")
     _api_login(client, "api-owner")
@@ -80,6 +88,7 @@ def test_csrf_is_required_for_mutating_json_routes(tmp_path):
         "TESTING": True,
         "SECRET_KEY": "csrf-test-secret",
         "DATABASE_PATH": tmp_path / "csrf-test.db",
+        "INSTANCE_PATH": tmp_path / "csrf-instance",
         "WTF_CSRF_ENABLED": True,
         "WTF_CSRF_CHECK_DEFAULT": True,
     })
@@ -98,3 +107,14 @@ def test_csrf_is_required_for_mutating_json_routes(tmp_path):
     response = client.patch("/api/patient/profile", json={"weight_kg": 70}, headers={"X-CSRFToken": token})
     assert response.status_code == 200
     assert response.json["profile"]["weight_kg"] == 70
+
+
+def test_api_payload_limit_errors_use_the_standard_error_contract(app):
+    with app.test_request_context("/api/assessments/brain", method="POST"):
+        response, status = main_routes.request_too_large(RequestEntityTooLarge())
+
+    assert status == 413
+    assert response.get_json()["error"] == {
+        "code": "payload_too_large",
+        "message": "The request exceeds the 8 MB upload limit.",
+    }

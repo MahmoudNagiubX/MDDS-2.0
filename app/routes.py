@@ -39,7 +39,7 @@ main_bp = Blueprint("main", __name__)
 def request_too_large(_error):
     message = "The request exceeds the 8 MB upload limit."
     if request.path.startswith("/api/"):
-        return jsonify({"error": message}), 413
+        return jsonify({"error": {"code": "payload_too_large", "message": message}}), 413
     return message, 413
 
 
