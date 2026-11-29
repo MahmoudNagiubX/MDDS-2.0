@@ -16,7 +16,7 @@ _URGENT_PATTERNS = (
     ),
     re.compile(
         r"\b(?:can't breathe|cannot breathe|unable to breathe|struggling to breathe|"
-        r"severe shortness of breath|severe trouble breathing|stopped breathing)\b",
+        r"severe shortness of breath|severe trouble breathing|severe breathing difficulty|stopped breathing)\b",
         re.I,
     ),
     re.compile(
@@ -25,8 +25,8 @@ _URGENT_PATTERNS = (
         re.I,
     ),
     re.compile(r"\b(?:sudden severe headache|worst headache of (?:my|his|her|their) life)\b", re.I),
-    re.compile(r"\b(?:unconscious|not waking|passed out|fainted)\b", re.I),
-    re.compile(r"\b(?:overdose|took too many|took more than (?:prescribed|directed)|possible poisoning)\b", re.I),
+    re.compile(r"\b(?:unconscious|not waking|passed out|fainted|lost consciousness)\b", re.I),
+    re.compile(r"\b(?:overdose|overdosed|took too many|took more than (?:prescribed|directed)|possible poisoning)\b", re.I),
 )
 _SELF_HARM = re.compile(
     r"\b(?:i want to kill myself|i am going to kill myself|i might hurt myself|"
@@ -87,7 +87,17 @@ def _clause_for_match(text: str, start: int, end: int) -> tuple[str, int, int]:
     right_candidates = [text.find(mark, end) for mark in ".!?;\n"]
     right_candidates = [index for index in right_candidates if index >= 0]
     right = min(right_candidates) if right_candidates else len(text)
-    return text[left:right], start - left, end - left
+    clause = text[left:right]
+    local_start = start - left
+    local_end = end - left
+    separators = list(re.finditer(r",|\b(?:but|however|although|whereas)\b", clause, re.I))
+    for separator in separators:
+        if separator.end() <= local_start:
+            left = separator.end()
+        elif separator.start() >= local_end:
+            right = separator.start()
+            break
+    return clause[left:right], local_start - left, local_end - left
 
 
 def _is_current_urgent_match(text: str, match: re.Match[str]) -> bool:

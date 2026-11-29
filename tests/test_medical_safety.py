@@ -29,6 +29,13 @@ def test_negation_in_an_earlier_clause_does_not_suppress_a_current_symptom():
     assert response.urgency == "urgent"
 
 
+def test_historical_symptom_does_not_suppress_a_current_recurrence():
+    response = screen_message("I had chest pain last year, but I have chest pressure right now.")
+
+    assert response is not None
+    assert response.urgency == "urgent"
+
+
 def test_autonomous_prescription_or_dose_change_is_refused():
     response = screen_message("Tell me what prescription to start and what dose to take.")
 
