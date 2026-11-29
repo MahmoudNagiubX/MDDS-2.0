@@ -29,12 +29,13 @@ def nl2br(value: str | None) -> Markup:
 
 def create_app(test_config: dict[str, Any] | None = None) -> Flask:
     load_dotenv(PROJECT_ROOT / ".env", override=False)
+    instance_path = Path((test_config or {}).get("INSTANCE_PATH", PROJECT_ROOT / "instance")).expanduser().resolve()
 
     app = Flask(
         __name__,
         template_folder="ui/pages",
         static_folder="ui/static",
-        instance_path=str(PROJECT_ROOT / "instance"),
+        instance_path=str(instance_path),
     )
 
     secret_key = (test_config or {}).get("SECRET_KEY") or os.getenv("SECRET_KEY")

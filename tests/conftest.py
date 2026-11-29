@@ -13,6 +13,7 @@ def app(tmp_path, monkeypatch):
             "TESTING": True,
             "SECRET_KEY": "test-session-secret",
             "DATABASE_PATH": tmp_path / "test.db",
+            "INSTANCE_PATH": tmp_path / "instance",
             "WTF_CSRF_ENABLED": False,
         }
     )
