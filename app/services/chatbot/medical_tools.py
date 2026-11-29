@@ -139,6 +139,7 @@ class MedicalTools:
                     params=params,
                     timeout=self.timeout_seconds,
                     headers={"Accept": "application/json, application/xml, text/xml", "User-Agent": "MDDS-2.0-medical-assistant"},
+                    allow_redirects=False,
                 )
                 status = int(response.status_code)
                 if status == 404:
@@ -147,6 +148,8 @@ class MedicalTools:
                     if attempt == 0:
                         self._sleep(0.2)
                         continue
+                    raise _ProviderUnavailable
+                if 300 <= status < 400:
                     raise _ProviderUnavailable
                 if status >= 400:
                     raise _ProviderUnavailable

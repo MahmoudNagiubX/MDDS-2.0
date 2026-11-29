@@ -27,8 +27,16 @@ class FakeSession:
         self.responses = list(responses)
         self.calls = []
 
-    def get(self, url, *, params=None, timeout=None, headers=None):
-        self.calls.append({"url": url, "params": params, "timeout": timeout, "headers": headers})
+    def get(self, url, *, params=None, timeout=None, headers=None, allow_redirects=True):
+        self.calls.append(
+            {
+                "url": url,
+                "params": params,
+                "timeout": timeout,
+                "headers": headers,
+                "allow_redirects": allow_redirects,
+            }
+        )
         result = self.responses.pop(0)
         if isinstance(result, Exception):
             raise result
@@ -95,6 +103,16 @@ def test_medlineplus_invalid_xml_and_timeout_fail_safely():
     timeout, timeout_session = make_tools([requests.Timeout("timed out"), requests.Timeout("timed out")])
     assert timeout.search_medical_knowledge("blood pressure")["status"] == "unavailable"
     assert len(timeout_session.calls) == 2
+
+
+def test_provider_redirects_are_not_followed():
+    tools, session = make_tools([FakeResponse(status_code=302)])
+
+    result = tools.search_medical_knowledge("blood pressure")
+
+    assert result["status"] == "unavailable"
+    assert len(session.calls) == 1
+    assert session.calls[0]["allow_redirects"] is False
 
 
 def test_dailymed_returns_one_product_specific_label_and_precautions():
