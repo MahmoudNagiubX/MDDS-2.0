@@ -50,7 +50,9 @@ See [`models/README.md`](models/README.md) for exact expected filenames, destina
 
 ## Optional medical assistant
 
-Set `GROQ_API_KEY` in the private local `.env` file to enable chatbot requests. Do not send patient records or identifying information. The service is an informational prototype and does not diagnose or prescribe.
+Set `GROQ_API_KEY` in the private local `.env` file to enable assistant requests. `GROQ_MODEL_ID` defaults to `openai/gpt-oss-20b`; `MEDICAL_AGENT_MAX_TOOL_ROUNDS` and `MEDICAL_AGENT_TIMEOUT_SECONDS` bound each turn. The assistant uses MedlinePlus for general health topics and DailyMed for product-specific US labels. Saved health context and assessment history are used only when the user opts in for that turn. Chat history is stored in the local SQLite `chat_logs` table after common direct identifiers are redacted. The assistant is educational software, not a clinician, diagnosis, prescription, or validated triage service.
+
+The authenticated JSON endpoint is `POST /api/assistant/chat` with `{ "message": "...", "use_patient_context": false }`. It uses the existing Flask session and CSRF protection; same-origin clients can obtain a token from `GET /api/assistant/csrf-token` and send it in `X-CSRFToken`. The current profile schema does not store patient health details, so that tool reports unavailable; user-owned legacy assessment history may be read only after opt-in.
 
 ## Dataset preparation (Phase 03)
 

@@ -1,13 +1,16 @@
 from app.services.user_settings.user_settings_service import user_settings_service
 from app.services.prediction.prediction_service import prediction_service
 from app.services.authentication.auth_service import auth_service
-from app.services.chatbot.chatbot_service import chatbot_service
+from app.services.chatbot.medical_agent import medical_agent
+from app.services.chatbot.response_schema import AssistantRequest
 from app.services.report.report_service import report_service
 from app.core.managers.database_manager import db_manager
 from app.core.managers.model_manager import model_manager
 from werkzeug.utils import secure_filename
 from app.models.user.user import User
 from flask import send_file, send_from_directory
+from flask_wtf.csrf import generate_csrf
+from pydantic import ValidationError
 from pathlib import Path
 from uuid import uuid4
 import os
@@ -373,15 +376,63 @@ def brain_image(filename: str):
         max_age=0,
     )
 
+def _active_session_user_id() -> int | None:
+    """Resolve only an active account ID from the trusted Flask session."""
+    raw_user_id = session.get("user_id")
+    if isinstance(raw_user_id, bool):
+        return None
+    try:
+        user_id = int(raw_user_id)
+    except (TypeError, ValueError):
+        return None
+    row = db_manager.fetch_one("SELECT id FROM users WHERE id = ? AND is_active = 1", (user_id,))
+    return int(row["id"]) if row is not None else None
+
+
+@main_bp.get("/api/assistant/csrf-token")
+def assistant_csrf_token():
+    """Issue a same-origin CSRF token for API clients using Flask sessions."""
+    return jsonify({"csrf_token": generate_csrf()})
+
+
+@main_bp.post("/api/assistant/chat")
+def assistant_chat_api():
+    """Authenticated structured medical-assistant endpoint for future clients."""
+    user_id = _active_session_user_id()
+    if user_id is None:
+        return jsonify({"error": "Authentication required."}), 401
+    if not request.is_json:
+        return jsonify({"error": "Send a JSON request body."}), 415
+    body = request.get_json(silent=True)
+    try:
+        assistant_request = AssistantRequest.model_validate(body)
+    except ValidationError:
+        return jsonify({"error": "The assistant request is invalid."}), 400
+
+    response = medical_agent.respond(
+        user_id,
+        assistant_request.message,
+        use_patient_context=assistant_request.use_patient_context,
+    )
+    payload = response.model_dump(mode="json")
+    if response.status == "service_unavailable":
+        if any("rate-limit" in item.lower() for item in response.limitations):
+            return jsonify(payload), 429
+        return jsonify(payload), 503
+    return jsonify(payload), 200
+
+
 @main_bp.route("/chatbot", methods = ["GET", "POST"])
 def chatbot():  # AI Doctor Chatbot page
-    
-    if "user_id" not in session:
+
+    user_id = _active_session_user_id()
+    if user_id is None:
         flash("Please log in to access the AI doctor chatbot.", "error")
         return redirect(url_for("main.login"))
 
     user_message = None
     assistant_reply = None
+    assistant_response = None
     # Get mode from query parameter (GET) or form (POST), default to "chat"
     mode = request.args.get("mode") or request.form.get("mode", "chat")
     if mode not in ["chat", "symptoms"]:
@@ -399,37 +450,18 @@ def chatbot():  # AI Doctor Chatbot page
             flash("Please type a message before sending.", "error")
             return redirect(url_for("main.chatbot", mode=mode))
 
-        user_id = session.get("user_id")
-
-        try:
-            if mode == "symptoms":
-                # Use symptom analysis mode
-                assistant_reply = chatbot_service.analyze_symptoms(user_message, user_id)
-            else:
-                # Use regular chat mode
-                assistant_reply = chatbot_service.send_message(user_id, user_message)
-        except RuntimeError as e:
-            # Handle specific errors like missing API key
-            error_msg = str(e)
-            if "GROQ_API_KEY" in error_msg:
-                flash("Chatbot configuration error: GROQ_API_KEY environment variable is not set. Please set the GROQ_API_KEY environment variable before using the chatbot. You can get an API key from https://console.groq.com/", "error")
-            else:
-                flash(f"Chatbot error: {error_msg}", "error")
-            print(f"[ERROR] ChatbotService failed: {e}")
-            assistant_reply = None
-        except Exception as e:
-            # Handle other unexpected errors
-            error_msg = str(e)
-            flash("There was a problem contacting the AI doctor chatbot. Please try again later.", "error")
-            print(f"[ERROR] ChatbotService failed: {type(e).__name__}: {e}")
-            import traceback
-            print(f"[ERROR] Traceback: {traceback.format_exc()}")
-            assistant_reply = None
+        assistant_response = medical_agent.respond(
+            user_id,
+            user_message,
+            use_patient_context=request.form.get("use_patient_context") == "on",
+        )
+        assistant_reply = assistant_response.summary
 
     return render_template(
         "chatbot.html",
         user_message = user_message,
         assistant_reply = assistant_reply,
+        assistant_response = assistant_response,
         mode = mode,
     )
 
