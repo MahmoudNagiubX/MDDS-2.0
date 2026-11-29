@@ -88,3 +88,22 @@ def test_additive_schema_initialization_preserves_existing_rows(tmp_path):
     assert manager.fetch_one("SELECT prediction_result FROM prediction_logs WHERE id = 1")["prediction_result"] == "old-result"
     assert manager.fetch_one("SELECT name FROM sqlite_master WHERE type='table' AND name='assessments'") is not None
     assert manager.fetch_one("PRAGMA integrity_check")[0] == "ok"
+
+
+def test_schema_initialization_rolls_back_partial_changes_on_malformed_existing_table(tmp_path):
+    db_path = tmp_path / "malformed.sqlite"
+    connection = sqlite3.connect(db_path)
+    connection.execute("CREATE TABLE assessments (assessment_id TEXT PRIMARY KEY)")
+    connection.commit()
+    connection.close()
+
+    manager = DatabaseManager(db_path)
+    with pytest.raises(sqlite3.OperationalError, match="no such column: user_id"):
+        manager.init_db()
+
+    tables = {
+        row["name"]
+        for row in manager.fetch_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+    }
+    assert tables == {"assessments"}
+    assert manager.fetch_one("PRAGMA integrity_check")[0] == "ok"
