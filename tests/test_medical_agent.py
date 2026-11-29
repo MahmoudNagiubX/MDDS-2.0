@@ -376,6 +376,26 @@ def test_missing_api_key_returns_safe_response_before_provider_call(monkeypatch)
     assert "configured" in response.summary.lower()
 
 
+def test_environment_configuration_is_read_when_request_starts(monkeypatch):
+    monkeypatch.setenv("GROQ_MODEL_ID", "openai/gpt-oss-20b")
+    monkeypatch.setenv("MEDICAL_AGENT_MAX_TOOL_ROUNDS", "9")
+    monkeypatch.setenv("MEDICAL_AGENT_TIMEOUT_SECONDS", "12")
+    calls = FakeCompletions(
+        [
+            completion(content="draft"),
+            completion(content=payload(response_type="clarification_required")),
+        ]
+    )
+    client = SimpleNamespace(chat=SimpleNamespace(completions=calls))
+    agent = MedicalAgent(client=client, tools=FakeTools(), db=MemoryDB())
+
+    agent.respond(17, "What is blood pressure?")
+
+    assert calls.calls[0]["model"] == "openai/gpt-oss-20b"
+    assert agent.max_tool_rounds == 4
+    assert agent.timeout_seconds == 12
+
+
 def test_patient_tools_are_registered_only_after_explicit_consent():
     unconsented = FakeTools()
     agent, _calls, _ = make_agent([completion(content="draft"), completion(content=payload())], tool_service=unconsented)

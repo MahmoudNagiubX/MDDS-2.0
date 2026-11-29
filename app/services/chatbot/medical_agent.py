@@ -119,17 +119,30 @@ class MedicalAgent:
     ) -> None:
         self.client = client
         self.db = db or db_manager
-        self.model_name = model_name or os.getenv("GROQ_MODEL_ID", "openai/gpt-oss-20b")
-        configured_rounds = max_tool_rounds if max_tool_rounds is not None else _env_int(
-            "MEDICAL_AGENT_MAX_TOOL_ROUNDS", 4, 1, 4
-        )
-        self.max_tool_rounds = min(max(int(configured_rounds), 1), 4)
-        configured_timeout = timeout_seconds if timeout_seconds is not None else _env_float(
-            "MEDICAL_AGENT_TIMEOUT_SECONDS", 45, 5, 90
-        )
-        self.timeout_seconds = min(max(float(configured_timeout), 5), 90)
-        tool_timeout = min(8.0, self.timeout_seconds / (MAX_TOOL_CALLS + self.max_tool_rounds + 2))
-        self.tools = tools or MedicalTools(db=self.db, timeout_seconds=max(1.0, tool_timeout))
+        self._model_name_override = model_name
+        self._max_tool_rounds_override = max_tool_rounds
+        self._timeout_override = timeout_seconds
+        self._injected_tools = tools
+        self.tools = tools
+        self.model_name = "openai/gpt-oss-20b"
+        self.max_tool_rounds = 4
+        self.timeout_seconds = 45.0
+
+    def _refresh_configuration(self) -> None:
+        """Read environment after Flask has loaded the local .env file."""
+        model_from_env = os.getenv("GROQ_MODEL_ID", "").strip()
+        self.model_name = self._model_name_override or model_from_env or "openai/gpt-oss-20b"
+        rounds = self._max_tool_rounds_override
+        if rounds is None:
+            rounds = _env_int("MEDICAL_AGENT_MAX_TOOL_ROUNDS", 4, 1, 4)
+        self.max_tool_rounds = min(max(int(rounds), 1), 4)
+        timeout = self._timeout_override
+        if timeout is None:
+            timeout = _env_float("MEDICAL_AGENT_TIMEOUT_SECONDS", 45, 5, 90)
+        self.timeout_seconds = min(max(float(timeout), 5), 90)
+        if self._injected_tools is None:
+            tool_timeout = min(8.0, self.timeout_seconds / (MAX_TOOL_CALLS + self.max_tool_rounds + 2))
+            self.tools = MedicalTools(db=self.db, timeout_seconds=max(1.0, tool_timeout))
 
     def _get_client(self):
         if self.client is not None:
@@ -447,6 +460,8 @@ class MedicalAgent:
         if deterministic is not None:
             self._save_turn(user_id, request_data.message, deterministic)
             return deterministic
+
+        self._refresh_configuration()
 
         try:
             self._get_client()
