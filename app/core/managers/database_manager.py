@@ -90,6 +90,52 @@ class DatabaseManager:
                     created_at TEXT NOT NULL,
                     FOREIGN KEY (user_id) REFERENCES users(id)
                 );
+                CREATE TABLE IF NOT EXISTS patient_profiles (
+                    user_id INTEGER PRIMARY KEY,
+                    date_of_birth TEXT,
+                    sex TEXT,
+                    height_cm REAL,
+                    weight_kg REAL,
+                    medical_conditions_json TEXT NOT NULL DEFAULT '[]',
+                    known_allergies_json TEXT NOT NULL DEFAULT '[]',
+                    current_medications_json TEXT NOT NULL DEFAULT '[]',
+                    family_history_json TEXT NOT NULL DEFAULT '[]',
+                    smoking_status TEXT,
+                    physical_activity TEXT,
+                    assistant_context_consent INTEGER NOT NULL DEFAULT 0,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS assessments (
+                    assessment_id TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    module TEXT NOT NULL CHECK (module IN ('cardiovascular', 'diabetes', 'kidney', 'brain')),
+                    created_at TEXT NOT NULL,
+                    model_id TEXT NOT NULL,
+                    model_version TEXT NOT NULL,
+                    input_snapshot_json TEXT NOT NULL,
+                    result_json TEXT NOT NULL,
+                    explanation_json TEXT NOT NULL,
+                    limitations_json TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'complete' CHECK (status IN ('complete', 'partial')),
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_assessments_user_created
+                    ON assessments(user_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_assessments_user_module_created
+                    ON assessments(user_id, module, created_at DESC);
+                CREATE TABLE IF NOT EXISTS assessment_assets (
+                    assessment_id TEXT NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    asset_type TEXT NOT NULL CHECK (asset_type IN ('original', 'gradcam', 'gradcam_overlay', 'mask', 'segmentation_overlay')),
+                    relative_path TEXT NOT NULL UNIQUE,
+                    mime_type TEXT NOT NULL,
+                    width INTEGER NOT NULL,
+                    height INTEGER NOT NULL,
+                    PRIMARY KEY (assessment_id, asset_type),
+                    FOREIGN KEY (assessment_id) REFERENCES assessments(assessment_id) ON DELETE CASCADE,
+                    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+                );
                 """
             )
 
