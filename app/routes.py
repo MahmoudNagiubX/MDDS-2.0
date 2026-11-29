@@ -4,6 +4,8 @@ from app.services.authentication.auth_service import auth_service
 from app.services.chatbot.medical_agent import medical_agent
 from app.services.chatbot.response_schema import AssistantRequest
 from app.services.report.report_service import report_service
+from app.services.patient_workspace_service import patient_workspace_service
+from app.services.prediction.selected_assessment_service import selected_assessment_service
 from app.core.managers.database_manager import db_manager
 from app.core.managers.selected_model_manager import selected_model_manager
 from werkzeug.utils import secure_filename
@@ -195,65 +197,38 @@ def dashboard():
 
 @main_bp.route("/heart-disease", methods = ["GET", "POST"])
 def heart_disease():
-    if "user_id" not in session:
+    user_id = _active_session_user_id()
+    if user_id is None:
         flash("Please log in to access heart disease detection.", "error")
         return redirect(url_for("main.login"))
-    
+
     result = None
     if request.method == "POST":
-        # Required fields for heart disease prediction
-        required_fields = ["age", "sex", "cp", "trestbps", "chol", "fbs", "restecg", 
-                          "thalach", "exang", "oldpeak", "slope", "ca", "thal"]
-        
-        # Validate all required fields are present and not empty
-        missing_fields = []
-        for field in required_fields:
-            value = request.form.get(field, "").strip()
-            if not value:
-                missing_fields.append(field)
-        
-        if missing_fields:
-            flash(f"Please fill in all required fields. Missing: {', '.join(missing_fields)}", "error")
-            return redirect(url_for("main.heart_disease"))
-        
-        # Validate numeric fields are valid numbers
-        numeric_fields = ["age", "trestbps", "chol", "thalach", "oldpeak", "ca"]
-        for field in numeric_fields:
-            try:
-                value = float(request.form.get(field, ""))
-                if value < 0:
-                    flash(f"{field} must be a non-negative number.", "error")
-                    return redirect(url_for("main.heart_disease"))
-            except ValueError:
-                flash(f"{field} must be a valid number.", "error")
-                return redirect(url_for("main.heart_disease"))
-        
-        # Validate ca is between 0 and 3
+        expected_fields = {
+            "age_years", "gender", "height", "weight", "ap_hi", "ap_lo",
+            "cholesterol", "gluc", "smoke", "alco", "active",
+        }
+        form_data = {name: request.form.get(name, "") for name in expected_fields}
         try:
-            ca_value = float(request.form.get("ca", ""))
-            if ca_value < 0 or ca_value > 4:
-                flash("Number of Major Vessels (ca) must be between 0 and 4.", "error")
-                return redirect(url_for("main.heart_disease"))
-        except ValueError:
-            pass  # Already caught above
-        
-        user_id = session.get("user_id")
-        form_data = request.form.to_dict()
-        
-        try:
-            result = prediction_service.predict_heart_disease(form_data, user_id)
-            flash("Heart prediction completed (not a real diagnosis).", "success")
-        except ValueError as e:
-            flash(str(e), "error")
-            return redirect(url_for("main.heart_disease"))
-        except RuntimeError as e:
-            flash(str(e), "error")
-            return redirect(url_for("main.heart_disease"))
-        except Exception as e:
-            print(f"[ERROR] Heart disease route: {type(e).__name__}")
-            flash("Heart disease prediction failed. Please try again later.", "error")
-            return redirect(url_for("main.heart_disease"))
-    
+            assessment = selected_assessment_service.assess_tabular("cardiovascular", form_data)
+            assessment["id"] = str(uuid4())
+            assessment["result"]["next_steps"] = assessment.get("next_steps", [])
+            stored = patient_workspace_service.create_assessment(user_id, assessment)
+            result = {
+                "classification": stored["result"]["classification"],
+                "model_score": stored["result"]["model_score"],
+                "decision_threshold": stored["result"]["decision_threshold"],
+                "next_steps": stored["result"]["next_steps"],
+                "report_url": url_for("api.assessment_report", assessment_id=stored["id"]),
+            }
+            flash("Cardiovascular screening completed. This is not a diagnosis.", "success")
+        except ValueError as error:
+            flash(str(error), "error")
+        except RuntimeError:
+            flash("The selected cardiovascular screening model is unavailable.", "error")
+        except Exception:
+            flash("Cardiovascular screening could not be completed.", "error")
+
     return render_template("heart_disease.html", result=result)
 
 # Removed custom route - now using static folder with url_for("static", ...)

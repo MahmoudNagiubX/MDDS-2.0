@@ -121,8 +121,8 @@
                     <div style="width: 48px; height: 48px; background: var(--color-error-light); border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--color-error); margin: 0 auto 0.75rem;">
                         <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"></path></svg>
                     </div>
-                    <h1 style="font-size: 1.5rem; margin-bottom: 0.25rem;">Clinical Assessment</h1>
-                    <p style="color: var(--color-text-light); font-size: 0.875rem;">Enter data for an educational model score, not a medical risk estimate</p>
+                    <h1 style="font-size: 1.5rem; margin-bottom: 0.25rem;">Cardiovascular Screening</h1>
+                    <p style="color: var(--color-text-light); font-size: 0.875rem;">Enter measurements for an educational model score, not a clinical diagnosis or future-risk estimate</p>
                 </div>
 
                 <form method="post" action="{{ url_for('main.heart_disease') }}">
@@ -134,31 +134,32 @@
                                 <span class="heart-section__pill">01</span>
                                 <div>
                                     <h3>Patient Profile</h3>
-                                    <p>Baseline demographics & symptom presentation</p>
+                                    <p>Use the categories defined by the training dataset</p>
                                 </div>
                             </div>
                             <div class="heart-section__fields">
                                 <div class="heart-section__row">
                                     <div class="form-group">
-                                        <label for="age" class="form-label">Age (years)</label>
-                                        <input type="number" id="age" name="age" class="form-input" min="0" required>
+                                        <label for="age_years" class="form-label">Age (years)</label>
+                                        <input type="number" id="age_years" name="age_years" class="form-input" min="1" max="120" required>
                                     </div>
                                     <div class="form-group">
-                                        <label for="sex" class="form-label">Sex</label>
-                                        <select id="sex" name="sex" class="form-select" required>
-                                            <option value="1">Male</option>
-                                            <option value="0">Female</option>
+                                        <label for="gender" class="form-label">Sex category</label>
+                                        <select id="gender" name="gender" class="form-select" required>
+                                            <option value="1">Female</option>
+                                            <option value="2">Male</option>
                                         </select>
                                     </div>
                                 </div>
-                                <div class="form-group">
-                                    <label for="cp" class="form-label">Chest Pain Type</label>
-                                    <select id="cp" name="cp" class="form-select" required>
-                                        <option value="0">Typical angina</option>
-                                        <option value="1">Atypical angina</option>
-                                        <option value="2">Non-anginal pain</option>
-                                        <option value="3">Asymptomatic</option>
-                                    </select>
+                                <div class="heart-section__row">
+                                    <div class="form-group">
+                                        <label for="height" class="form-label">Height (cm)</label>
+                                        <input type="number" id="height" name="height" class="form-input" min="55" max="250" step="0.1" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="weight" class="form-label">Weight (kg)</label>
+                                        <input type="number" id="weight" name="weight" class="form-input" min="20" max="350" step="0.1" required>
+                                    </div>
                                 </div>
                             </div>
                         </section>
@@ -167,35 +168,36 @@
                             <div class="heart-section__header">
                                 <span class="heart-section__pill">02</span>
                                 <div>
-                                    <h3>Vitals & Labs</h3>
-                                    <p>Metabolic indicators captured at rest</p>
+                                    <h3>Blood Pressure & Labs</h3>
+                                    <p>Enter systolic and diastolic pressure separately</p>
                                 </div>
                             </div>
                             <div class="heart-section__fields">
                                 <div class="heart-section__row">
                                     <div class="form-group">
-                                        <label for="trestbps" class="form-label">Resting BP (mm Hg)</label>
-                                        <input type="number" id="trestbps" name="trestbps" class="form-input" min="0" required>
+                                        <label for="ap_hi" class="form-label">Systolic blood pressure (mmHg)</label>
+                                        <input type="number" id="ap_hi" name="ap_hi" class="form-input" min="50" max="300" required>
                                     </div>
                                     <div class="form-group">
-                                        <label for="chol" class="form-label">Cholesterol (mg/dL)</label>
-                                        <input type="number" id="chol" name="chol" class="form-input" min="0" required>
+                                        <label for="ap_lo" class="form-label">Diastolic blood pressure (mmHg)</label>
+                                        <input type="number" id="ap_lo" name="ap_lo" class="form-input" min="20" max="200" required>
                                     </div>
                                 </div>
                                 <div class="heart-section__row">
                                     <div class="form-group">
-                                        <label for="fbs" class="form-label">Fasting Blood Sugar > 120</label>
-                                        <select id="fbs" name="fbs" class="form-select" required>
-                                            <option value="0">No</option>
-                                            <option value="1">Yes</option>
+                                        <label for="cholesterol" class="form-label">Cholesterol category</label>
+                                        <select id="cholesterol" name="cholesterol" class="form-select" required>
+                                            <option value="1">Normal</option>
+                                            <option value="2">Above normal</option>
+                                            <option value="3">Well above normal</option>
                                         </select>
                                     </div>
                                     <div class="form-group">
-                                        <label for="restecg" class="form-label">Resting ECG</label>
-                                        <select id="restecg" name="restecg" class="form-select" required>
-                                            <option value="0">Normal</option>
-                                            <option value="1">ST-T wave abnormality</option>
-                                            <option value="2">Left ventricular hypertrophy</option>
+                                        <label for="gluc" class="form-label">Glucose category</label>
+                                        <select id="gluc" name="gluc" class="form-select" required>
+                                            <option value="1">Normal</option>
+                                            <option value="2">Above normal</option>
+                                            <option value="3">Well above normal</option>
                                         </select>
                                     </div>
                                 </div>
@@ -206,65 +208,38 @@
                             <div class="heart-section__header">
                                 <span class="heart-section__pill">03</span>
                                 <div>
-                                    <h3>Stress & Exercise</h3>
-                                    <p>Functional response during exertion</p>
+                                    <h3>Lifestyle</h3>
+                                    <p>Self-reported values encoded by the source dataset</p>
                                 </div>
                             </div>
                             <div class="heart-section__fields">
                                 <div class="heart-section__row">
                                     <div class="form-group">
-                                        <label for="thalach" class="form-label">Max Heart Rate</label>
-                                        <input type="number" id="thalach" name="thalach" class="form-input" min="0" required>
+                                        <label for="smoke" class="form-label">Smoking</label>
+                                        <select id="smoke" name="smoke" class="form-select" required>
+                                            <option value="0">No</option>
+                                            <option value="1">Yes</option>
+                                        </select>
                                     </div>
                                     <div class="form-group">
-                                        <label for="exang" class="form-label">Exercise Induced Angina</label>
-                                        <select id="exang" name="exang" class="form-select" required>
+                                        <label for="alco" class="form-label">Alcohol use</label>
+                                        <select id="alco" name="alco" class="form-select" required>
                                             <option value="0">No</option>
                                             <option value="1">Yes</option>
                                         </select>
                                     </div>
                                 </div>
-                                <div class="heart-section__row">
-                                    <div class="form-group">
-                                        <label for="oldpeak" class="form-label">ST Depression</label>
-                                        <input type="number" id="oldpeak" name="oldpeak" class="form-input" step="0.1" required>
-                                    </div>
-                                    <div class="form-group">
-                                        <label for="slope" class="form-label">ST Segment Slope</label>
-                                        <select id="slope" name="slope" class="form-select" required>
-                                            <option value="0">Upsloping</option>
-                                            <option value="1">Flat</option>
-                                            <option value="2">Downsloping</option>
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-                        </section>
-
-                        <section class="heart-section">
-                            <div class="heart-section__header">
-                                <span class="heart-section__pill">04</span>
-                                <div>
-                                    <h3>Imaging Insights</h3>
-                                    <p>Advanced vessel and thalassemia analysis</p>
-                                </div>
-                            </div>
-                            <div class="heart-section__fields">
                                 <div class="form-group">
-                                    <label for="ca" class="form-label">Major Vessels (0-4)</label>
-                                    <input type="number" id="ca" name="ca" class="form-input" min="0" max="4" required>
-                                </div>
-                                <div class="form-group">
-                                    <label for="thal" class="form-label">Thalassemia</label>
-                                    <select id="thal" name="thal" class="form-select" required>
-                                        <option value="0">0 (dataset code)</option>
-                                        <option value="1">Normal</option>
-                                        <option value="2">Fixed defect</option>
-                                        <option value="3">Reversible defect</option>
+                                    <label for="active" class="form-label">Physically active</label>
+                                    <select id="active" name="active" class="form-select" required>
+                                        <option value="1">Yes</option>
+                                        <option value="0">No</option>
                                     </select>
                                 </div>
                             </div>
                         </section>
+
+                        <p style="color: var(--color-text-light); font-size: 0.875rem;">BMI and pulse pressure are calculated by the backend from the submitted measurements.</p>
                     </div>
 
                     <div style="margin-top: 2rem;">
@@ -276,37 +251,35 @@
             </div>
 
             {% if result %}
-            <div class="card" style="border-left: 4px solid {% if result.risk_label == 'High' %}var(--color-error){% elif result.risk_label == 'Medium' %}var(--color-warning){% else %}var(--color-success){% endif %};">
-                <h2 style="font-size: 1.5rem; margin-bottom: 1.5rem;">Analysis Results</h2>
+            <div class="card" style="border-left: 4px solid {% if result.classification == 'screen_positive' %}var(--color-warning){% else %}var(--color-success){% endif %};">
+                <h2 style="font-size: 1.5rem; margin-bottom: 1.5rem;">Cardiovascular Screening Result</h2>
                 
                 <div class="grid grid-2" style="margin-bottom: 2rem;">
                     <div>
-                        <div style="font-size: 0.875rem; color: var(--color-text-light); margin-bottom: 0.25rem;">Model Score Band</div>
-                        <div style="font-size: 1.5rem; font-weight: 700; color: {% if result.risk_label == 'High' %}var(--color-error){% elif result.risk_label == 'Medium' %}var(--color-warning){% else %}var(--color-success){% endif %};">
-                            {{ result.risk_label }}
+                        <div style="font-size: 0.875rem; color: var(--color-text-light); margin-bottom: 0.25rem;">Screening classification</div>
+                        <div style="font-size: 1.5rem; font-weight: 700; color: {% if result.classification == 'screen_positive' %}var(--color-warning){% else %}var(--color-success){% endif %};">
+                            {% if result.classification == 'screen_positive' %}Screen positive{% else %}Screen negative{% endif %}
                         </div>
                     </div>
                     <div>
-                        <div style="font-size: 0.875rem; color: var(--color-text-light); margin-bottom: 0.25rem;">Uncalibrated Model Probability</div>
+                        <div style="font-size: 0.875rem; color: var(--color-text-light); margin-bottom: 0.25rem;">Uncalibrated model score</div>
                         <div style="font-size: 1.5rem; font-weight: 700; color: var(--color-text);">
-                            {{ (result.probability * 100) | round(1) }}%
+                            {{ result.model_score | round(3) }}
                         </div>
                     </div>
                 </div>
                 <p style="color: var(--color-text-light); font-size: 0.875rem; margin-bottom: 1.5rem;">
-                    This classifier output is not calibrated as future disease risk and is not a diagnosis.
+                    Threshold: {{ result.decision_threshold | round(4) }}. This dataset classifies cross-sectional recorded cardiovascular disease labels. The score is not a prospective risk estimate, calibrated clinical probability, or diagnosis. A negative result does not rule out disease.
                 </p>
 
                 <div style="background: var(--color-surface-hover); padding: 1.5rem; border-radius: 0.5rem; margin-bottom: 1.5rem;">
-                    <h3 style="font-size: 1rem; margin-bottom: 0.5rem;">Medical Suggestion</h3>
-                    <p style="color: var(--color-text-light);">{{ result.suggestion }}</p>
+                    <h3 style="font-size: 1rem; margin-bottom: 0.5rem;">General next steps</h3>
+                    <ul style="color: var(--color-text-light);">
+                        {% for step in result.next_steps %}<li>{{ step }}</li>{% endfor %}
+                    </ul>
                 </div>
 
-                {% if result.log_id %}
-                <a href="{{ url_for('main.heart_report', log_id=result.log_id) }}" class="btn btn-secondary btn-full">
-                    Download Detailed Report (PDF)
-                </a>
-                {% endif %}
+                <a href="{{ result.report_url }}" class="btn btn-secondary btn-full">Download Assessment Report (PDF)</a>
             </div>
             {% endif %}
         </div>
