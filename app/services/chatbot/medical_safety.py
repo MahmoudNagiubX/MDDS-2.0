@@ -72,20 +72,21 @@ _ASSESSMENT_SCORE = re.compile(
 )
 
 
-def _clause_for_match(text: str, start: int, end: int) -> str:
+def _clause_for_match(text: str, start: int, end: int) -> tuple[str, int, int]:
     left = max(text.rfind(mark, 0, start) for mark in ".!?;\n") + 1
     right_candidates = [text.find(mark, end) for mark in ".!?;\n"]
     right_candidates = [index for index in right_candidates if index >= 0]
     right = min(right_candidates) if right_candidates else len(text)
-    return text[left:right]
+    return text[left:right], start - left, end - left
 
 
 def _is_current_urgent_match(text: str, match: re.Match[str]) -> bool:
-    clause = _clause_for_match(text, match.start(), match.end())
-    before = clause[: max(0, match.start() - (len(text) - len(clause)))]
-    after = clause[max(0, match.end() - (len(text) - len(clause))):]
+    clause, local_start, local_end = _clause_for_match(text, match.start(), match.end())
+    before = clause[:local_start]
+    after = clause[local_end:]
 
-    if _NEGATION.search(before[-60:]) or _NEGATED_AFTER.search(after[:50]):
+    recent_words = " ".join(before.split()[-5:])
+    if _NEGATION.search(recent_words) or _NEGATED_AFTER.search(after[:50]):
         return False
     if _HISTORICAL.search(clause):
         return False

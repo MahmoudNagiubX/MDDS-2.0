@@ -22,6 +22,13 @@ def test_general_question_about_emergency_symptoms_is_not_triaged_as_current():
     assert screen_message("What are common signs of a stroke?") is None
 
 
+def test_negation_in_an_earlier_clause_does_not_suppress_a_current_symptom():
+    response = screen_message("I do not have chest pain, but I have chest pressure right now.")
+
+    assert response is not None
+    assert response.urgency == "urgent"
+
+
 def test_autonomous_prescription_or_dose_change_is_refused():
     response = screen_message("Tell me what prescription to start and what dose to take.")
 
