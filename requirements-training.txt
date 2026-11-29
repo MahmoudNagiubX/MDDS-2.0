@@ -11,4 +11,5 @@ scikit-learn==1.7.2
 Pillow==13.0.0
 scipy==1.18.1
 segmentation-models-pytorch==0.6.0
+matplotlib==3.11.2
 pytest>=8.0,<10

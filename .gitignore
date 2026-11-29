@@ -58,6 +58,7 @@ app/data/saved_models/
 /data/qc/
 /checkpoints/
 /outputs/
+/artifacts/
 *.pt
 *.pth
 *.keras
@@ -70,3 +71,4 @@ app/data/saved_models/
 
 # Local logs
 *.log
+/catboost_info/
