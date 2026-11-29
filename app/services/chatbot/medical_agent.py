@@ -1,0 +1,513 @@
+"""One bounded tool-calling agent for evidence-grounded medical information."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import re
+import time
+from datetime import datetime, timezone
+from typing import Any, Callable
+from urllib.parse import urlparse
+
+from pydantic import ValidationError
+
+from app.core.managers.database_manager import db_manager
+from app.services.chatbot.medical_safety import has_unsafe_medication_instruction, screen_message
+from app.services.chatbot.medical_tools import MedicalTools
+from app.services.chatbot.prompts import FINAL_RESPONSE_PROMPT, MEDICAL_AGENT_SYSTEM_PROMPT
+from app.services.chatbot.response_schema import (
+    AssistantRequest,
+    AssistantResponse,
+    AssistantResponsePayload,
+    response_from_payload,
+    safe_response,
+)
+
+
+logger = logging.getLogger(__name__)
+MAX_TOOL_RESULT_CHARS = 7000
+MAX_TOTAL_TOOL_RESULT_CHARS = 12000
+MAX_TOOL_CALLS = 4
+MAX_HISTORY_MESSAGES = 6
+MAX_HISTORY_MESSAGE_CHARS = 800
+
+
+class AgentConfigurationError(RuntimeError):
+    """The assistant is not configured to call its model provider."""
+
+
+class AgentRateLimitError(RuntimeError):
+    """The model provider rejected the request due to a rate limit."""
+
+
+class AgentProviderError(RuntimeError):
+    """The model provider could not complete a request."""
+
+
+def _env_int(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        value = int(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    return min(max(value, minimum), maximum)
+
+
+def _env_float(name: str, default: float, minimum: float, maximum: float) -> float:
+    try:
+        value = float(os.getenv(name, str(default)))
+    except (TypeError, ValueError):
+        value = default
+    return min(max(value, minimum), maximum)
+
+
+def redact_identifiers(text: str) -> str:
+    """Remove common direct identifiers before sending or storing a chat turn."""
+    text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", "[redacted email]", text)
+    text = re.sub(r"\b(?:my name is|patient name is|email is|phone is|mrn is|medical record number is)\b[^,.;\n]*", "[redacted identifier]", text, flags=re.I)
+    text = re.sub(r"\b(?:MRN|medical record(?: number)?|patient ID|account number)\s*[:#-]?\s*[A-Za-z0-9-]{4,}", "[redacted identifier]", text, flags=re.I)
+    text = re.sub(r"\b(?:\+?\d[\d .()/-]{7,}\d)\b", "[redacted phone or identifier]", text)
+    text = re.sub(r"\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b", "[redacted identifier]", text, flags=re.I)
+    return text[:4000]
+
+
+def _field(value: Any, name: str, default: Any = None) -> Any:
+    if isinstance(value, dict):
+        return value.get(name, default)
+    return getattr(value, name, default)
+
+
+def _tool_call_id(call: Any, round_number: int, index: int) -> str:
+    candidate = str(_field(call, "id", ""))
+    if re.fullmatch(r"[A-Za-z0-9_-]{1,100}", candidate):
+        return candidate
+    return f"call_{round_number}_{index}"
+
+
+def _sanitize_tool_value(value: Any, depth: int = 0) -> Any:
+    """Bound untrusted provider data before placing it in model context."""
+    if depth > 5:
+        return "[content omitted]"
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return value[:1200]
+    if isinstance(value, list):
+        return [_sanitize_tool_value(item, depth + 1) for item in value[:6]]
+    if isinstance(value, dict):
+        return {
+            str(key)[:80]: _sanitize_tool_value(item, depth + 1)
+            for key, item in list(value.items())[:30]
+        }
+    return "[unsupported provider value]"
+
+
+class MedicalAgent:
+    """Coordinates safety checks, bounded tool calls, and validated JSON output."""
+
+    def __init__(
+        self,
+        *,
+        client: Any = None,
+        tools: Any = None,
+        db: Any = None,
+        model_name: str | None = None,
+        max_tool_rounds: int | None = None,
+        timeout_seconds: float | None = None,
+    ) -> None:
+        self.client = client
+        self.db = db or db_manager
+        self.model_name = model_name or os.getenv("GROQ_MODEL_ID", "openai/gpt-oss-20b")
+        configured_rounds = max_tool_rounds if max_tool_rounds is not None else _env_int(
+            "MEDICAL_AGENT_MAX_TOOL_ROUNDS", 4, 1, 4
+        )
+        self.max_tool_rounds = min(max(int(configured_rounds), 1), 4)
+        configured_timeout = timeout_seconds if timeout_seconds is not None else _env_float(
+            "MEDICAL_AGENT_TIMEOUT_SECONDS", 45, 5, 90
+        )
+        self.timeout_seconds = min(max(float(configured_timeout), 5), 90)
+        tool_timeout = min(8.0, self.timeout_seconds / (MAX_TOOL_CALLS + self.max_tool_rounds + 2))
+        self.tools = tools or MedicalTools(db=self.db, timeout_seconds=max(1.0, tool_timeout))
+
+    def _get_client(self):
+        if self.client is not None:
+            return self.client
+        api_key = os.getenv("GROQ_API_KEY")
+        if not api_key:
+            raise AgentConfigurationError
+        try:
+            from groq import Groq
+        except ImportError as error:
+            raise AgentConfigurationError from error
+        self.client = Groq(api_key=api_key, timeout=self.timeout_seconds, max_retries=0)
+        return self.client
+
+    def _load_history(self, user_id: int) -> list[dict[str, str]]:
+        try:
+            rows = self.db.fetch_all(
+                "SELECT role, message FROM chat_logs WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+                (user_id, MAX_HISTORY_MESSAGES),
+            )
+        except Exception:
+            logger.info("Assistant history unavailable; continuing without prior turns.")
+            return []
+        history = []
+        for row in reversed(rows):
+            role = row["role"]
+            if role not in {"user", "assistant"}:
+                continue
+            content = redact_identifiers(str(row["message"] or ""))[:MAX_HISTORY_MESSAGE_CHARS]
+            if content:
+                history.append({"role": role, "content": content})
+        return history
+
+    def _save_turn(self, user_id: int, user_message: str, response: AssistantResponse) -> None:
+        now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        safe_user_message = redact_identifiers(user_message)
+        try:
+            self.db.execute(
+                "INSERT INTO chat_logs (user_id, role, message, created_at) VALUES (?, 'user', ?, ?)",
+                (user_id, safe_user_message, now),
+            )
+            self.db.execute(
+                "INSERT INTO chat_logs (user_id, role, message, created_at) VALUES (?, 'assistant', ?, ?)",
+                (user_id, response.summary[:1600], now),
+            )
+        except Exception:
+            logger.info("Assistant turn could not be persisted; response remains available to the user.")
+
+    @staticmethod
+    def _tool_arguments(name: str, raw_arguments: Any, handlers: dict[str, Callable[..., Any]]) -> dict[str, Any] | None:
+        if isinstance(raw_arguments, str) and len(raw_arguments) > 1000:
+            return None
+        try:
+            arguments = json.loads(raw_arguments) if isinstance(raw_arguments, str) else raw_arguments
+        except (json.JSONDecodeError, TypeError):
+            return None
+        if not isinstance(arguments, dict):
+            return None
+        if name == "search_medical_knowledge":
+            if set(arguments) != {"search_terms"} or not isinstance(arguments["search_terms"], str):
+                return None
+            if not arguments["search_terms"].strip() or len(arguments["search_terms"]) > 180:
+                return None
+        elif name == "lookup_medication":
+            if set(arguments) != {"generic_name"} or not isinstance(arguments["generic_name"], str):
+                return None
+            if not arguments["generic_name"].strip() or len(arguments["generic_name"]) > 120:
+                return None
+        elif name in {"get_patient_context", "get_assessment_results"}:
+            if arguments:
+                return None
+        else:
+            return None
+        if name not in handlers:
+            return None
+        return arguments
+
+    @staticmethod
+    def _source_map(result: Any) -> dict[str, dict[str, str]]:
+        sources: dict[str, dict[str, str]] = {}
+        if not isinstance(result, dict) or not isinstance(result.get("sources"), list):
+            return sources
+        for source in result["sources"][:6]:
+            if not isinstance(source, dict):
+                continue
+            source_id = source.get("id")
+            provider = source.get("provider")
+            parsed = urlparse(str(source.get("url", "")))
+            trusted_host = {
+                "MedlinePlus": "medlineplus.gov",
+                "DailyMed": "dailymed.nlm.nih.gov",
+            }.get(provider)
+            if (
+                not isinstance(source_id, str)
+                or not trusted_host
+                or parsed.scheme != "https"
+                or parsed.hostname != trusted_host
+                or parsed.username
+            ):
+                continue
+            sources[source_id] = {
+                "id": source_id[:128],
+                "title": str(source.get("title", ""))[:240],
+                "url": str(source["url"])[:600],
+                "provider": provider,
+                "retrieved_at": str(source.get("retrieved_at", ""))[:80],
+            }
+        return sources
+
+    def _call_provider(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        deadline: float,
+        tools: list[dict[str, Any]] | None = None,
+        structured: bool = False,
+    ):
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise AgentProviderError
+            kwargs: dict[str, Any] = {
+                "model": self.model_name,
+                "messages": messages,
+                "temperature": 0.1,
+                "max_tokens": 1200 if structured else 900,
+            }
+            if tools:
+                kwargs.update(tools=tools, tool_choice="auto")
+            if structured:
+                kwargs["response_format"] = {"type": "json_object"}
+            client = self._get_client()
+            with_options = getattr(client, "with_options", None)
+            if callable(with_options):
+                client = with_options(timeout=remaining)
+            return client.chat.completions.create(**kwargs)
+        except AgentConfigurationError:
+            raise
+        except Exception as error:
+            if getattr(error, "status_code", None) == 429:
+                raise AgentRateLimitError from None
+            raise AgentProviderError from None
+
+    def _run_tool_loop(
+        self,
+        messages: list[dict[str, Any]],
+        definitions: list[dict[str, Any]],
+        handlers: dict[str, Callable[..., Any]],
+        evidence: dict[str, dict[str, str]],
+        tools_used: list[str],
+        deadline: float,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        seen_calls: dict[str, Any] = {}
+        executed_count = 0
+        tool_result_chars = 0
+        exhausted = False
+
+        for round_number in range(self.max_tool_rounds):
+            if time.monotonic() >= deadline:
+                exhausted = True
+                break
+            completion = self._call_provider(messages, deadline=deadline, tools=definitions)
+            assistant_message = completion.choices[0].message
+            calls = _field(assistant_message, "tool_calls") or []
+            if not calls:
+                content = _field(assistant_message, "content")
+                if content:
+                    messages.append({"role": "assistant", "content": str(content)[:4000]})
+                return messages, exhausted
+            if len(calls) > MAX_TOOL_CALLS:
+                exhausted = True
+
+            message_dict = {"role": "assistant", "tool_calls": []}
+            for index, call in enumerate(calls[:MAX_TOOL_CALLS]):
+                function = _field(call, "function", {})
+                message_dict["tool_calls"].append(
+                    {
+                        "id": _tool_call_id(call, round_number, index),
+                        "type": "function",
+                        "function": {
+                            "name": str(_field(function, "name", ""))[:100],
+                            "arguments": str(_field(function, "arguments", ""))[:1000],
+                        },
+                    }
+                )
+            messages.append(message_dict)
+
+            for index, call in enumerate(calls[:MAX_TOOL_CALLS]):
+                call_id = _tool_call_id(call, round_number, index)
+                function = _field(call, "function", {})
+                name = str(_field(function, "name", ""))
+                raw_arguments = _field(function, "arguments", "")
+                arguments = self._tool_arguments(name, raw_arguments, handlers)
+                if arguments is None:
+                    result = {"status": "invalid_tool_request", "message": "The requested tool or its arguments are not allowed."}
+                else:
+                    canonical_args = json.dumps(arguments, sort_keys=True, separators=(",", ":"))
+                    signature = hashlib.sha256(f"{name}\0{canonical_args}".encode("utf-8")).hexdigest()
+                    if signature in seen_calls:
+                        result = {"status": "repeat_blocked", "message": "This identical request was already attempted in this turn."}
+                    elif executed_count >= MAX_TOOL_CALLS:
+                        result = {"status": "limit_reached", "message": "The per-turn tool call limit was reached."}
+                        exhausted = True
+                    else:
+                        seen_calls[signature] = True
+                        executed_count += 1
+                        if name not in tools_used:
+                            tools_used.append(name)
+                        try:
+                            result = handlers[name](**arguments)
+                        except Exception:
+                            logger.info("Assistant tool %s failed; provider details omitted.", name)
+                            result = {"status": "unavailable", "message": "The requested evidence source is temporarily unavailable."}
+                safe_result = _sanitize_tool_value(result)
+                serialized = json.dumps(safe_result, ensure_ascii=False, separators=(",", ":"))
+                if (
+                    len(serialized) > MAX_TOOL_RESULT_CHARS
+                    or tool_result_chars + len(serialized) > MAX_TOTAL_TOOL_RESULT_CHARS
+                ):
+                    serialized = json.dumps({"status": "unavailable", "message": "The evidence result was too large to include safely."})
+                else:
+                    evidence.update(self._source_map(result))
+                tool_result_chars += len(serialized)
+                messages.append({"role": "tool", "tool_call_id": call_id, "content": serialized})
+
+            if round_number == self.max_tool_rounds - 1:
+                exhausted = True
+
+        return messages, exhausted
+
+    def _final_response(
+        self,
+        messages: list[dict[str, Any]],
+        evidence: dict[str, dict[str, str]],
+        tools_used: list[str],
+        exhausted: bool,
+        deadline: float,
+    ) -> AssistantResponse:
+        system_message = {
+            "role": "system",
+            "content": FINAL_RESPONSE_PROMPT
+            + ("\nThe bounded tool limit was reached; explicitly say what could not be verified." if exhausted else ""),
+        }
+        final_messages = [messages[0], system_message, *messages[1:]]
+        if not evidence:
+            final_messages.append(
+                {
+                    "role": "system",
+                    "content": "No external or patient-record evidence was retrieved. Do not make unsupported medical or medication claims. Ask a relevant clarifying question or return insufficient_evidence.",
+                }
+            )
+
+        for correction_attempt in range(2):
+            if time.monotonic() >= deadline:
+                break
+            try:
+                completion = self._call_provider(final_messages, deadline=deadline, structured=True)
+                content = completion.choices[0].message.content
+                decoded = json.loads(content)
+                payload = AssistantResponsePayload.model_validate(decoded)
+                if payload.response_type in {"medical_information", "medication_information"} and not payload.source_ids and not any(
+                    item.source_ids for item in payload.medication_information
+                ):
+                    raise ValueError("Evidence-based response has no citations.")
+                response = response_from_payload(payload, evidence, tools_used)
+                if has_unsafe_medication_instruction(response):
+                    raise ValueError("Generated content contains an unsafe medication instruction.")
+                if exhausted:
+                    response = response.model_copy(
+                        update={
+                            "limitations": list(
+                                dict.fromkeys(
+                                    response.limitations
+                                    + ["The bounded tool limit was reached; some requested information could not be verified."]
+                                )
+                            )
+                        }
+                    )
+                return response
+            except (ValueError, TypeError, ValidationError, AttributeError, json.JSONDecodeError):
+                if correction_attempt == 0 and time.monotonic() < deadline:
+                    final_messages.append(
+                        {
+                            "role": "system",
+                            "content": "The prior response did not pass schema, citation, or medication-safety validation. Return a corrected JSON object that follows the required schema, uses only retrieved source IDs, and contains no personalized prescription or dose instructions.",
+                        }
+                    )
+                    continue
+                break
+            except (AgentRateLimitError, AgentProviderError, AgentConfigurationError):
+                raise
+
+        response = safe_response(
+            "I could not safely validate an evidence-grounded response this time. Please retry, or consult a qualified clinician for personal medical decisions.",
+            response_type="service_unavailable",
+            status="service_unavailable",
+            limitations=["The model response or its citations did not pass validation."],
+        )
+        return response.model_copy(update={"tools_used": list(dict.fromkeys(tools_used))})
+
+    def respond(self, user_id: int, message: str, *, use_patient_context: bool = False) -> AssistantResponse:
+        """Generate a validated response for a trusted authenticated user ID."""
+        try:
+            request_data = AssistantRequest.model_validate(
+                {"message": message, "use_patient_context": use_patient_context}
+            )
+        except ValidationError:
+            return safe_response(
+                "Enter a question between 1 and 4,000 characters.",
+                response_type="clarification_required",
+                status="success",
+            )
+
+        deterministic = screen_message(request_data.message)
+        if deterministic is not None:
+            self._save_turn(user_id, request_data.message, deterministic)
+            return deterministic
+
+        try:
+            self._get_client()
+        except AgentConfigurationError:
+            response = safe_response(
+                "The medical assistant is not configured right now. I cannot verify medical information until the service is available.",
+                response_type="service_unavailable",
+                status="service_unavailable",
+                limitations=["The model provider is unavailable because its API configuration is missing or incomplete."],
+            )
+            self._save_turn(user_id, request_data.message, response)
+            return response
+
+        definitions, handlers = self.tools.build_tool_bundle(user_id, request_data.use_patient_context)
+        evidence: dict[str, dict[str, str]] = {}
+        tools_used: list[str] = []
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": MEDICAL_AGENT_SYSTEM_PROMPT},
+            *self._load_history(user_id),
+            {"role": "user", "content": redact_identifiers(request_data.message)},
+        ]
+        deadline = time.monotonic() + self.timeout_seconds
+        try:
+            messages, exhausted = self._run_tool_loop(
+                messages, definitions, handlers, evidence, tools_used, deadline
+            )
+            response = self._final_response(messages, evidence, tools_used, exhausted, deadline)
+        except AgentConfigurationError:
+            response = safe_response(
+                "The medical assistant is not configured right now. I cannot verify medical information until the service is available.",
+                response_type="service_unavailable",
+                status="service_unavailable",
+                limitations=["The model provider is unavailable because its API configuration is missing or incomplete."],
+            )
+        except AgentRateLimitError:
+            response = safe_response(
+                "The medical assistant is temporarily rate-limited. Please try again shortly; I could not verify this information now.",
+                response_type="service_unavailable",
+                status="service_unavailable",
+                limitations=["The model provider returned a rate-limit response."],
+            )
+        except AgentProviderError:
+            response = safe_response(
+                "The medical assistant could not reach its language service. Please try again later; I could not verify this information now.",
+                response_type="service_unavailable",
+                status="service_unavailable",
+                limitations=["The external language service did not complete the request."],
+            )
+        except Exception as error:
+            logger.error("Medical assistant request failed; error type=%s.", type(error).__name__)
+            response = safe_response(
+                "The medical assistant could not complete this request safely. Please try again later.",
+                response_type="service_unavailable",
+                status="service_unavailable",
+                limitations=["An internal assistant error prevented validation."],
+            )
+
+        self._save_turn(user_id, request_data.message, response)
+        if tools_used:
+            response = response.model_copy(update={"tools_used": list(dict.fromkeys(tools_used))})
+        return response
+
+
+medical_agent = MedicalAgent()
