@@ -3,7 +3,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from app.services.prediction.brain_assessment_service import decode_mri_image
+from app.services.prediction.brain_assessment_service import BrainAssessmentService, decode_mri_image
 
 
 def _image_bytes(image_format="PNG", size=(160, 120)):
@@ -30,3 +30,8 @@ def test_brain_upload_rejects_tiny_dimensions_and_oversized_payload():
         decode_mri_image(_image_bytes("PNG", (16, 16)))
     with pytest.raises(ValueError, match="7 MB"):
         decode_mri_image(b"x" * (7 * 1024 * 1024 + 1))
+
+
+def test_no_tumor_class_never_runs_segmentation():
+    assert BrainAssessmentService.should_generate_segmentation("glioma") is True
+    assert BrainAssessmentService.should_generate_segmentation("no_tumor") is False

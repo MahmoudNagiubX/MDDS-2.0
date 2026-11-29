@@ -127,6 +127,8 @@ class SelectedModelManager:
                 raise RuntimeError(f"Architecture metadata mismatch for {model_id}.")
             if checkpoint.get("class_mapping") != EXPECTED_CLASS_MAPPING:
                 raise RuntimeError(f"Class mapping mismatch for {model_id}.")
+            if model_id == "brain_efficientnet_b2" and metadata.get("output_schema", {}).get("classes") != EXPECTED_CLASS_MAPPING:
+                raise RuntimeError("Classifier class mapping differs from the selected model manifest.")
             model = build_model(pretrained=False)
             model.load_state_dict(checkpoint["model_state_dict"], strict=True)
             device = torch.device("cuda" if torch.cuda.is_available() else "cpu")

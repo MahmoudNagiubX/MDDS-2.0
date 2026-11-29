@@ -21,7 +21,6 @@ CLASS_NAMES = [EXPECTED_CLASS_MAPPING[str(index)] for index in range(4)]
 IMAGE_MEAN = (0.485, 0.456, 0.406)
 IMAGE_STD = (0.229, 0.224, 0.225)
 NO_TUMOR = "no_tumor"
-SEGMENTATION_THRESHOLD = 0.3
 
 
 def decode_mri_image(image_bytes: bytes) -> Image.Image:
@@ -61,6 +60,11 @@ def _overlay(image: Image.Image, mask: np.ndarray, color: tuple[int, int, int], 
 class BrainAssessmentService:
     def __init__(self, manager=selected_model_manager) -> None:
         self.models = manager
+
+    @staticmethod
+    def should_generate_segmentation(predicted_class: str) -> bool:
+        """Only show a lesion-region research mask for a predicted tumor class."""
+        return predicted_class in {"glioma", "meningioma", "pituitary"}
 
     @staticmethod
     def _tensor(image: Image.Image, size: int):
@@ -108,6 +112,10 @@ class BrainAssessmentService:
 
     def analyze(self, image_bytes: bytes) -> dict[str, Any]:
         image = decode_mri_image(image_bytes)
+        segmentation_metadata = self.models.model_metadata("brain_unet_resnet34")
+        segmentation_threshold = float(segmentation_metadata["threshold_calibration_metadata"]["threshold"])
+        if not 0.0 < segmentation_threshold < 1.0:
+            raise RuntimeError("The segmentation threshold in the selected model manifest is invalid.")
         classifier, device, classifier_meta = self.models.get_torch_model("brain_efficientnet_b2")
         classifier_tensor, torch = self._tensor(image, CLASSIFIER_SIZE)
         with torch.inference_mode():
@@ -140,9 +148,9 @@ class BrainAssessmentService:
         segmentation: dict[str, Any] = {
             "status": "not_run_no_tumor_class" if predicted_class == NO_TUMOR else "unavailable",
             "display_policy": "Do not display a lesion overlay when the classifier predicts no_tumor; absence-of-tumor segmentation is unvalidated.",
-            "threshold": SEGMENTATION_THRESHOLD,
+            "threshold": segmentation_threshold,
         }
-        if predicted_class != NO_TUMOR:
+        if self.should_generate_segmentation(predicted_class):
             try:
                 segmenter, segmentation_device, segmentation_meta = self.models.get_torch_model("brain_unet_resnet34")
                 segmentation_tensor, _ = self._tensor(image, SEGMENTATION_SIZE)
@@ -153,7 +161,7 @@ class BrainAssessmentService:
                     probability_map = torch.sigmoid(logits.float())[0, 0].cpu().numpy()
                 if not np.isfinite(probability_map).all():
                     raise RuntimeError("The segmenter returned non-finite mask probabilities.")
-                small_mask = (probability_map >= SEGMENTATION_THRESHOLD).astype(np.uint8)
+                small_mask = (probability_map >= segmentation_threshold).astype(np.uint8)
                 mask_image = Image.fromarray(small_mask * 255, mode="L").resize(image.size, Image.Resampling.NEAREST)
                 full_mask = np.asarray(mask_image, dtype=np.uint8)
                 overlay_image = Image.blend(image, Image.new("RGB", image.size, (255, 40, 40)), 0.38)
@@ -163,7 +171,7 @@ class BrainAssessmentService:
                 pixels = int((full_mask >= 128).sum())
                 segmentation = {
                     "status": "available",
-                    "threshold": SEGMENTATION_THRESHOLD,
+                    "threshold": segmentation_threshold,
                     "mask_dimensions": {"width": image.width, "height": image.height},
                     "mask_pixel_count": pixels,
                     "image_pixel_fraction": pixels / float(image.width * image.height),
