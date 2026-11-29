@@ -12,7 +12,7 @@ import re
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 import xml.etree.ElementTree as ET
 
 import requests
@@ -106,6 +106,12 @@ def _make_source(source_id: str, title: str, url: str, provider: str, retrieved_
         "provider": provider,
         "retrieved_at": retrieved_at,
     }
+
+
+def _dailymed_search_source(path: str, params: dict[str, Any], title: str) -> dict[str, str]:
+    url = f"{DAILYMED_BASE_URL}/{path}?{urlencode(params)}"
+    source_id = "dailymed-search-" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:12]
+    return _make_source(source_id, title, url, "DailyMed", _now_iso())
 
 
 class MedicalTools:
@@ -233,6 +239,7 @@ class MedicalTools:
         qualifiers: list[str] = []
         strength_matches = re.findall(r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|%)\b", raw_lower)
         qualifiers.extend(re.sub(r"\s+", "", item) for item in strength_matches)
+        qualifiers.extend(dict.fromkeys(re.findall(r"\b(?:er|xr|sr|xl)\b", raw_lower)))
         for term in (
             "extended release", "immediate release", "delayed release", "oral solution",
             "oral suspension", "chewable tablet", "film coated", "tablet", "capsule",
@@ -241,6 +248,7 @@ class MedicalTools:
             if term in raw_lower:
                 qualifiers.append(term)
         base = re.sub(r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|%)\b", " ", raw_lower)
+        base = re.sub(r"\b(?:er|xr|sr|xl)\b", " ", base)
         for term in sorted(
             ("extended release", "immediate release", "delayed release", "oral solution", "oral suspension", "chewable tablet", "film coated", "tablet", "capsule", "injection", "topical cream", "topical"),
             key=len,
@@ -257,13 +265,38 @@ class MedicalTools:
         return bool(re.search(r"\b(?:and|with)\b|,", name, re.I))
 
     @staticmethod
+    def _starts_with_ingredient(title: str, ingredient: str) -> bool:
+        """Conservatively exclude combination labels and labeler-first records."""
+        title = re.sub(r"\[[^\]]*\]", " ", title).strip()
+        pattern = r"^\s*\(*\s*" + r"\s+".join(re.escape(part) for part in ingredient.split()) + r"\b"
+        return bool(re.search(pattern, title, re.I))
+
+    @staticmethod
     def _matches_qualifiers(title: str, qualifiers: list[str]) -> bool:
         normalized_title = re.sub(r"[^a-z0-9]", "", title.lower())
         for qualifier in qualifiers:
+            if qualifier in {"er", "xr", "sr", "xl"}:
+                if not re.search(rf"\b{qualifier}\b", title, re.I):
+                    return False
+                continue
             normalized_qualifier = re.sub(r"[^a-z0-9]", "", qualifier.lower())
             if normalized_qualifier not in normalized_title:
                 return False
         return True
+
+    @staticmethod
+    def _has_unrequested_release_form(title: str, qualifiers: list[str]) -> bool:
+        release_forms = (
+            (r"\b(?:extended\s+release|er|xr|xl)\b", {"extended release", "er", "xr", "xl"}),
+            (r"\b(?:immediate\s+release|ir)\b", {"immediate release", "ir"}),
+            (r"\b(?:delayed\s+release|dr)\b", {"delayed release", "dr"}),
+            (r"\b(?:sustained\s+release|sr)\b", {"sustained release", "sr"}),
+        )
+        query_terms = {term.lower() for term in qualifiers}
+        for pattern, aliases in release_forms:
+            if re.search(pattern, title, re.I) and not query_terms.intersection(aliases):
+                return True
+        return False
 
     def lookup_medication(self, generic_name: str) -> dict[str, Any]:
         """Return one exact DailyMed label or distinct choices when the query is ambiguous."""
@@ -290,6 +323,11 @@ class MedicalTools:
             return {"status": "unavailable", "medication_information": None, "candidates": [], "sources": []}
 
         if name_total > len(records):
+            search_source = _dailymed_search_source(
+                "drugnames.json",
+                {"drug_name": base_name, "name_type": "generic", "pagesize": 100, "page": 1},
+                "DailyMed generic drug-name search results (first page)",
+            )
             partial_names = [
                 str(item.get("drug_name", ""))[:160]
                 for item in records[:MAX_LABEL_CANDIDATES]
@@ -299,8 +337,8 @@ class MedicalTools:
                 "status": "ambiguous",
                 "message": "The medication-name search is paginated; specify a more exact active ingredient before using a product label.",
                 "medication_information": None,
-                "candidates": [{"title": name, "source_id": None} for name in partial_names],
-                "sources": [],
+                "candidates": [{"title": name, "source_id": search_source["id"]} for name in partial_names],
+                "sources": [search_source],
             }
 
         base_tokens = set(base_name.split())
@@ -320,12 +358,17 @@ class MedicalTools:
             canonical_name = canonical_names[0]
         elif len(canonical_names) > 1:
             choices = canonical_names[:MAX_LABEL_CANDIDATES]
+            search_source = _dailymed_search_source(
+                "drugnames.json",
+                {"drug_name": base_name, "name_type": "generic", "pagesize": 100, "page": 1},
+                "DailyMed generic drug-name search results",
+            )
             return {
                 "status": "ambiguous",
                 "message": "Several active ingredients match; specify the exact generic ingredient.",
                 "medication_information": None,
-                "candidates": [{"title": name, "source_id": None} for name in choices],
-                "sources": [],
+                "candidates": [{"title": name, "source_id": search_source["id"]} for name in choices],
+                "sources": [search_source],
             }
         else:
             return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
@@ -355,9 +398,11 @@ class MedicalTools:
             set_id = str(item.get("setid", "")).strip().lower()
             if not title or not re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", set_id):
                 continue
-            if self._is_combination_name(title):
+            if not self._starts_with_ingredient(title, canonical_name):
                 continue
             if qualifiers and not self._matches_qualifiers(title, qualifiers):
+                continue
+            if self._has_unrequested_release_form(title, qualifiers):
                 continue
             candidates.append(
                 {
@@ -368,35 +413,55 @@ class MedicalTools:
             )
         if not candidates:
             if spl_records:
+                search_source = _dailymed_search_source(
+                    "spls.json",
+                    {"drug_name": canonical_name, "name_type": "generic", "pagesize": 100, "page": 1},
+                    "DailyMed product-label search results (first page)",
+                )
+                display_candidates = []
+                for item in spl_records:
+                    if not isinstance(item, dict):
+                        continue
+                    title = str(item.get("title", "")).strip()
+                    set_id = str(item.get("setid", "")).strip().lower()
+                    if (
+                        title
+                        and self._starts_with_ingredient(title, canonical_name)
+                        and re.fullmatch(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", set_id)
+                    ):
+                        display_candidates.append(
+                            {
+                                "title": title[:240],
+                                "setid": set_id,
+                                "published_date": str(item.get("published_date", ""))[:80],
+                                "source_id": search_source["id"],
+                            }
+                        )
                 return {
                     "status": "ambiguous",
                     "message": "DailyMed did not expose enough product detail in its search listing to verify the requested formulation; no label was selected.",
                     "medication_information": None,
-                    "candidates": [
-                        {
-                            "title": str(item.get("title", ""))[:240],
-                            "setid": str(item.get("setid", ""))[:80],
-                            "published_date": str(item.get("published_date", ""))[:80],
-                            "source_id": None,
-                        }
-                        for item in spl_records[:MAX_LABEL_CANDIDATES]
-                        if isinstance(item, dict) and item.get("title")
-                    ],
-                    "sources": [],
+                    "candidates": display_candidates[:MAX_LABEL_CANDIDATES],
+                    "sources": [search_source],
                 }
             return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
 
         if len(candidates) != 1 or spl_total > len(spl_records):
+            search_source = _dailymed_search_source(
+                "spls.json",
+                {"drug_name": canonical_name, "name_type": "generic", "pagesize": 100, "page": 1},
+                "DailyMed product-label search results (first page)",
+            )
             selected = candidates[:MAX_LABEL_CANDIDATES]
             return {
                 "status": "ambiguous",
                 "message": "Multiple or paginated product-specific labels may match. Ask the user to specify the exact formulation and strength before summarizing a label.",
                 "medication_information": None,
                 "candidates": [
-                    {"title": item["title"], "setid": item["setid"], "published_date": item["published_date"], "source_id": None}
+                    {"title": item["title"], "setid": item["setid"], "published_date": item["published_date"], "source_id": search_source["id"]}
                     for item in selected
                 ],
-                "sources": [],
+                "sources": [search_source],
             }
 
         selected = candidates[0]

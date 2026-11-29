@@ -144,8 +144,8 @@ def test_dailymed_ambiguous_name_returns_separate_candidates_without_combining_l
     }
     spls = {
         "data": [
-            {"title": "METFORMIN 500 MG TABLET [LABELER A]", "setid": "11111111-2222-4333-8444-555555555555"},
-            {"title": "METFORMIN 500 MG TABLET [LABELER B]", "setid": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"},
+            {"title": "METFORMIN HYDROCHLORIDE 500 MG TABLET [LABELER A]", "setid": "11111111-2222-4333-8444-555555555555"},
+            {"title": "METFORMIN HYDROCHLORIDE 500 MG TABLET [LABELER B]", "setid": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"},
         ]
     }
     tools, session = make_tools([FakeResponse(data=names), FakeResponse(data=spls)])
@@ -156,6 +156,8 @@ def test_dailymed_ambiguous_name_returns_separate_candidates_without_combining_l
     assert result["medication_information"] is None
     assert len(result["candidates"]) == 2
     assert all("sitagliptin" not in candidate["title"].lower() for candidate in result["candidates"])
+    assert result["sources"][0]["provider"] == "DailyMed"
+    assert result["sources"][0]["url"].startswith("https://dailymed.nlm.nih.gov/")
     assert len(session.calls) == 2  # No label is chosen without formulation details.
 
 
@@ -184,7 +186,7 @@ def test_dailymed_does_not_claim_no_match_when_listing_omits_requested_strength(
 
     assert result["status"] == "ambiguous"
     assert result["medication_information"] is None
-    assert result["sources"] == []
+    assert result["sources"][0]["provider"] == "DailyMed"
     assert len(session.calls) == 2
 
 
@@ -204,8 +206,34 @@ def test_dailymed_does_not_select_from_an_incomplete_paginated_search():
     result = tools.lookup_medication("metformin 500 mg tablet")
 
     assert result["status"] == "ambiguous"
-    assert result["sources"] == []
+    assert result["sources"][0]["provider"] == "DailyMed"
     assert len(session.calls) == 2
+
+
+def test_dailymed_does_not_assume_unspecified_extended_release_form():
+    names = {"data": [{"drug_name": "METFORMIN HYDROCHLORIDE", "name_type": "G"}]}
+    spls = {
+        "data": [
+            {
+                "title": "METFORMIN HYDROCHLORIDE 500 MG TABLET, EXTENDED RELEASE [EXAMPLE LABELER]",
+                "setid": "11111111-2222-4333-8444-555555555555",
+            }
+        ],
+        "metadata": {"total_elements": 1},
+    }
+    tools, session = make_tools([FakeResponse(data=names), FakeResponse(data=spls)])
+
+    result = tools.lookup_medication("metformin 500 mg tablet")
+
+    assert result["status"] == "ambiguous"
+    assert result["medication_information"] is None
+    assert result["sources"][0]["provider"] == "DailyMed"
+    assert len(session.calls) == 2
+
+
+def test_drug_name_formulation_abbreviations_do_not_corrupt_active_ingredient():
+    assert MedicalTools._clean_drug_name("metformin 500 mg ER tablet")[0] == "metformin"
+    assert MedicalTools._clean_drug_name("sertraline")[0] == "sertraline"
 
 
 def test_patient_context_uses_only_fields_that_exist_and_never_returns_identity(app):
