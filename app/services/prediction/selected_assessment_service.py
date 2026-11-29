@@ -1,0 +1,306 @@
+"""Inference adapters for the frozen Phase 04-06 models."""
+
+from __future__ import annotations
+
+import json
+import math
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+from app.core.managers.selected_model_manager import PROJECT_ROOT, selected_model_manager
+
+
+SCHEMA_PATHS = {
+    "cardiovascular": PROJECT_ROOT / "data/manifests/cardiovascular/feature_schema.json",
+    "diabetes": PROJECT_ROOT / "data/manifests/diabetes/feature_schema.json",
+    "kidney": PROJECT_ROOT / "data/manifests/kidney/feature_schema.json",
+}
+MODEL_IDS = {
+    "cardiovascular": "cardiovascular_catboost",
+    "diabetes": "diabetes_catboost",
+    "kidney": "kidney_catboost",
+}
+DIABETES_FIELD_LABELS = {
+    "HighBP": "High blood pressure",
+    "HighChol": "High cholesterol",
+    "CholCheck": "Cholesterol check in the past five years",
+    "BMI": "Body mass index",
+    "Smoker": "Smoked at least 100 cigarettes in lifetime",
+    "Stroke": "Ever told of a stroke",
+    "HeartDiseaseorAttack": "History of coronary heart disease or heart attack",
+    "PhysActivity": "Physical activity in past 30 days",
+    "Fruits": "Fruit at least once daily",
+    "Veggies": "Vegetables at least once daily",
+    "HvyAlcoholConsump": "Heavy alcohol consumption indicator",
+    "AnyHealthcare": "Healthcare coverage",
+    "NoDocbcCost": "Could not see a doctor due to cost in past year",
+    "GenHlth": "Self-rated general health (1 excellent to 5 poor)",
+    "MentHlth": "Days of poor mental health in past 30 days",
+    "PhysHlth": "Days of poor physical health in past 30 days",
+    "DiffWalk": "Serious difficulty walking or climbing stairs",
+    "Sex": "Sex code (0 female, 1 male)",
+    "Age": "Age band (1: 18–24 through 13: 80 or older)",
+    "Education": "Education category (1–6)",
+    "Income": "Household income category (1–8)",
+}
+KIDNEY_MINIMUM_OBSERVED = 12
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _finite_number(value: Any, name: str) -> float:
+    if value is None or isinstance(value, bool) or str(value).strip() == "":
+        raise ValueError(f"{name} is required.")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"{name} must be numeric.") from error
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be finite.")
+    return number
+
+
+class SelectedAssessmentService:
+    """Validate model inputs, run frozen models, and return API-safe results."""
+
+    def __init__(self, manager=selected_model_manager) -> None:
+        self.models = manager
+        self._schemas: dict[str, dict[str, Any]] = {}
+
+    def schema(self, module: str) -> dict[str, Any]:
+        if module not in SCHEMA_PATHS:
+            raise ValueError("Unknown assessment module.")
+        if module not in self._schemas:
+            self._schemas[module] = json.loads(SCHEMA_PATHS[module].read_text(encoding="utf-8"))
+        return self._schemas[module]
+
+    def input_schema(self) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for module in SCHEMA_PATHS:
+            schema = self.schema(module)
+            fields = []
+            for feature in schema.get("features", []):
+                name = feature["name"]
+                categories = feature.get("accepted_categories") or feature.get("categories")
+                if module == "diabetes" and name == "Sex":
+                    categories = {"0": "female", "1": "male"}
+                label = feature.get("user_facing_label") or DIABETES_FIELD_LABELS.get(name) or name.replace("_", " ").title()
+                fields.append({
+                    "name": name,
+                    "label": label,
+                    "type": "number" if feature.get("dtype") in {"numeric", "integer"} else "select",
+                    "unit": feature.get("unit"),
+                    "required": module != "kidney",
+                    "categories": categories,
+                    "missing_value_policy": feature.get("missing_value_policy"),
+                    "help": feature.get("description") or feature.get("medical_meaning"),
+                })
+            if module == "cardiovascular":
+                fields = [field for field in fields if field["name"] not in {"bmi", "pulse_pressure"}]
+                for field in fields:
+                    if field["name"] in {"height", "weight"}:
+                        field["required"] = True
+            result[module] = {"fields": fields, "target": schema.get("target"), "limitations": self._limitations(MODEL_IDS[module])}
+        return result
+
+    @staticmethod
+    def _check_fields(data: Mapping[str, Any], expected: set[str], module: str) -> None:
+        if not isinstance(data, Mapping):
+            raise ValueError("A JSON object is required.")
+        extra = set(data) - expected
+        if extra:
+            raise ValueError(f"Unexpected {module} fields: {', '.join(sorted(map(str, extra)))}.")
+
+    @staticmethod
+    def _integer_category(value: Any, name: str, choices: set[int]) -> int:
+        number = _finite_number(value, name)
+        if not number.is_integer() or int(number) not in choices:
+            raise ValueError(f"{name} must be one of {', '.join(map(str, sorted(choices)))}.")
+        return int(number)
+
+    def prepare_cardiovascular(self, data: Mapping[str, Any]) -> dict[str, Any]:
+        fields = {"age_years", "gender", "height", "weight", "ap_hi", "ap_lo", "cholesterol", "gluc", "smoke", "alco", "active"}
+        self._check_fields(data, fields, "cardiovascular")
+        missing = fields - set(data)
+        if missing:
+            raise ValueError(f"Missing required cardiovascular fields: {', '.join(sorted(missing))}.")
+        age = _finite_number(data["age_years"], "age_years")
+        height = _finite_number(data["height"], "height")
+        weight = _finite_number(data["weight"], "weight")
+        systolic = _finite_number(data["ap_hi"], "ap_hi")
+        diastolic = _finite_number(data["ap_lo"], "ap_lo")
+        if not 1 <= age <= 120:
+            raise ValueError("age_years must be between 1 and 120.")
+        if not 55 <= height <= 250 or not 20 <= weight <= 350:
+            raise ValueError("Height or weight is outside the supported input range.")
+        if not 50 <= systolic <= 300 or not 20 <= diastolic <= 200 or diastolic > systolic:
+            raise ValueError("Blood pressure values are invalid; diastolic must not exceed systolic.")
+        values: dict[str, Any] = {
+            "age_years": age,
+            "gender": self._integer_category(data["gender"], "gender", {1, 2}),
+            "height": height,
+            "weight": weight,
+            "ap_hi": systolic,
+            "ap_lo": diastolic,
+            "cholesterol": self._integer_category(data["cholesterol"], "cholesterol", {1, 2, 3}),
+            "gluc": self._integer_category(data["gluc"], "gluc", {1, 2, 3}),
+            "smoke": self._integer_category(data["smoke"], "smoke", {0, 1}),
+            "alco": self._integer_category(data["alco"], "alco", {0, 1}),
+            "active": self._integer_category(data["active"], "active", {0, 1}),
+        }
+        values["bmi"] = weight / ((height / 100.0) ** 2)
+        values["pulse_pressure"] = systolic - diastolic
+        return values
+
+    def prepare_diabetes(self, data: Mapping[str, Any]) -> dict[str, Any]:
+        schema = self.schema("diabetes")
+        features = list(schema["feature_order"])
+        self._check_fields(data, set(features), "diabetes")
+        missing = set(features) - set(data)
+        if missing:
+            raise ValueError(f"Missing required diabetes fields: {', '.join(sorted(missing))}.")
+        result: dict[str, Any] = {}
+        binary = set(schema["categorical_features"])
+        for name in features:
+            number = _finite_number(data[name], name)
+            if not number.is_integer():
+                raise ValueError(f"{name} must be an integer category or value.")
+            value = int(number)
+            if name in binary and value not in {0, 1}:
+                raise ValueError(f"{name} must be 0 or 1.")
+            ranges = {
+                "BMI": (12, 98), "GenHlth": (1, 5), "MentHlth": (0, 30),
+                "PhysHlth": (0, 30), "Age": (1, 13), "Education": (1, 6), "Income": (1, 8),
+            }
+            if name in ranges and not ranges[name][0] <= value <= ranges[name][1]:
+                raise ValueError(f"{name} must be between {ranges[name][0]} and {ranges[name][1]}.")
+            result[name] = value
+        return result
+
+    def prepare_kidney(self, data: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+        schema = self.schema("kidney")
+        features = list(schema["feature_order"])
+        self._check_fields(data, set(features), "kidney")
+        categorical = set(schema["categorical_features"])
+        allowed: dict[str, set[str]] = {}
+        for feature in schema["features"]:
+            if feature["name"] in categorical:
+                allowed[feature["name"]] = set(map(str, feature.get("accepted_categories") or []))
+        values: dict[str, Any] = {}
+        observed = 0
+        for name in features:
+            raw = data.get(name)
+            if raw is None or (isinstance(raw, str) and not raw.strip()):
+                values[name] = "__MISSING__" if name in categorical else float("nan")
+                continue
+            if name in categorical:
+                value = str(raw).strip().lower()
+                if value not in allowed.get(name, set()):
+                    raise ValueError(f"{name} must be one of the documented categories or null.")
+                values[name] = value
+            else:
+                number = _finite_number(raw, name)
+                if number < 0:
+                    raise ValueError(f"{name} cannot be negative.")
+                if name == "age" and number > 120:
+                    raise ValueError("age must be between 0 and 120.")
+                values[name] = number
+            observed += 1
+        if observed < KIDNEY_MINIMUM_OBSERVED:
+            raise ValueError(f"At least {KIDNEY_MINIMUM_OBSERVED} of 24 kidney features are required; received {observed}.")
+        completeness = {"observed": observed, "total": len(features), "fraction": observed / len(features)}
+        return values, completeness
+
+    def _pool(self, model_id: str, values: dict[str, Any]):
+        import pandas as pd
+        from catboost import Pool
+
+        schema = self.models.model_metadata(model_id)["input_schema"]
+        features = list(schema["features"])
+        frame = pd.DataFrame([{name: values[name] for name in features}], columns=features)
+        for name in schema.get("categorical_features", []):
+            frame[name] = frame[name].map(lambda value: "__MISSING__" if value == "__MISSING__" else str(value))
+        pool = Pool(frame, cat_features=list(schema.get("categorical_features", [])), feature_names=features)
+        return frame, pool
+
+    def _explanation(self, model, pool, values: dict[str, Any], model_id: str) -> dict[str, Any]:
+        shap = model.get_feature_importance(pool, type="ShapValues")[0]
+        feature_names = list(self.models.model_metadata(model_id)["input_schema"]["features"])
+        rows = []
+        for index, name in enumerate(feature_names):
+            contribution = float(shap[index])
+            rows.append({
+                "name": name,
+                "display_name": DIABETES_FIELD_LABELS.get(name, name.replace("_", " ").title()),
+                "value": None if isinstance(values[name], float) and math.isnan(values[name]) else values[name],
+                "contribution": contribution,
+                "direction": "increases_model_score" if contribution > 0 else "decreases_model_score" if contribution < 0 else "neutral",
+            })
+        rows.sort(key=lambda item: abs(item["contribution"]), reverse=True)
+        return {"method": "CatBoost SHAP", "output_scale": "raw_margin_for_positive_class", "causal_interpretation": False, "features": rows[:6]}
+
+    def _limitations(self, model_id: str) -> list[str]:
+        raw = self.models.model_metadata(model_id).get("limitations", [])
+        if isinstance(raw, dict):
+            return [str(value) for value in raw.values()]
+        return [str(item) for item in raw]
+
+    def assess_tabular(self, module: str, data: Mapping[str, Any]) -> dict[str, Any]:
+        if module not in MODEL_IDS:
+            raise ValueError("Unknown tabular assessment module.")
+        model_id = MODEL_IDS[module]
+        if module == "cardiovascular":
+            values = self.prepare_cardiovascular(data)
+            completeness = {"observed": 11, "total": 11, "fraction": 1.0}
+        elif module == "diabetes":
+            values = self.prepare_diabetes(data)
+            completeness = {"observed": len(values), "total": len(values), "fraction": 1.0}
+        else:
+            values, completeness = self.prepare_kidney(data)
+
+        model = self.models.get_catboost(model_id)
+        _, pool = self._pool(model_id, values)
+        probabilities = model.predict_proba(pool)
+        score = float(probabilities[0][1])
+        if not math.isfinite(score):
+            raise RuntimeError("The model returned an invalid score.")
+        metadata = self.models.model_metadata(model_id)
+        threshold = float(metadata["threshold_metadata"]["threshold"])
+        screening_result = "screen_positive" if score >= threshold else "screen_negative"
+        module_label = {
+            "cardiovascular": "Cardiovascular screening",
+            "diabetes": "Diabetes & Prediabetes Screening",
+            "kidney": "Chronic kidney disease screening",
+        }[module]
+        next_steps = [
+            "Discuss the result and relevant measurements with a qualified healthcare professional.",
+            "Seek medical care promptly for concerning symptoms regardless of this screening result.",
+        ]
+        return {
+            "module": module,
+            "created_at": _now_iso(),
+            "model": {
+                "id": model_id,
+                "architecture": metadata["architecture"],
+                "version": metadata["training_run_id"],
+                "artifact_sha256": metadata["artifact_sha256"],
+            },
+            "result": {
+                "label": module_label,
+                "classification": screening_result,
+                "model_score": score,
+                "decision_threshold": threshold,
+                "calibrated": False,
+            },
+            "inputs": values,
+            "input_completeness": completeness,
+            "explanation": self._explanation(model, pool, values, model_id),
+            "limitations": self._limitations(model_id),
+            "next_steps": next_steps,
+        }
+
+
+selected_assessment_service = SelectedAssessmentService()
