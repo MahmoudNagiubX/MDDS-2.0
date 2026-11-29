@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import html
 from html.parser import HTMLParser
@@ -111,6 +112,7 @@ class MedicalTools:
         self.http = http_session or requests.Session()
         self.timeout_seconds = min(max(float(timeout_seconds), 1.0), 15.0)
         self._sleep = sleeper
+        self._medline_cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
     def _get(self, url: str, params: dict[str, Any] | None = None):
         """Use only fixed HTTPS hosts, bounded response sizes, and one retry."""
@@ -150,6 +152,9 @@ class MedicalTools:
         query = _safe_external_query(search_terms)
         if not query:
             return {"status": "no_results", "results": [], "sources": []}
+        cached = self._medline_cache.get(query)
+        if cached and cached[0] > time.monotonic():
+            return copy.deepcopy(cached[1])
 
         try:
             response = self._get(
@@ -199,8 +204,13 @@ class MedicalTools:
             if len(results) == MAX_SEARCH_RESULTS:
                 break
         if not results:
-            return {"status": "no_results", "results": [], "sources": []}
-        return {"status": "ok", "retrieved_at": retrieved_at, "results": results, "sources": sources}
+            result = {"status": "no_results", "results": [], "sources": []}
+        else:
+            result = {"status": "ok", "retrieved_at": retrieved_at, "results": results, "sources": sources}
+        if len(self._medline_cache) >= 64:
+            self._medline_cache.pop(next(iter(self._medline_cache)))
+        self._medline_cache[query] = (time.monotonic() + 24 * 60 * 60, result)
+        return copy.deepcopy(result)
 
     @staticmethod
     def _clean_drug_name(value: str) -> tuple[str, list[str]] | None:
@@ -370,7 +380,6 @@ class MedicalTools:
 
         indications: list[str] = []
         precautions: list[str] = []
-        title_from_label = ""
         prescription_status = "unknown"
         for element in root.iter():
             local = _local_name(element.tag)
@@ -380,8 +389,6 @@ class MedicalTools:
                     prescription_status = "otc"
                 elif "HUMAN PRESCRIPTION DRUG LABEL" in code_title:
                     prescription_status = "prescription"
-            elif local == "title" and not title_from_label:
-                title_from_label = _element_text(element)
             elif local == "section":
                 section_title = ""
                 section_text = ""
@@ -398,12 +405,8 @@ class MedicalTools:
                 if section_text and ("contraindication" in section_title or "warning" in section_title or "precaution" in section_title):
                     precautions.append(section_text)
 
-        label_title = title_from_label or selected["title"]
+        # A product label title may identify a labeler, not a verified brand name.
         brand_names: list[str] = []
-        leading_name = label_title.split("(", 1)[0].strip(" :–-.")
-        generic_first_word = canonical_name.lower().split()[0]
-        if leading_name and not leading_name.lower().startswith(generic_first_word):
-            brand_names.append(leading_name[:100])
         retrieved_at = _now_iso()
         source_id = f"dailymed:{selected['setid']}"
         source = _make_source(

@@ -72,6 +72,22 @@ def test_medlineplus_no_results_is_explicit():
     }
 
 
+def test_medlineplus_reuses_a_bounded_topic_cache():
+    tools, session = make_tools(
+        [
+            FakeResponse(
+                content=b'<nlmSearchResult><list><document url="https://medlineplus.gov/diabetes.html"><content name="title">Diabetes</content><content name="snippet">Health topic.</content></document></list></nlmSearchResult>'
+            )
+        ]
+    )
+
+    first = tools.search_medical_knowledge("diabetes")
+    second = tools.search_medical_knowledge("diabetes")
+
+    assert first == second
+    assert len(session.calls) == 1
+
+
 def test_medlineplus_invalid_xml_and_timeout_fail_safely():
     invalid_xml, _ = make_tools([FakeResponse(content=b"<!DOCTYPE x><x/>")])
     assert invalid_xml.search_medical_knowledge("blood pressure")["status"] == "unavailable"
@@ -111,6 +127,7 @@ def test_dailymed_returns_one_product_specific_label_and_precautions():
     assert info["generic_name"] == "METFORMIN HYDROCHLORIDE"
     assert info["product_label_id"] == "11111111-2222-4333-8444-555555555555"
     assert info["prescription_status"] == "prescription"
+    assert info["brand_names"] == []
     assert info["common_uses"] == ["Indication text from this label."]
     assert "Contraindication text" in " ".join(info["important_precautions"])
     assert "Do not turn label dosing" not in " ".join(info["common_uses"] + info["important_precautions"])
