@@ -83,6 +83,16 @@ def _safe_external_query(value: str) -> str:
     return " ".join(generic_terms[:12])[:180]
 
 
+def _safe_context_value(value: Any) -> str:
+    """Keep relevant health text while removing common direct identifiers."""
+    text = str(value or "")
+    text = re.sub(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b", "[redacted]", text)
+    text = re.sub(r"\b(?:my name is|patient name is|email is|phone is|mrn is|medical record number is)\b[^,.;\n]*", "[redacted]", text, flags=re.I)
+    text = re.sub(r"\b(?:MRN|medical record(?: number)?|patient ID|account number)\s*[:#-]?\s*[A-Za-z0-9-]{4,}", "[redacted]", text, flags=re.I)
+    text = re.sub(r"\b(?:\+?\d[\d .()/-]{7,}\d)\b", "[redacted]", text)
+    return " ".join(text.split())[:500]
+
+
 def _is_safe_medlineplus_url(value: str) -> bool:
     parsed = urlparse(value)
     return parsed.scheme == "https" and parsed.hostname == "medlineplus.gov" and not parsed.username
@@ -271,11 +281,27 @@ class MedicalTools:
             records = name_data.get("data", []) if isinstance(name_data, dict) else []
             if not isinstance(records, list):
                 raise ValueError("Invalid drug name response.")
+            name_metadata = name_data.get("metadata", {}) if isinstance(name_data, dict) else {}
+            name_total = int(name_metadata.get("total_elements", len(records))) if isinstance(name_metadata, dict) else len(records)
         except _ExternalNotFound:
             return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
         except (requests.RequestException, _ProviderUnavailable, ValueError, TypeError):
             logger.info("Medication name lookup unavailable; provider response omitted from logs.")
             return {"status": "unavailable", "medication_information": None, "candidates": [], "sources": []}
+
+        if name_total > len(records):
+            partial_names = [
+                str(item.get("drug_name", ""))[:160]
+                for item in records[:MAX_LABEL_CANDIDATES]
+                if isinstance(item, dict) and item.get("drug_name")
+            ]
+            return {
+                "status": "ambiguous",
+                "message": "The medication-name search is paginated; specify a more exact active ingredient before using a product label.",
+                "medication_information": None,
+                "candidates": [{"title": name, "source_id": None} for name in partial_names],
+                "sources": [],
+            }
 
         base_tokens = set(base_name.split())
         canonical_names: list[str] = []
@@ -313,6 +339,8 @@ class MedicalTools:
             spl_records = spl_data.get("data", []) if isinstance(spl_data, dict) else []
             if not isinstance(spl_records, list):
                 raise ValueError("Invalid SPL search response.")
+            spl_metadata = spl_data.get("metadata", {}) if isinstance(spl_data, dict) else {}
+            spl_total = int(spl_metadata.get("total_elements", len(spl_records))) if isinstance(spl_metadata, dict) else len(spl_records)
         except _ExternalNotFound:
             return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
         except (requests.RequestException, _ProviderUnavailable, ValueError, TypeError):
@@ -339,30 +367,36 @@ class MedicalTools:
                 }
             )
         if not candidates:
+            if spl_records:
+                return {
+                    "status": "ambiguous",
+                    "message": "DailyMed did not expose enough product detail in its search listing to verify the requested formulation; no label was selected.",
+                    "medication_information": None,
+                    "candidates": [
+                        {
+                            "title": str(item.get("title", ""))[:240],
+                            "setid": str(item.get("setid", ""))[:80],
+                            "published_date": str(item.get("published_date", ""))[:80],
+                            "source_id": None,
+                        }
+                        for item in spl_records[:MAX_LABEL_CANDIDATES]
+                        if isinstance(item, dict) and item.get("title")
+                    ],
+                    "sources": [],
+                }
             return {"status": "no_results", "medication_information": None, "candidates": [], "sources": []}
 
-        if len(candidates) != 1:
-            retrieved_at = _now_iso()
+        if len(candidates) != 1 or spl_total > len(spl_records):
             selected = candidates[:MAX_LABEL_CANDIDATES]
-            sources = [
-                _make_source(
-                    f"dailymed:{item['setid']}",
-                    f"DailyMed label: {item['title']}",
-                    DAILYMED_LABEL_URL.format(item["setid"]),
-                    "DailyMed",
-                    retrieved_at,
-                )
-                for item in selected
-            ]
             return {
                 "status": "ambiguous",
-                "message": "Multiple product-specific labels match. Ask the user to specify the formulation or strength before summarizing a label.",
+                "message": "Multiple or paginated product-specific labels may match. Ask the user to specify the exact formulation and strength before summarizing a label.",
                 "medication_information": None,
                 "candidates": [
-                    {"title": item["title"], "setid": item["setid"], "published_date": item["published_date"], "source_id": f"dailymed:{item['setid']}"}
+                    {"title": item["title"], "setid": item["setid"], "published_date": item["published_date"], "source_id": None}
                     for item in selected
                 ],
-                "sources": sources,
+                "sources": [],
             }
 
         selected = candidates[0]
@@ -468,7 +502,7 @@ class MedicalTools:
                 value = row[column]
                 if value is None:
                     continue
-                text = str(value).strip()[:500]
+                text = _safe_context_value(value)
                 if text:
                     context[field_labels[column]] = text
             if not context:

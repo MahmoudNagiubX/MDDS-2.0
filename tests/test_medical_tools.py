@@ -167,6 +167,47 @@ def test_dailymed_handles_no_match_and_malformed_provider_data():
     assert malformed.lookup_medication("metformin")["status"] == "unavailable"
 
 
+def test_dailymed_does_not_claim_no_match_when_listing_omits_requested_strength():
+    names = {"data": [{"drug_name": "HYDROXYUREA", "name_type": "G"}]}
+    spls = {
+        "data": [
+            {
+                "title": "HYDROXYUREA CAPSULE [EXAMPLE LABELER]",
+                "setid": "11111111-2222-4333-8444-555555555555",
+            }
+        ],
+        "metadata": {"total_elements": 1},
+    }
+    tools, session = make_tools([FakeResponse(data=names), FakeResponse(data=spls)])
+
+    result = tools.lookup_medication("hydroxyurea 500 mg capsule")
+
+    assert result["status"] == "ambiguous"
+    assert result["medication_information"] is None
+    assert result["sources"] == []
+    assert len(session.calls) == 2
+
+
+def test_dailymed_does_not_select_from_an_incomplete_paginated_search():
+    names = {"data": [{"drug_name": "METFORMIN HYDROCHLORIDE", "name_type": "G"}]}
+    spls = {
+        "data": [
+            {
+                "title": "METFORMIN HYDROCHLORIDE 500 MG TABLET [EXAMPLE LABELER]",
+                "setid": "11111111-2222-4333-8444-555555555555",
+            }
+        ],
+        "metadata": {"total_elements": 101},
+    }
+    tools, session = make_tools([FakeResponse(data=names), FakeResponse(data=spls)])
+
+    result = tools.lookup_medication("metformin 500 mg tablet")
+
+    assert result["status"] == "ambiguous"
+    assert result["sources"] == []
+    assert len(session.calls) == 2
+
+
 def test_patient_context_uses_only_fields_that_exist_and_never_returns_identity(app):
     success, _ = auth_service.register("tool-context", "tool-context@example.test", "test-password")
     assert success
@@ -178,6 +219,29 @@ def test_patient_context_uses_only_fields_that_exist_and_never_returns_identity(
     assert result["status"] == "unavailable"
     assert "username" not in str(result).lower()
     assert "email" not in str(result).lower()
+
+
+def test_patient_context_redacts_identifiers_embedded_in_health_fields():
+    class ProfileDB:
+        def fetch_all(self, query, _params=()):
+            assert query == "PRAGMA table_info(users)"
+            return [{"name": "age"}, {"name": "known_allergies"}, {"name": "is_active"}]
+
+        def fetch_one(self, _query, _params=()):
+            return {
+                "age": 42,
+                "known_allergies": "Penicillin; patient name is Alice Example; email alice@example.test; phone 555-123-4567",
+            }
+
+    tools = MedicalTools(db=ProfileDB(), http_session=FakeSession([]))
+
+    result = tools.get_patient_context(17)
+
+    assert result["status"] == "available"
+    assert result["context"]["age"] == "42"
+    assert "Alice Example" not in str(result)
+    assert "alice@example.test" not in str(result)
+    assert "555-123-4567" not in str(result)
 
 
 def test_assessment_results_are_scoped_to_the_trusted_user_id(app):
