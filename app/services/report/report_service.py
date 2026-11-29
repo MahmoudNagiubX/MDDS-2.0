@@ -5,6 +5,7 @@ from datetime import datetime
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 from reportlab.lib.units import mm
+from reportlab.lib.utils import ImageReader
 from app.core.managers.database_manager import db_manager
 from app.models.user.user import User
 
@@ -377,6 +378,97 @@ class ReportService:
             text_obj.textLine(line)
         c.drawText(text_obj)
 
+        return self._finish_canvas(c)
+
+    def generate_assessment_report(
+        self,
+        assessment: Dict[str, Any],
+        asset_paths: Dict[str, Any] | None = None,
+    ) -> BytesIO:
+        """Create a factual report from a stored, owner-checked assessment."""
+        asset_paths = asset_paths or {}
+        module_titles = {
+            "cardiovascular": "Cardiovascular screening",
+            "diabetes": "Diabetes and prediabetes screening",
+            "kidney": "Chronic kidney disease screening",
+            "brain": "Brain MRI model assessment",
+        }
+        title = module_titles.get(assessment.get("module"), "MDDS 2.0 assessment")
+        result = assessment.get("result", {})
+        model = assessment.get("model", {})
+        c = self._create_canvas()
+        _, page_height = A4
+        left = 20 * mm
+        y = page_height - 22 * mm
+
+        def section(label: str, lines: list[str]) -> None:
+            nonlocal y
+            if y < 40 * mm:
+                c.showPage()
+                y = page_height - 22 * mm
+            c.setFont("Helvetica-Bold", 12)
+            c.drawString(left, y, label)
+            y -= 16
+            c.setFont("Helvetica", 10)
+            for line in lines:
+                safe_line = str(line).encode("latin-1", "replace").decode("latin-1")
+                for wrapped in self._wrap_text(safe_line, max_chars=94):
+                    if y < 30 * mm:
+                        c.showPage()
+                        y = page_height - 22 * mm
+                        c.setFont("Helvetica", 10)
+                    c.drawString(left, y, wrapped)
+                    y -= 13
+            y -= 10
+
+        c.setTitle(f"MDDS 2.0 - {title}")
+        c.setFont("Helvetica-Bold", 18)
+        c.drawString(left, y, "MDDS 2.0 | Educational assessment report")
+        y -= 24
+        c.setFont("Helvetica", 12)
+        c.drawString(left, y, title)
+        y -= 24
+        section("Assessment details", [
+            f"Assessment ID: {assessment.get('id', 'N/A')}",
+            f"Created: {assessment.get('created_at', 'N/A')}",
+            f"Model: {model.get('architecture', model.get('id', 'N/A'))}",
+            f"Model version: {model.get('version', 'N/A')}",
+            f"Completion status: {assessment.get('status', 'N/A')}",
+        ])
+        detail_lines = []
+        for key, value in result.items():
+            if isinstance(value, (str, int, float, bool)) or value is None:
+                detail_lines.append(f"{key.replace('_', ' ').title()}: {value}")
+        section("Stored model output", detail_lines or ["No scalar model output was recorded."])
+        input_lines = [f"{key.replace('_', ' ').title()}: {value}" for key, value in assessment.get("inputs", {}).items()]
+        section("Input summary", input_lines[:40] or ["No input values were stored."])
+        explanation = assessment.get("explanation", {})
+        shap_rows = explanation.get("features", []) if isinstance(explanation, dict) else []
+        explanation_lines = [
+            f"{item.get('display_name', item.get('name'))}: value={item.get('value')}; contribution={item.get('contribution')} ({item.get('direction')})"
+            for item in shap_rows[:6]
+            if isinstance(item, dict)
+        ]
+        if explanation.get("kind"):
+            explanation_lines.insert(0, f"{explanation.get('kind')}: {explanation.get('meaning', '')}")
+        section("Model explanation", explanation_lines or ["No explanation data is available for this assessment."])
+        section("General next steps", result.get("next_steps", ["Discuss relevant concerns with a qualified healthcare professional."]))
+        section("Limitations", [str(item) for item in assessment.get("limitations", [])] + [self._medical_disclaimer()])
+
+        visual_types = [asset for asset in ("original", "gradcam_overlay", "segmentation_overlay") if asset in asset_paths]
+        for asset_type in visual_types:
+            try:
+                c.showPage()
+                c.setFont("Helvetica-Bold", 13)
+                c.drawString(left, page_height - 20 * mm, asset_type.replace("_", " ").title())
+                available_width = A4[0] - 40 * mm
+                available_height = page_height - 50 * mm
+                c.drawImage(ImageReader(str(asset_paths[asset_type])), left, 18 * mm, width=available_width, height=available_height, preserveAspectRatio=True, anchor="c", mask="auto")
+                c.setFont("Helvetica", 9)
+                c.drawString(left, 12 * mm, "Research visualization only; not a diagnosis or ground-truth annotation.")
+            except Exception:
+                # A missing or unreadable optional image does not invalidate the stored report.
+                continue
         return self._finish_canvas(c)
 
     # ------------------------------------------------------------------

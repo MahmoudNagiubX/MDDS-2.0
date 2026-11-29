@@ -6,6 +6,7 @@ from app.services.chatbot.response_schema import AssistantRequest
 from app.services.report.report_service import report_service
 from app.core.managers.database_manager import db_manager
 from app.core.managers.model_manager import model_manager
+from app.core.managers.selected_model_manager import selected_model_manager
 from werkzeug.utils import secure_filename
 from app.models.user.user import User
 from flask import send_file, send_from_directory
@@ -97,17 +98,17 @@ def api_ready():
     except Exception:
         database_status = "unavailable"
 
-    services = {
+    selected_models = selected_model_manager.readiness()
+    assistant_status = "configured_unverified" if os.getenv("GROQ_API_KEY") else "unavailable"
+    ready = database_status == "ready" and all(value == "ready" for value in selected_models.values())
+    return jsonify({
+        "status": "ready" if ready else "degraded",
+        "flask": "ready",
         "database": database_status,
-        **model_manager.readiness(),
-        "medical_assistant": (
-            "configured" if os.getenv("GROQ_API_KEY") else "unavailable"
-        ),
-    }
-    status = "ready" if all(
-        value in {"ready", "configured"} for value in services.values()
-    ) else "degraded"
-    return jsonify({"status": status, **services}), (200 if status == "ready" else 503)
+        "models": selected_models,
+        "medical_assistant": assistant_status,
+        "medical_assistant_live_verified": False,
+    }), (200 if ready else 503)
 
 
 @main_bp.route("/register", methods = ["GET", "POST"])  # Registration page.

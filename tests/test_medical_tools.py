@@ -8,6 +8,7 @@ import requests
 from app.core.managers.database_manager import db_manager
 from app.services.authentication.auth_service import auth_service
 from app.services.chatbot.medical_tools import MedicalTools
+from app.services.patient_workspace_service import PatientWorkspaceService
 
 
 @dataclass
@@ -262,21 +263,31 @@ def test_patient_context_uses_only_fields_that_exist_and_never_returns_identity(
 
     result = tools.get_patient_context(user.id)
 
-    assert result["status"] == "unavailable"
+    assert result["status"] == "consent_required"
     assert "username" not in str(result).lower()
     assert "email" not in str(result).lower()
 
 
 def test_patient_context_redacts_identifiers_embedded_in_health_fields():
     class ProfileDB:
-        def fetch_all(self, query, _params=()):
-            assert query == "PRAGMA table_info(users)"
-            return [{"name": "age"}, {"name": "known_allergies"}, {"name": "is_active"}]
-
-        def fetch_one(self, _query, _params=()):
+        def fetch_one(self, query, _params=()):
+            if "FROM users" in query:
+                return {"id": 17}
+            assert "FROM patient_profiles" in query
             return {
-                "age": 42,
-                "known_allergies": "Penicillin; patient name is Alice Example; email alice@example.test; phone 555-123-4567",
+                "user_id": 17,
+                "date_of_birth": "1984-01-01",
+                "sex": None,
+                "height_cm": None,
+                "weight_kg": None,
+                "medical_conditions_json": "[]",
+                "known_allergies_json": '["Penicillin; patient name is Alice Example; email alice@example.test; phone 555-123-4567"]',
+                "current_medications_json": "[]",
+                "family_history_json": "[]",
+                "smoking_status": None,
+                "physical_activity": None,
+                "assistant_context_consent": 1,
+                "updated_at": "2026-01-01",
             }
 
     tools = MedicalTools(db=ProfileDB(), http_session=FakeSession([]))
@@ -284,7 +295,7 @@ def test_patient_context_redacts_identifiers_embedded_in_health_fields():
     result = tools.get_patient_context(17)
 
     assert result["status"] == "available"
-    assert result["context"]["age"] == "42"
+    assert result["context"]["age_years"] == 42
     assert "Alice Example" not in str(result)
     assert "alice@example.test" not in str(result)
     assert "555-123-4567" not in str(result)
@@ -296,6 +307,9 @@ def test_assessment_results_are_scoped_to_the_trusted_user_id(app):
         assert success
     alice = auth_service.login("assessment-a@example.test", "test-password")[1]
     bob = auth_service.login("assessment-b@example.test", "test-password")[1]
+    workspace = PatientWorkspaceService(db_manager)
+    workspace.update_profile(alice.id, {"assistant_context_consent": True})
+    workspace.update_profile(bob.id, {"assistant_context_consent": True})
     for user, value in ((alice, "synthetic result A"), (bob, "synthetic result B")):
         db_manager.execute(
             "INSERT INTO prediction_logs (user_id, model_type, prediction_result, probability, created_at) "

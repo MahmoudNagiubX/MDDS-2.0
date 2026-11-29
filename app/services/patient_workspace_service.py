@@ -212,6 +212,10 @@ class PatientWorkspaceService:
                 context[key] = value
         return {"status": "available" if context else "no_context", "context": context}
 
+    def assistant_consent_enabled(self, user_id: int) -> bool:
+        profile = self.get_profile(user_id)
+        return bool(profile and profile["assistant_context_consent"])
+
     def _asset_root(self) -> Path:
         if has_app_context():
             instance_path = Path(current_app.instance_path)
@@ -225,7 +229,7 @@ class PatientWorkspaceService:
             "id": row["assessment_id"],
             "module": row["module"],
             "created_at": row["created_at"],
-            "model": {"id": row["model_id"], "version": row["model_version"]},
+            "model": json.loads(row["model_metadata_json"]),
             "inputs": json.loads(row["input_snapshot_json"]),
             "result": json.loads(row["result_json"]),
             "explanation": json.loads(row["explanation_json"]),
@@ -247,11 +251,12 @@ class PatientWorkspaceService:
         with self.db.connection() as connection:
             connection.execute(
                 """INSERT INTO assessments (
-                    assessment_id, user_id, module, created_at, model_id, model_version,
+                    assessment_id, user_id, module, created_at, model_id, model_version, model_metadata_json,
                     input_snapshot_json, result_json, explanation_json, limitations_json, status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     assessment_id, user_id, module, created_at, model["id"], model["version"],
+                    _json_dump(model),
                     _json_dump(assessment.get("inputs", {})), _json_dump(assessment["result"]),
                     _json_dump(assessment.get("explanation", {})), _json_dump(assessment.get("limitations", [])), status,
                 ),
@@ -317,9 +322,33 @@ class PatientWorkspaceService:
         counts = {module: 0 for module in MODULES}
         counts.update({row["module"]: int(row["count"]) for row in rows})
         recent = self.list_assessments(user_id, page=1, per_page=5)["items"]
+        recent = [
+            {
+                "id": item["id"],
+                "module": item["module"],
+                "created_at": item["created_at"],
+                "status": item["status"],
+                "result": {
+                    "classification": item["result"].get("classification") or item["result"].get("predicted_class"),
+                    "model_score": item["result"].get("model_score"),
+                },
+                "model": {"id": item["model"].get("id"), "version": item["model"].get("version")},
+            }
+            for item in recent
+        ]
         fields = [profile.get(key) for key in ("date_of_birth", "sex", "height_cm", "weight_kg", "smoking_status", "physical_activity")]
         completion = sum(value not in (None, "") for value in fields) / len(fields)
-        return {"profile": {key: profile[key] for key in ("date_of_birth", "sex", "height_cm", "weight_kg", "smoking_status", "physical_activity")}, "profile_completion": completion, "assessment_count": sum(counts.values()), "counts_by_module": counts, "recent_assessments": recent}
+        latest = self.db.fetch_one(
+            "SELECT input_snapshot_json, created_at FROM assessments WHERE user_id = ? AND module = 'cardiovascular' ORDER BY created_at DESC LIMIT 1",
+            (user_id,),
+        )
+        measurements = {}
+        if latest:
+            inputs = json.loads(latest["input_snapshot_json"])
+            measurements = {key: inputs[key] for key in ("age_years", "height", "weight", "ap_hi", "ap_lo", "bmi") if inputs.get(key) is not None}
+            if measurements:
+                measurements["recorded_at"] = latest["created_at"]
+        return {"profile": {key: profile[key] for key in ("date_of_birth", "sex", "height_cm", "weight_kg", "smoking_status", "physical_activity")}, "profile_completion": completion, "assessment_count": sum(counts.values()), "counts_by_module": counts, "recent_assessments": recent, "latest_measurements": measurements}
 
     def delete_assessment(self, user_id: int, assessment_id: str) -> bool:
         row = self.db.fetch_one("SELECT assessment_id FROM assessments WHERE assessment_id = ? AND user_id = ?", (assessment_id, user_id))

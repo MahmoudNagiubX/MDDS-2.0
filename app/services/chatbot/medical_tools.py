@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import html
+import json
 from html.parser import HTMLParser
 import logging
 import math
@@ -18,6 +19,7 @@ import xml.etree.ElementTree as ET
 import requests
 
 from app.core.managers.database_manager import db_manager
+from app.services.patient_workspace_service import PatientWorkspaceService
 
 
 logger = logging.getLogger(__name__)
@@ -539,40 +541,22 @@ class MedicalTools:
         }
 
     def get_patient_context(self, user_id: int) -> dict[str, Any]:
-        """Read only recognized health fields that happen to exist in the current users table."""
-        field_labels = {
-            "age": "age",
-            "medical_conditions": "existing medical conditions",
-            "known_allergies": "known allergies",
-            "allergies": "known allergies",
-            "current_medications": "current medications",
-            "medical_history": "relevant medical history",
-        }
+        """Read the authenticated user's minimum profile context after saved consent."""
         try:
-            columns = self.db.fetch_all("PRAGMA table_info(users)")
-            available_columns = {str(row["name"]) for row in columns}
-            selected = [column for column in field_labels if column in available_columns]
-            if not selected:
-                return {
-                    "status": "unavailable",
-                    "message": "The current application database does not contain a patient health-profile schema.",
-                    "context": {},
-                }
-            fields_sql = ", ".join(selected)
-            row = self.db.fetch_one(
-                f"SELECT {fields_sql} FROM users WHERE id = ? AND is_active = 1",
-                (user_id,),
-            )
-            if row is None:
-                return {"status": "unavailable", "message": "No active user profile is available.", "context": {}}
+            result = PatientWorkspaceService(db=self.db).assistant_context(user_id)
+            if result["status"] == "consent_required":
+                return {"status": "consent_required", "message": "Saved health context is disabled for this account.", "context": {}}
             context = {}
-            for column in selected:
-                value = row[column]
-                if value is None:
-                    continue
-                text = _safe_context_value(value)
-                if text:
-                    context[field_labels[column]] = text
+            for key, value in result.get("context", {}).items():
+                if isinstance(value, list):
+                    cleaned = [_safe_context_value(item) for item in value]
+                    context[key] = [item for item in cleaned if item]
+                elif isinstance(value, (int, float)) and not isinstance(value, bool):
+                    context[key] = value
+                else:
+                    text = _safe_context_value(value)
+                    if text:
+                        context[key] = text
             if not context:
                 return {"status": "unavailable", "message": "No health-profile details are stored for this account.", "context": {}}
             return {"status": "available", "context": context}
@@ -581,38 +565,78 @@ class MedicalTools:
             return {"status": "unavailable", "message": "Patient context could not be retrieved.", "context": {}}
 
     def get_assessment_results(self, user_id: int) -> dict[str, Any]:
-        """Read recent owned screening outputs without raw inputs or new inference."""
+        """Read recent owned model outputs without raw inputs, images, or new inference."""
         limitations = {
             "heart_disease": "Legacy cross-sectional screening output; not a diagnosis or calibrated future-risk estimate.",
             "brain_tumor_multiclass": "Legacy MRI classifier output; not a diagnosis and not a radiologist interpretation.",
         }
         try:
+            workspace = PatientWorkspaceService(db=self.db)
+            if not workspace.assistant_consent_enabled(user_id):
+                return {"status": "consent_required", "results": []}
             rows = self.db.fetch_all(
                 """
-                SELECT id, model_type, prediction_result, probability, created_at
-                FROM prediction_logs
+                SELECT assessment_id, module, model_id, model_version, result_json,
+                       explanation_json, limitations_json, created_at
+                FROM assessments
                 WHERE user_id = ?
-                ORDER BY created_at DESC, id DESC
-                LIMIT 5
+                ORDER BY created_at DESC, assessment_id DESC
+                LIMIT 10
                 """,
                 (user_id,),
             )
-            results = []
+            results: list[dict[str, Any]] = []
             for row in rows:
-                model_type = str(row["model_type"] or "unknown")[:80]
-                score = row["probability"]
+                model_type = str(row["module"] or "unknown")[:80]
+                result = json.loads(row["result_json"])
+                explanation = json.loads(row["explanation_json"])
+                limitations_value = json.loads(row["limitations_json"])
+                score = result.get("model_score")
                 if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(float(score)):
                     score = None
                 results.append(
                     {
                         "assessment_type": model_type,
                         "assessment_date": str(row["created_at"] or "")[:80],
-                        "model_identifier": model_type,
-                        "prediction_result": str(row["prediction_result"] or "")[:160],
+                        "model_identifier": str(row["model_id"] or "unknown")[:100],
+                        "model_version": str(row["model_version"] or "unknown")[:120],
+                        "prediction_result": str(result.get("classification") or result.get("predicted_class") or "")[:160],
                         "model_score": float(score) if score is not None else None,
-                        "limitations": limitations.get(model_type, "Educational screening output; not a confirmed diagnosis."),
+                        "decision_threshold": result.get("decision_threshold"),
+                        "calibrated": bool(result.get("calibrated", False)),
+                        "explanation": {
+                            "method": explanation.get("method") or explanation.get("kind"),
+                            "output_scale": explanation.get("output_scale"),
+                            "features": explanation.get("features", [])[:6] if isinstance(explanation.get("features", []), list) else [],
+                            "meaning": explanation.get("meaning"),
+                        },
+                        "segmentation": {
+                            "status": result.get("segmentation", {}).get("status"),
+                            "image_pixel_fraction": result.get("segmentation", {}).get("image_pixel_fraction"),
+                            "meaning": result.get("segmentation", {}).get("meaning"),
+                        } if isinstance(result.get("segmentation"), dict) else None,
+                        "limitations": limitations_value if isinstance(limitations_value, list) else [str(limitations_value)],
                     }
                 )
+            legacy = self.db.fetch_all(
+                """SELECT model_type, prediction_result, probability, created_at
+                FROM prediction_logs WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 10""",
+                (user_id,),
+            )
+            for row in legacy:
+                model_type = str(row["model_type"] or "unknown")[:80]
+                score = row["probability"]
+                results.append({
+                    "assessment_type": model_type,
+                    "assessment_date": str(row["created_at"] or "")[:80],
+                    "model_identifier": "legacy_unversioned",
+                    "model_version": "legacy_unversioned",
+                    "prediction_result": str(row["prediction_result"] or "")[:160],
+                    "model_score": float(score) if isinstance(score, (int, float)) and not isinstance(score, bool) and math.isfinite(float(score)) else None,
+                    "limitations": [limitations.get(model_type, "Legacy educational screening output; not a confirmed diagnosis.")],
+                })
+            results.sort(key=lambda item: item.get("assessment_date", ""), reverse=True)
+            results = results[:5]
             return {"status": "available" if results else "no_results", "results": results}
         except Exception:
             logger.info("Assessment history unavailable; record details omitted from logs.")

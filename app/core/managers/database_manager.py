@@ -113,6 +113,7 @@ class DatabaseManager:
                     created_at TEXT NOT NULL,
                     model_id TEXT NOT NULL,
                     model_version TEXT NOT NULL,
+                    model_metadata_json TEXT NOT NULL DEFAULT '{}',
                     input_snapshot_json TEXT NOT NULL,
                     result_json TEXT NOT NULL,
                     explanation_json TEXT NOT NULL,
@@ -138,6 +139,14 @@ class DatabaseManager:
                 );
                 """
             )
+            assessment_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(assessments)").fetchall()
+            }
+            if "model_metadata_json" not in assessment_columns:
+                connection.execute(
+                    "ALTER TABLE assessments ADD COLUMN model_metadata_json TEXT NOT NULL DEFAULT '{}'"
+                )
 
 
 db_manager = DatabaseManager()
