@@ -36,6 +36,7 @@ Bounded refinement across the assistant availability UX, assistant layout/prompt
   - **Heart (`cardiovascular`)**: enforced derived `bmi` plausibility (`CARDIOVASCULAR_BMI_BOUNDS = (12.0, 80.0)` kg/m^2) alongside existing age/height/weight/BP bounds and `ap_lo <= ap_hi`; exposed `derived_constraints.bmi` (`12..80 kg/m^2`) in `input_schema()`.
   - **Diabetes**: enforced integer bands/values across all 21 BRFSS features via `DIABETES_INTEGER_RANGES` (`BMI`: `12..98`, `GenHlth`: `1..5`, `MentHlth`/`PhysHlth`: `0..30`, `Age`: `1..13` ordered age band, `Education`: `1..6`, `Income`: `1..8`) and surfaced `"integer": True` in `input_schema()`.
   - **Kidney**: added broad defensible numeric bounds (`KIDNEY_NUMERIC_BOUNDS`: `age` `0..120`, `bp` `20..300`, `bgr` `10..1500`, `bu` `0.5..500`, `sc` `0.1..100`, `sod` `80..220`, `pot` `1..20`, `hemo` `1..30`, `pcv` `5..80`, `wc` `100..500000`, `rc` `0.5..15`), rejected bool/dict/list categorical values, preserved missingness (`__MISSING__` / `NaN`), preserved minimum `12`-observed policy, and exposed bounds in `input_schema()` with `"unit": "not specified by verified source"` for unverified lab units.
+  - **Brain MRI**: retained the 7 MiB upload limit and real inference flow; the real API guard rejects an obviously unsupported colorful PNG with HTTP `415` before classification, and the upload page shows a concise unsupported-image message. The valid MRI inference, Grad-CAM, segmentation, and private asset paths remain intact.
 - Mirrored backend validation in [`frontend/src/pages/AssessmentPages.jsx`](../frontend/src/pages/AssessmentPages.jsx):
   - Fixed diabetes `BMI` to require whole numbers matching backend `constraints.integer` (`Enter a whole number.`).
   - Added cardiovascular cross-field validation (`getCardioCrossFieldErrors`) catching `ap_lo > ap_hi` and implausible derived BMI against `schema.derived_constraints.bmi`, with live clearing inside `update()`.
@@ -77,6 +78,7 @@ The latest implementation was independently reviewed on 30 November 2026. No bac
 - Production Vite build: passed.
 - Frontend serving checks: 2 passed.
 - Playwright Chromium E2E: 3 passed against isolated Flask and Vite servers. This covered the real assessment APIs and outputs, report/history flows, MRI viewer assets, the real unsupported-image HTTP 415 guard, no-key assistant behavior, the configured-unverified readiness state, theme states, and mobile navigation.
+- The latest Playwright rerun used ports `5062` and `5181` because the default backend port `5000` was occupied; no unrelated process was stopped.
 - `git diff --check`: passed.
 
 The browser E2E harness intentionally removes `GROQ_API_KEY`; therefore it verifies that a configured-unverified readiness response is displayed truthfully and exercises the real chat endpoint's unconfigured response, but does not verify a live Groq completion. No key value was read or recorded.
@@ -96,6 +98,7 @@ The browser E2E harness intentionally removes `GROQ_API_KEY`; therefore it verif
 - Branch: `feature/assistant-validation-background-pass`
 - Repository: `https://github.com/MahmoudNagiubX/MDDS-2.0`
 - Branch URL: [feature/assistant-validation-background-pass](https://github.com/MahmoudNagiubX/MDDS-2.0/tree/feature/assistant-validation-background-pass)
+- Push completed to `origin`; the local branch tracks `origin/feature/assistant-validation-background-pass`.
 - Reviewed implementation commits:
   - `9ba12e7106f45dd84e1d2b11e89a2987366d63bf` — assistant readiness and UX.
   - `cde1e85f57074527f0217ee9799022667834f888` — internal neural atmosphere and theme depth.
