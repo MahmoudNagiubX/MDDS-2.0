@@ -125,12 +125,20 @@
     radial-gradient(1100px 620px at 84% 12%, rgba(149, 158, 201, .36), transparent 62%),
     radial-gradient(760px 480px at 10% 88%, rgba(239, 35, 60, .07), transparent 60%),
     linear-gradient(180deg, #EDF2F4 0%, #E8EBF5 100%);
-  --workspace-bg: var(--bg);
+  --workspace-bg:
+    radial-gradient(940px 520px at 90% -6%, rgba(149, 158, 201, .18), transparent 64%),
+    radial-gradient(720px 440px at 6% 18%, rgba(164, 0, 56, .045), transparent 62%),
+    radial-gradient(840px 540px at 78% 104%, rgba(217, 4, 41, .04), transparent 66%),
+    linear-gradient(180deg, #F3F6FA 0%, #EDF2F4 52%, #E9ECF5 100%);
   --panel-wash: var(--hero-wash);
   --organ-glow: radial-gradient(closest-side, rgba(239, 35, 60, .15), rgba(149, 158, 201, .22) 56%, transparent);
   --ecg-stroke: rgba(78, 81, 116, .16);
   --ecg-stroke-accent: rgba(217, 4, 41, .20);
   --ecg-grid: rgba(141, 153, 174, .12);
+  --neural-line: rgba(78, 81, 116, .085);
+  --neural-node: rgba(78, 81, 116, .20);
+  --neural-node-accent: rgba(164, 0, 56, .24);
+  --neural-glow: radial-gradient(closest-side, rgba(239, 35, 60, .055), rgba(149, 158, 201, .11) 54%, transparent 74%);
 }
 
 :root[data-theme="dark"] {
@@ -199,10 +207,10 @@
     radial-gradient(880px 560px at 4% 96%, rgba(78, 81, 116, .42), transparent 62%),
     linear-gradient(180deg, #191A29 0%, #28264B 100%);
   --workspace-bg:
-    radial-gradient(880px 460px at 88% -4%, rgba(164, 0, 56, .14), transparent 62%),
-    radial-gradient(820px 520px at 12% 18%, rgba(40, 38, 75, .54), transparent 68%),
-    radial-gradient(720px 500px at 78% 100%, rgba(149, 158, 201, .08), transparent 64%),
-    #191A29;
+    radial-gradient(880px 480px at 88% -4%, rgba(164, 0, 56, .18), transparent 62%),
+    radial-gradient(820px 540px at 10% 20%, rgba(78, 81, 116, .42), transparent 68%),
+    radial-gradient(740px 520px at 80% 100%, rgba(149, 158, 201, .11), transparent 64%),
+    linear-gradient(180deg, #171828 0%, #191A29 48%, #201E3A 100%);
   --panel-wash:
     radial-gradient(560px 320px at 88% 16%, rgba(164, 0, 56, .28), transparent 64%),
     radial-gradient(540px 360px at 8% 94%, rgba(149, 158, 201, .16), transparent 64%),
@@ -211,4 +219,8 @@
   --ecg-stroke: rgba(149, 158, 201, .20);
   --ecg-stroke-accent: rgba(239, 35, 60, .28);
   --ecg-grid: rgba(149, 158, 201, .08);
+  --neural-line: rgba(149, 158, 201, .105);
+  --neural-node: rgba(149, 158, 201, .24);
+  --neural-node-accent: rgba(239, 35, 60, .28);
+  --neural-glow: radial-gradient(closest-side, rgba(239, 35, 60, .09), rgba(78, 81, 116, .16) 54%, transparent 74%);
 }

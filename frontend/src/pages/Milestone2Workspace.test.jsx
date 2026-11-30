@@ -207,6 +207,7 @@ describe('Milestone 2 workspace views and components', () => {
     }
 
     expect(screen.queryByText(/Demo scenario/i)).toBeNull()
+    expect(screen.getByTestId('neural-atmosphere')).toHaveClass('is-workspace')
     const accountBtn = screen.getByRole('button', { name: 'Account menu for alex' })
     expect(accountBtn).toHaveAttribute('aria-expanded', 'false')
 
@@ -245,6 +246,8 @@ describe('Milestone 2 workspace views and components', () => {
     const { unmount } = renderWithProviders(<DashboardPage />)
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: /Your health workspace\./ })).toBeInTheDocument())
+    expect(screen.getByTestId('heartbeat-atmosphere')).toBeInTheDocument()
+    expect(document.querySelector('.organ-stage .banner-pulse-ring')).toBeInTheDocument()
     expect(screen.getByText('Your history starts here')).toBeInTheDocument()
     expect(screen.getAllByText('Not recorded yet')).toHaveLength(3)
     expect(screen.queryByText(/Demo data/i)).toBeNull()
@@ -318,5 +321,25 @@ describe('Milestone 2 workspace views and components', () => {
     const wrapper = container.querySelector('.motion-page')
     expect(wrapper).toBeInTheDocument()
     expect(wrapper.style.opacity).not.toBe('0')
+  })
+
+  it('suppresses AppShell workspace neural overlay on routes that manage their own atmosphere or MRI canvas', async () => {
+    vi.spyOn(api, 'get').mockResolvedValue({ user: { id: 1, username: 'alex', email: 'alex@example.test' } })
+
+    for (const route of ['/assessments/brain', '/assessments/brain/scan-1/viewer', '/assistant']) {
+      cleanup()
+      renderWithProviders(
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="/assessments/brain" element={<div>Brain body</div>} />
+            <Route path="/assessments/brain/:assessmentId/viewer" element={<div>Viewer body</div>} />
+            <Route path="/assistant" element={<div>Assistant body</div>} />
+          </Route>
+        </Routes>,
+        { initialEntries: [route] },
+      )
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith('/auth/me'))
+      expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
+    }
   })
 })

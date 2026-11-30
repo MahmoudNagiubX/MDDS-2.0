@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import { api, saveBlob } from '../api/client'
 import { Button, Card, EmptyState, IconButton, InlineError, LoadingState, MotionPage, Notice, StatusBadge } from '../components/common'
-import { BannerOrganMotion, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
+import { BannerOrganMotion, HeartbeatAtmosphere, NeuralPulseAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 import { BrainIllustration } from '../components/organs'
 
 const DEFAULT_MAX_BYTES = 7 * 1024 * 1024
@@ -135,9 +135,8 @@ export default function BrainPages({ viewer = false }) {
 function BrainUpload() {
   const inputId = useId()
   const inputRef = useRef(null)
-  const bannerRef = useRef(null)
   const navigate = useNavigate()
-  const { pointerX, pointerY, reducedMotion } = useHeartbeatMotionState(bannerRef)
+  const { pointerX, pointerY, reducedMotion, ref: bannerRef } = useHeartbeatMotionState()
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
   const [dimensions, setDimensions] = useState(null)
@@ -257,6 +256,7 @@ function BrainUpload() {
   return (
     <MotionPage className="brain-page">
       <section className="assessment-banner" ref={bannerRef}>
+        <NeuralPulseAtmosphere pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} variant="brain" />
         <HeartbeatAtmosphere pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} subtle />
         <div className="assessment-banner-copy">
           <div className="eyebrow">BRAIN MRI · CLASSIFICATION + SEGMENTATION</div>

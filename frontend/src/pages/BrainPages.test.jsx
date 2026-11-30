@@ -132,6 +132,10 @@ describe('BrainPages (Milestone 4)', () => {
     expect(atmosphere).toHaveAttribute('aria-hidden', 'true')
     expect(atmosphere).toHaveClass('is-banner')
     expect(atmosphere).not.toHaveClass('is-reduced')
+    const neural = within(banner).getByTestId('neural-atmosphere')
+    expect(neural).toHaveAttribute('aria-hidden', 'true')
+    expect(neural).toHaveClass('is-brain')
+    expect(neural).not.toHaveClass('is-reduced')
     expect(banner.querySelector('.banner-pulse-ring')).toBeInTheDocument()
 
     expect(screen.getByText('Upload one supported 2D brain MRI slice to view model scores and available overlays.')).toBeInTheDocument()
@@ -224,6 +228,7 @@ describe('BrainPages (Milestone 4)', () => {
 
     await screen.findByRole('heading', { name: 'Interactive MRI viewer' })
     expect(screen.queryByTestId('heartbeat-atmosphere')).toBeNull()
+    expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Glioma pattern' })).toBeInTheDocument()
     expect(screen.getByText('0.942')).toBeInTheDocument()
     expect(screen.getByText(/3\.1% of image pixels/)).toBeInTheDocument()
@@ -413,6 +418,7 @@ describe('BrainPages (Milestone 4)', () => {
 
     await screen.findByRole('heading', { name: 'Brain MRI analysis' })
     expect(screen.getByTestId('heartbeat-atmosphere')).toHaveClass('is-reduced')
+    expect(screen.getByTestId('neural-atmosphere')).toHaveClass('is-reduced')
     expect(container.querySelector('.assessment-banner-art')).toHaveClass('is-reduced')
   })
 })

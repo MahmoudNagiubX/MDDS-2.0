@@ -215,6 +215,107 @@ export function HeartbeatAtmosphere({ pointerX, pointerY, reducedMotion, subtle 
   )
 }
 
+const NEURAL_NODES = [
+  [88, 74, false],
+  [194, 48, false],
+  [296, 108, true],
+  [142, 168, false],
+  [64, 266, false],
+  [238, 258, false],
+  [348, 206, false],
+  [472, 68, true],
+  [588, 128, false],
+  [682, 58, false],
+  [794, 102, false],
+  [886, 62, false],
+  [736, 204, true],
+  [864, 214, false],
+  [622, 294, true],
+  [804, 326, false],
+]
+
+const NEURAL_EDGES = [
+  [0, 1], [1, 2], [0, 3], [2, 3], [3, 4], [3, 5], [4, 5], [2, 6], [5, 6],
+  [1, 7], [7, 8], [8, 9], [9, 10], [10, 11], [8, 12], [10, 12], [12, 13],
+  [11, 13], [6, 14], [8, 14], [12, 14], [12, 15], [13, 15], [14, 15],
+]
+
+/** Low-opacity neural constellation and pointer-reactive radial aura. Never intercepts pointer events. */
+export function NeuralPulseAtmosphere({ pointerX, pointerY, reducedMotion, variant = 'workspace' }) {
+  const visible = useDocumentVisible()
+  const paused = !visible || reducedMotion
+  const fallbackX = useMotionValue(0)
+  const fallbackY = useMotionValue(0)
+  const activeX = pointerX ?? fallbackX
+  const activeY = pointerY ?? fallbackY
+
+  const glowRangeX = variant === 'workspace' ? 22 : 24
+  const glowRangeY = variant === 'workspace' ? 14 : 16
+  const meshRangeX = variant === 'workspace' ? 7 : 9
+  const meshRangeY = variant === 'workspace' ? 4 : 6
+
+  const glowX = useTransform(activeX, [-0.5, 0.5], [-glowRangeX, glowRangeX])
+  const glowY = useTransform(activeY, [-0.5, 0.5], [-glowRangeY, glowRangeY])
+  const meshX = useTransform(activeX, [-0.5, 0.5], [meshRangeX, -meshRangeX])
+  const meshY = useTransform(activeY, [-0.5, 0.5], [meshRangeY, -meshRangeY])
+
+  return (
+    <div
+      className={`neural-atmosphere is-${variant} ${paused ? 'is-paused' : ''} ${reducedMotion ? 'is-reduced' : ''}`}
+      aria-hidden="true"
+      data-testid="neural-atmosphere"
+    >
+      <motion.div
+        className="neural-pointer-glow"
+        style={reducedMotion ? undefined : { x: glowX, y: glowY }}
+      />
+      <motion.svg
+        className="neural-constellation"
+        viewBox="0 0 960 400"
+        preserveAspectRatio="xMidYMid slice"
+        style={reducedMotion ? undefined : { x: meshX, y: meshY }}
+      >
+        <g className="neural-edges" fill="none" stroke="var(--neural-line)" strokeWidth="0.95">
+          {NEURAL_EDGES.map(([a, b]) => (
+            <line
+              key={`${a}-${b}`}
+              x1={NEURAL_NODES[a][0]}
+              y1={NEURAL_NODES[a][1]}
+              x2={NEURAL_NODES[b][0]}
+              y2={NEURAL_NODES[b][1]}
+            />
+          ))}
+        </g>
+        <g className="neural-nodes">
+          {NEURAL_NODES.map(([cx, cy, accent], index) => (
+            <g key={index}>
+              {accent && (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r="7.5"
+                  fill="none"
+                  stroke="var(--neural-node-accent)"
+                  strokeWidth="0.85"
+                  className="neural-node-ring"
+                  style={{ animationDelay: `${(index % 4) * 0.9}s` }}
+                />
+              )}
+              <circle
+                cx={cx}
+                cy={cy}
+                r={accent ? 2.3 : 1.75}
+                fill={accent ? 'var(--neural-node-accent)' : 'var(--neural-node)'}
+                className={accent ? 'neural-node-core is-accent' : 'neural-node-core'}
+              />
+            </g>
+          ))}
+        </g>
+      </motion.svg>
+    </div>
+  )
+}
+
 /** Restrained pulse ring and subtle pointer parallax for module header organ illustrations. */
 export function BannerOrganMotion({ pointerX, pointerY, reducedMotion, active = true, children }) {
   const visible = useDocumentVisible()

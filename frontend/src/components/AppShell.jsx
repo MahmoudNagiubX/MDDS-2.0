@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { BrandLogo, IconButton, ThemeToggleButton } from './common'
+import { NeuralPulseAtmosphere, useHeartbeatMotionState } from './HeartbeatVisual'
 
 const NAV_GROUPS = [
   {
@@ -80,6 +81,15 @@ export function AppShell() {
   const mobileCloseRef = useRef(null)
   const userMenuWrapRef = useRef(null)
   const userMenuButtonRef = useRef(null)
+  const normalizedPath = location.pathname.replace(/\/+$/, '') || '/'
+  const showWorkspaceNeural =
+    normalizedPath !== '/assistant' &&
+    normalizedPath !== '/assessments/brain' &&
+    !normalizedPath.startsWith('/assessments/brain/')
+  const { pointerX, pointerY, reducedMotion, ref: shellMotionRef } = useHeartbeatMotionState(
+    undefined,
+    showWorkspaceNeural,
+  )
 
   const title =
     ROUTE_TITLES[location.pathname] ||
@@ -258,7 +268,10 @@ export function AppShell() {
         </div>
       </aside>
 
-      <div className="shell-main">
+      <div className="shell-main" ref={shellMotionRef}>
+        {showWorkspaceNeural && (
+          <NeuralPulseAtmosphere pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} variant="workspace" />
+        )}
         <header className="topbar">
           <div className="topbar-left">
             <IconButton

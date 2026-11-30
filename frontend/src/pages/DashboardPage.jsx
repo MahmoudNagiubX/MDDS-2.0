@@ -4,6 +4,7 @@ import { ArrowRight, Bean, Brain, ClipboardList, Droplet, HeartPulse } from 'luc
 import { api } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { Button, Card, EmptyState, InlineError, LoadingState, MotionPage, StatusBadge } from '../components/common'
+import { BannerOrganMotion, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 import { HeartIllustration, organFor } from '../components/organs'
 
 const PATHWAYS = [
@@ -57,6 +58,7 @@ export default function DashboardPage() {
   const [dashboard, setDashboard] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
+  const { pointerX, pointerY, reducedMotion, ref: stageMotionRef } = useHeartbeatMotionState()
 
   const loadDashboard = useCallback(async (signal) => {
     setBusy(true)
@@ -164,11 +166,13 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="organ-stage">
-          <div className="organ-stage-glow" aria-hidden="true" />
+        <div className="organ-stage" ref={stageMotionRef}>
+          <HeartbeatAtmosphere pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} subtle />
           <div className="organ-stage-body">
             <div className="organ-stage-art" aria-hidden="true">
-              <HeartIllustration className="organ-stage-svg" decorative />
+              <BannerOrganMotion pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} active>
+                <HeartIllustration className="organ-stage-svg" decorative />
+              </BannerOrganMotion>
             </div>
             <div className="organ-stage-info">
               <h2>Cardiovascular assessment</h2>
