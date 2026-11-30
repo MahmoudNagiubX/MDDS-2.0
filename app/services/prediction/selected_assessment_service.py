@@ -41,10 +41,8 @@ DIABETES_FIELD_LABELS = {
     "DiffWalk": "Serious difficulty walking or climbing stairs",
     "Sex": "Sex code (0 female, 1 male)",
     "Age": "Age band (1: 18–24 through 13: 80 or older)",
-    "Education": "Education category (1–6)",
-    "Income": "Household income category (1–8)",
 }
-KIDNEY_MINIMUM_OBSERVED = 12
+KIDNEY_MINIMUM_OBSERVED = 22
 CARDIOVASCULAR_BMI_BOUNDS = (12.0, 80.0)
 DIABETES_INTEGER_RANGES: dict[str, tuple[int, int]] = {
     "BMI": (12, 98),
@@ -52,8 +50,6 @@ DIABETES_INTEGER_RANGES: dict[str, tuple[int, int]] = {
     "MentHlth": (0, 30),
     "PhysHlth": (0, 30),
     "Age": (1, 13),
-    "Education": (1, 6),
-    "Income": (1, 8),
 }
 KIDNEY_NUMERIC_BOUNDS: dict[str, tuple[int | float, int | float]] = {
     "age": (0, 120),
@@ -100,13 +96,38 @@ class SelectedAssessmentService:
             self._schemas[module] = json.loads(SCHEMA_PATHS[module].read_text(encoding="utf-8"))
         return self._schemas[module]
 
+    def model_features(self, module: str) -> list[str]:
+        """Return the feature order bound to the selected, checksum-verified model."""
+        if module not in MODEL_IDS:
+            raise ValueError("Unknown assessment module.")
+        schema = self.schema(module)
+        model_schema = self.models.model_metadata(MODEL_IDS[module]).get("input_schema", {})
+        features = list(model_schema.get("features") or schema.get("feature_order", []))
+        if not features or len(features) != len(set(features)):
+            raise RuntimeError(f"The selected {module} model feature schema is invalid.")
+        if not set(features).issubset(set(schema.get("feature_order", []))):
+            raise RuntimeError(f"The selected {module} model uses features absent from its dataset schema.")
+        return features
+
+    def kidney_minimum_observed(self) -> int:
+        input_schema = self.models.model_metadata(MODEL_IDS["kidney"]).get("input_schema", {})
+        minimum = int(input_schema.get("minimum_observed_features", KIDNEY_MINIMUM_OBSERVED))
+        total = len(self.model_features("kidney"))
+        if minimum < 1 or minimum > total:
+            raise RuntimeError("The selected kidney model completeness policy is invalid.")
+        return minimum
+
     def input_schema(self) -> dict[str, Any]:
         result: dict[str, Any] = {}
         for module in SCHEMA_PATHS:
             schema = self.schema(module)
+            model_features = self.model_features(module)
+            feature_by_name = {feature["name"]: feature for feature in schema.get("features", [])}
             fields = []
-            for feature in schema.get("features", []):
-                name = feature["name"]
+            for name in model_features:
+                feature = feature_by_name.get(name)
+                if feature is None:
+                    raise RuntimeError(f"The selected {module} feature {name} has no input descriptor.")
                 categories = feature.get("accepted_categories") or feature.get("categories")
                 if module == "diabetes" and name == "Sex":
                     categories = {"0": "female", "1": "male"}
@@ -153,10 +174,11 @@ class SelectedAssessmentService:
                     "bmi": {"minimum": int(min_bmi), "maximum": int(max_bmi), "unit": "kg/m^2"}
                 }
             if module == "kidney":
+                minimum_observed = self.kidney_minimum_observed()
                 result[module]["completeness_policy"] = {
-                    "minimum_observed_features": KIDNEY_MINIMUM_OBSERVED,
-                    "total_features": 24,
-                    "note": "Engineering validation rule; it does not establish clinical suitability for every missingness pattern.",
+                    "minimum_observed_features": minimum_observed,
+                    "total_features": len(model_features),
+                    "note": "Model-input gate evaluated on internal development folds; it does not establish clinical validity.",
                 }
         return result
 
@@ -217,7 +239,7 @@ class SelectedAssessmentService:
 
     def prepare_diabetes(self, data: Mapping[str, Any]) -> dict[str, Any]:
         schema = self.schema("diabetes")
-        features = list(schema["feature_order"])
+        features = self.model_features("diabetes")
         self._check_fields(data, set(features), "diabetes")
         missing = set(features) - set(data)
         if missing:
@@ -240,7 +262,7 @@ class SelectedAssessmentService:
 
     def prepare_kidney(self, data: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         schema = self.schema("kidney")
-        features = list(schema["feature_order"])
+        features = self.model_features("kidney")
         self._check_fields(data, set(features), "kidney")
         categorical = set(schema["categorical_features"])
         allowed: dict[str, set[str]] = {}
@@ -272,8 +294,11 @@ class SelectedAssessmentService:
                     raise ValueError(f"{name} cannot be negative.")
                 values[name] = number
             observed += 1
-        if observed < KIDNEY_MINIMUM_OBSERVED:
-            raise ValueError(f"At least {KIDNEY_MINIMUM_OBSERVED} of 24 kidney features are required; received {observed}.")
+        minimum_observed = self.kidney_minimum_observed()
+        if observed < minimum_observed:
+            raise ValueError(
+                f"At least {minimum_observed} of {len(features)} kidney features are required; received {observed}."
+            )
         completeness = {"observed": observed, "total": len(features), "fraction": observed / len(features)}
         return values, completeness
 

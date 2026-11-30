@@ -74,11 +74,8 @@ const mockSchemas = {
       { name: 'Sex', label: 'Sex', type: 'select', required: true, categories: { 0: 'Female', 1: 'Male' } },
       { name: 'Age', label: 'Age', type: 'select', required: true, categories: { 1: '18–24', 8: '55–59', 9: '60–64' } },
       { name: 'BMI', label: 'BMI', type: 'number', required: true, constraints: { minimum: 12, maximum: 98, integer: true } },
-      { name: 'Education', label: 'Education', type: 'select', required: true, categories: { 4: 'High school graduate', 5: 'Some college', 6: 'College graduate' } },
-      { name: 'Income', label: 'Income', type: 'select', required: true, categories: { 5: '$25,000–$34,999', 6: '$35,000–$49,999', 8: '$75,000 or more' } },
       { name: 'HighBP', label: 'Told you have high blood pressure', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
       { name: 'HighChol', label: 'Told you have high cholesterol', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
-      { name: 'CholCheck', label: 'Cholesterol checked in the past 5 years', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
       { name: 'Stroke', label: 'Ever had a stroke', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
       { name: 'HeartDiseaseorAttack', label: 'Coronary heart disease or heart attack', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
       { name: 'DiffWalk', label: 'Serious difficulty walking or climbing stairs', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
@@ -87,15 +84,10 @@ const mockSchemas = {
       { name: 'PhysHlth', label: 'PhysHlth', type: 'integer', required: true, constraints: { minimum: 0, maximum: 30 } },
       { name: 'Smoker', label: 'Smoked at least 100 cigarettes in your life', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
       { name: 'PhysActivity', label: 'Physical activity in the past 30 days', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
-      { name: 'Fruits', label: 'Fruit at least once per day', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
-      { name: 'Veggies', label: 'Vegetables at least once per day', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
-      { name: 'HvyAlcoholConsump', label: 'Heavy alcohol use', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
-      { name: 'AnyHealthcare', label: 'Any kind of health coverage', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
-      { name: 'NoDocbcCost', label: 'Skipped a doctor visit due to cost', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
     ],
   },
   kidney: {
-    limitations: ['At least 12 of 24 measurements must be supplied; blank fields remain missing.'],
+    limitations: ['At least 22 of 24 measurements must be supplied; blank fields remain missing.'],
     fields: [
       { name: 'age', label: 'Age', type: 'number', required: false, constraints: { minimum: 1, maximum: 110 } },
       { name: 'bp', label: 'bp', type: 'number', required: false, constraints: { minimum: 40, maximum: 200 }, missing_value_policy: 'Keep NaN for CatBoost' },
@@ -379,7 +371,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Profile/ })).toHaveAttribute('aria-current', 'step')
     expect(screen.getByRole('button', { name: /Health history/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Lifestyle & access/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Lifestyle/ })).toBeInTheDocument()
 
     const firstFieldset = container.querySelector('fieldset')
     expect(firstFieldset.firstElementChild.tagName).toBe('LEGEND')
@@ -388,12 +380,8 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(
       screen.getByText('Select the source age band (1 = 18–24, 13 = 80 or older). This is not a literal age.')
     ).toBeInTheDocument()
-    expect(
-      screen.getByText('Source education category, from 1 (never attended/only kindergarten) to 6 (college graduate).')
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('Source household income band, from 1 (under $10,000) to 8 ($75,000 or more).')
-    ).toBeInTheDocument()
+    expect(container.querySelector('[name="Education"]')).toBeNull()
+    expect(container.querySelector('[name="Income"]')).toBeNull()
 
     // Trying to advance with incomplete required Step 1 fields stops on Step 1
     fireEvent.click(screen.getByRole('button', { name: /Next/i }))
@@ -405,8 +393,6 @@ describe('AssessmentPages (Milestone 3)', () => {
     fireEvent.click(container.querySelector('[data-field="Sex"] button'))
     fireEvent.change(container.querySelector('select[name="Age"]'), { target: { value: '8' } })
     fireEvent.change(container.querySelector('input[name="BMI"]'), { target: { value: '29' } })
-    fireEvent.change(container.querySelector('select[name="Education"]'), { target: { value: '5' } })
-    fireEvent.change(container.querySelector('select[name="Income"]'), { target: { value: '6' } })
     fireEvent.click(screen.getByRole('button', { name: /Next/i }))
 
     // Step 2: Health history
@@ -436,13 +422,13 @@ describe('AssessmentPages (Milestone 3)', () => {
     const step2NextBtn = screen.getByRole('button', { name: /Next/i })
     fireEvent.click(step2NextBtn)
 
-    // Step 3: Lifestyle & access (Next button must unmount rather than reuse DOM node as submit)
+    // Step 3: Lifestyle (Next button must unmount rather than reuse DOM node as submit)
     expect(screen.getByText('Step 3 of 3')).toBeInTheDocument()
     expect(step2NextBtn).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Run assessment/i })).not.toBe(step2NextBtn)
     expect(container.querySelector('.validation-summary')).toBeNull()
     expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
-    expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Lifestyle & access')
+    expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Lifestyle')
 
     for (const seg of container.querySelectorAll('[data-field]')) {
       fireEvent.click(seg.querySelector('button'))
@@ -456,25 +442,17 @@ describe('AssessmentPages (Milestone 3)', () => {
     const expectedDiabetesKeys = [
       'HighBP',
       'HighChol',
-      'CholCheck',
       'BMI',
       'Smoker',
       'Stroke',
       'HeartDiseaseorAttack',
       'PhysActivity',
-      'Fruits',
-      'Veggies',
-      'HvyAlcoholConsump',
-      'AnyHealthcare',
-      'NoDocbcCost',
       'GenHlth',
       'MentHlth',
       'PhysHlth',
       'DiffWalk',
       'Sex',
       'Age',
-      'Education',
-      'Income',
     ]
     expect(Object.keys(sentPayload).sort()).toEqual([...expectedDiabetesKeys].sort())
     expect(sentPayload.BMI).toBe(29)
@@ -482,7 +460,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(sentPayload.Sex).toBe(0)
   })
 
-  it('navigates kidney four-step form, retains values, removes duplicate completeness note, enforces 12-of-24 rule, allows deselecting optional toggles, and sends null for omitted fields', async () => {
+  it('navigates kidney four-step form, retains values, removes duplicate completeness note, enforces 22-of-24 rule, allows deselecting optional toggles, and sends null for omitted fields', async () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ schemas: mockSchemas })
     const postSpy = vi.spyOn(clientModule.api, 'post').mockResolvedValue({
       assessment: { id: 'kid-1' },
@@ -521,6 +499,10 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     fireEvent.change(container.querySelector('select[name="sg"]'), { target: { value: '1.015' } })
     fireEvent.change(container.querySelector('select[name="al"]'), { target: { value: '2' } })
+    fireEvent.change(container.querySelector('select[name="su"]'), { target: { value: '0' } })
+    fireEvent.click(container.querySelector('[data-field="pc"] [data-value="normal"]'))
+    fireEvent.click(container.querySelector('[data-field="pcc"] [data-value="notpresent"]'))
+    fireEvent.click(container.querySelector('[data-field="ba"] [data-value="notpresent"]'))
 
     // Advance to Step 3: Blood tests
     fireEvent.click(screen.getByRole('button', { name: /Next/i }))
@@ -532,6 +514,12 @@ describe('AssessmentPages (Milestone 3)', () => {
     fireEvent.change(container.querySelector('input[name="sc"]'), { target: { value: '2.4' } })
     fireEvent.change(container.querySelector('input[name="bu"]'), { target: { value: '58' } })
     fireEvent.change(container.querySelector('input[name="hemo"]'), { target: { value: '10.8' } })
+    fireEvent.change(container.querySelector('input[name="bgr"]'), { target: { value: '121' } })
+    fireEvent.change(container.querySelector('input[name="sod"]'), { target: { value: '140' } })
+    fireEvent.change(container.querySelector('input[name="pot"]'), { target: { value: '4.5' } })
+    fireEvent.change(container.querySelector('input[name="pcv"]'), { target: { value: '40' } })
+    fireEvent.change(container.querySelector('input[name="wc"]'), { target: { value: '8000' } })
+    fireEvent.change(container.querySelector('input[name="rc"]'), { target: { value: '4.5' } })
 
     // Navigate Back to Step 1 and verify earlier inputs were retained, then return to Step 4
     fireEvent.click(screen.getByRole('button', { name: /Profile & vitals/i }))
@@ -540,7 +528,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(container.querySelector('input[name="bp"]')).toHaveValue(80)
     fireEvent.click(screen.getByRole('button', { name: /Medical history/i }))
 
-    // Step 4: Medical history — 11 inputs disable submit; 12th enables submit
+    // Four history inputs bring the total to 21; the fifth reaches the 22-field gate.
     expect(screen.getByText('Step 4 of 4')).toBeInTheDocument()
     expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
     expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Medical history')
@@ -568,7 +556,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(sentPayload.sc).toBe(2.4)
     expect(sentPayload.htn).toBe('yes')
     expect(sentPayload.sg).toBe('1.015')
-    expect(sentPayload.sod).toBeNull()
+    expect(sentPayload.sod).toBe(140)
     expect(sentPayload.rbc).toBeNull()
   })
 
@@ -873,8 +861,6 @@ describe('AssessmentPages (Milestone 3)', () => {
     fireEvent.click(diabetesView.container.querySelector('[data-field="Sex"] button'))
     fireEvent.change(diabetesView.container.querySelector('select[name="Age"]'), { target: { value: '8' } })
     fireEvent.change(diabetesView.container.querySelector('input[name="BMI"]'), { target: { value: '29.4' } })
-    fireEvent.change(diabetesView.container.querySelector('select[name="Education"]'), { target: { value: '5' } })
-    fireEvent.change(diabetesView.container.querySelector('select[name="Income"]'), { target: { value: '6' } })
     fireEvent.click(screen.getByRole('button', { name: /Next/i }))
     expect(screen.getByText('Enter a whole number.')).toBeInTheDocument()
     expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()

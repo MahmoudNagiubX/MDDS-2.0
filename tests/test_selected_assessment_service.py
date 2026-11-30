@@ -44,13 +44,16 @@ def test_cardiovascular_rejects_invalid_pressure_and_unknown_fields(service):
 
 
 def test_diabetes_keeps_age_as_band_and_validates_all_features(service):
-    schema = service.schema("diabetes")
-    request = {name: 0 for name in schema["feature_order"]}
-    request.update({"BMI": 28, "GenHlth": 3, "MentHlth": 0, "PhysHlth": 4, "Sex": 1, "Age": 8, "Education": 4, "Income": 5})
+    request = {name: 0 for name in service.model_features("diabetes")}
+    request.update({"BMI": 28, "GenHlth": 3, "MentHlth": 0, "PhysHlth": 4, "Sex": 1, "Age": 8})
     values = service.prepare_diabetes(request)
     assert values["Age"] == 8
     assert values["Sex"] == 1
-    assert len(values) == 21
+    assert len(values) == 13
+    with pytest.raises(ValueError, match="Unexpected diabetes fields: Income"):
+        service.prepare_diabetes({**request, "Income": 5})
+    with pytest.raises(ValueError, match="Age"):
+        service.prepare_diabetes({name: value for name, value in request.items() if name != "Age"})
     request["Age"] = 14
     with pytest.raises(ValueError, match="Age"):
         service.prepare_diabetes(request)
@@ -59,17 +62,23 @@ def test_diabetes_keeps_age_as_band_and_validates_all_features(service):
 def test_kidney_missing_values_remain_explicit_and_completeness_is_reported(service):
     schema = service.schema("kidney")
     request = {name: None for name in schema["feature_order"]}
-    request.update({"age": 50, "bp": 80, "bgr": 121, "bu": 36, "sc": 1.2, "sod": 140, "pot": 4.5, "hemo": 13, "pcv": 40, "wc": 8000, "rc": 4.5, "sg": "1.020"})
+    request.update({
+        "age": 50, "bp": 80, "bgr": 121, "bu": 36, "sc": 1.2, "sod": 140,
+        "pot": 4.5, "hemo": 13, "pcv": 40, "wc": 8000, "rc": 4.5,
+        "sg": "1.020", "su": "0", "pc": "normal", "pcc": "notpresent",
+        "ba": "notpresent", "htn": "no", "dm": "no", "cad": "no",
+        "appet": "good", "pe": "no", "ane": "no",
+    })
     values, completeness = service.prepare_kidney(request)
     assert values["al"] == "__MISSING__"
     assert values["rbc"] == "__MISSING__"
     assert values["sg"] == "1.020"
-    assert completeness["observed"] == 12
+    assert completeness["observed"] == 22
 
 
 def test_kidney_rejects_effectively_empty_assessment(service):
     schema = service.schema("kidney")
-    with pytest.raises(ValueError, match="At least 12"):
+    with pytest.raises(ValueError, match="At least 22"):
         service.prepare_kidney({name: None for name in schema["feature_order"]})
 
 
@@ -79,6 +88,12 @@ def test_feature_schema_endpoint_source_has_diabetes_age_explanation(service):
     sex = next(field for field in diabetes["fields"] if field["name"] == "Sex")
     assert "Age band" in age["label"]
     assert sex["categories"] == {"0": "female", "1": "male"}
+    diabetes_names = [field["name"] for field in diabetes["fields"]]
+    assert len(diabetes_names) == 13
+    assert not {"Education", "Income", "CholCheck", "Fruits", "Veggies"}.intersection(diabetes_names)
+    kidney = service.input_schema()["kidney"]
+    assert len(kidney["fields"]) == 24
+    assert kidney["completeness_policy"]["minimum_observed_features"] == 22
 
 
 class _SpyModelManager:
@@ -88,6 +103,12 @@ class _SpyModelManager:
     def get_catboost(self, model_id):
         self.called_models.append(model_id)
         raise AssertionError(f"Inference must not run for invalid inputs ({model_id})")
+
+    @staticmethod
+    def model_metadata(model_id):
+        from app.core.managers.selected_model_manager import selected_model_manager
+
+        return selected_model_manager.model_metadata(model_id)
 
 
 def _valid_cardio():
@@ -107,8 +128,7 @@ def _valid_cardio():
 
 
 def _valid_diabetes(service):
-    schema = service.schema("diabetes")
-    request = {name: 0 for name in schema["feature_order"]}
+    request = {name: 0 for name in service.model_features("diabetes")}
     request.update({
         "BMI": 28,
         "GenHlth": 3,
@@ -116,8 +136,6 @@ def _valid_diabetes(service):
         "PhysHlth": 4,
         "Sex": 1,
         "Age": 8,
-        "Education": 4,
-        "Income": 5,
     })
     return request
 
@@ -138,6 +156,18 @@ def _valid_kidney(service):
         "wc": 8000,
         "rc": 4.5,
         "sg": "1.020",
+        "al": "2",
+        "su": "0",
+        "rbc": "normal",
+        "pc": "normal",
+        "pcc": "notpresent",
+        "ba": "notpresent",
+        "htn": "no",
+        "dm": "no",
+        "cad": "no",
+        "appet": "good",
+        "pe": "no",
+        "ane": "no",
     })
     return request
 
@@ -209,6 +239,29 @@ def test_kidney_enforces_broad_bounds_and_categories_before_inference():
     assert spy.called_models == []
 
 
+def test_kidney_requires_at_least_22_observed_features_before_inference():
+    spy = _SpyModelManager()
+    service = SelectedAssessmentService(manager=spy)
+    complete = _valid_kidney(service)
+    twenty_one = {**complete, "ane": None, "pe": None, "appet": None}
+    with pytest.raises(ValueError, match="At least 22 of 24.*received 21"):
+        service.assess_tabular("kidney", twenty_one)
+    twenty_two = {**complete, "ane": None, "pe": None}
+    with pytest.raises(AssertionError, match="Inference must not run"):
+        service.assess_tabular("kidney", twenty_two)
+    assert spy.called_models == ["kidney_catboost"]
+
+
+def test_kidney_inference_accepts_22_observed_inputs_without_fabricated_values(service):
+    request = {**_valid_kidney(service), "ane": None, "pe": None}
+    result = service.assess_tabular("kidney", request)
+    assert result["input_completeness"]["observed"] == 22
+    assert result["input_completeness"]["total"] == 24
+    assert result["inputs"]["ane"] == "__MISSING__"
+    assert result["inputs"]["pe"] == "__MISSING__"
+    assert result["model"]["artifact_sha256"] == "7383062a13beb2149fea92241a8e2d7c38ab19501d4c653a205abeeadace890d"
+
+
 def test_input_schema_surfaces_tightened_bounds_and_derived_constraints(service):
     schemas = service.input_schema()
     assert schemas["cardiovascular"]["derived_constraints"]["bmi"] == {
@@ -220,6 +273,7 @@ def test_input_schema_surfaces_tightened_bounds_and_derived_constraints(service)
     diabetes_fields = {field["name"]: field for field in schemas["diabetes"]["fields"]}
     assert diabetes_fields["BMI"]["constraints"] == {"minimum": 12, "maximum": 98, "integer": True}
     assert diabetes_fields["Age"]["constraints"]["integer"] is True
+    assert all(field["required"] for field in schemas["diabetes"]["fields"])
 
     kidney_fields = {field["name"]: field for field in schemas["kidney"]["fields"]}
     assert kidney_fields["sc"]["constraints"] == {
@@ -228,6 +282,7 @@ def test_input_schema_surfaces_tightened_bounds_and_derived_constraints(service)
         "unit": "not specified by verified source",
     }
     assert kidney_fields["age"]["constraints"] == {"minimum": 0, "maximum": 120}
+    assert all(not field["required"] for field in schemas["kidney"]["fields"])
 
 
 def test_assess_tabular_rejects_mismatched_classes_and_invalid_probabilities(service, monkeypatch):
@@ -265,7 +320,7 @@ def test_assess_tabular_rejects_mismatched_classes_and_invalid_probabilities(ser
         service.assess_tabular("cardiovascular", _valid_cardio())
 
 
-def test_frozen_catboost_models_preserve_expected_baseline_outputs(service):
+def test_selected_catboost_models_preserve_expected_outputs(service):
     pytest.importorskip("catboost")
 
     cardio = service.assess_tabular("cardiovascular", _valid_cardio())
@@ -278,13 +333,15 @@ def test_frozen_catboost_models_preserve_expected_baseline_outputs(service):
     diabetes = service.assess_tabular("diabetes", _valid_diabetes(service))
     assert list(service.models.get_catboost("diabetes_catboost").classes_) == [0, 1]
     assert diabetes["result"]["classification"] == "screen_negative"
-    assert diabetes["result"]["model_score"] == pytest.approx(0.1396432420330099)
-    assert diabetes["result"]["decision_threshold"] == pytest.approx(0.49085744660095865)
-    assert [f["name"] for f in diabetes["explanation"]["features"][:3]] == ["CholCheck", "GenHlth", "HighChol"]
+    assert diabetes["result"]["model_score"] == pytest.approx(0.37310981368385876)
+    assert diabetes["result"]["decision_threshold"] == pytest.approx(0.4899683315732391)
+    assert diabetes["model"]["artifact_sha256"] == "b3291876c02d39b81fea92971bb61c856209f883f75a75bda5d57df205e02653"
+    assert [f["name"] for f in diabetes["explanation"]["features"][:3]] == ["GenHlth", "HighBP", "HighChol"]
 
     kidney = service.assess_tabular("kidney", _valid_kidney(service))
     assert list(service.models.get_catboost("kidney_catboost").classes_) == [0, 1]
-    assert kidney["result"]["classification"] == "screen_positive"
-    assert kidney["result"]["model_score"] == pytest.approx(0.5953060167169528)
+    assert kidney["result"]["classification"] == "screen_negative"
+    assert kidney["result"]["model_score"] == pytest.approx(0.41742754743588073)
     assert kidney["result"]["decision_threshold"] == pytest.approx(0.5837266230818311)
-    assert [f["name"] for f in kidney["explanation"]["features"][:3]] == ["rbc", "sc", "bgr"]
+    assert kidney["model"]["artifact_sha256"] == "7383062a13beb2149fea92241a8e2d7c38ab19501d4c653a205abeeadace890d"
+    assert [f["name"] for f in kidney["explanation"]["features"][:3]] == ["rbc", "sc", "pcv"]

@@ -251,7 +251,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await downloadPdf(page, 'cardiovascular', testInfo)
 
   await page.goto('/assessments/diabetes')
-  await fillSchema(page, schemas.schemas.diabetes, { BMI: 27, GenHlth: 3, MentHlth: 2, PhysHlth: 1, Age: 8, Sex: 1, Education: 5, Income: 6 })
+  await fillSchema(page, schemas.schemas.diabetes, { BMI: 27, GenHlth: 3, MentHlth: 2, PhysHlth: 1, Age: 8, Sex: 1 })
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
   await expect(page.getByText(/(No )?diabetes\/prediabetes survey label predicted/i)).toBeVisible()
@@ -263,13 +263,13 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
 
   await page.goto('/assessments/kidney')
   await expect(page.getByText('Step 1 of 4')).toBeVisible()
-  await expect(page.getByText(/\d+ of 24 supplied · min 12/)).toHaveCount(0)
+  await expect(page.getByText(/\d+ of 24 supplied · min 22/)).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('kidney-stepper-polish.png'), fullPage: true })
   await fillSchema(page, schemas.schemas.kidney, {
     age: 53, bp: 80, bgr: 121, bu: 36, sc: 1.2, sod: 139, pot: 4.5,
     hemo: 12.8, pcv: 40, wc: 8000, rc: 4.5,
   })
-  await expect(page.getByText(/\d+ of 24 supplied · min 12/)).toHaveCount(0)
+  await expect(page.getByText(/\d+ of 24 supplied · min 22/)).toHaveCount(0)
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
   const kidneyId = page.url().split('/').at(-1)

@@ -91,7 +91,7 @@ def test_assessment_schema_and_readiness_are_truthful(client, monkeypatch):
     assert kidney_fields["sc"]["constraints"] == {
         "minimum": 0.1, "maximum": 100, "unit": "not specified by verified source",
     }
-    assert schema.json["schemas"]["kidney"]["completeness_policy"]["minimum_observed_features"] == 12
+    assert schema.json["schemas"]["kidney"]["completeness_policy"]["minimum_observed_features"] == 22
     readiness = client.get("/api/ready")
     assert readiness.status_code == 503
     assert readiness.json["models"]["brain_unet_resnet34"] in {"missing", "dependency_unavailable", "not_loaded"}

@@ -43,14 +43,13 @@ const configs = {
     icon: Activity,
     multiStep: true,
     groups: [
-      { title: 'Profile', subtitle: 'Survey profile and demographics', fields: ['Sex', 'Age', 'BMI', 'Education', 'Income'] },
+      { title: 'Profile', subtitle: 'A few basics', fields: ['Sex', 'Age', 'BMI'] },
       {
         title: 'Health history',
         subtitle: 'Conditions and recent health status',
         fields: [
           'HighBP',
           'HighChol',
-          'CholCheck',
           'Stroke',
           'HeartDiseaseorAttack',
           'DiffWalk',
@@ -60,17 +59,9 @@ const configs = {
         ],
       },
       {
-        title: 'Lifestyle & access',
-        subtitle: 'Daily habits and healthcare access',
-        fields: [
-          'Smoker',
-          'PhysActivity',
-          'Fruits',
-          'Veggies',
-          'HvyAlcoholConsump',
-          'AnyHealthcare',
-          'NoDocbcCost',
-        ],
+        title: 'Lifestyle',
+        subtitle: 'Daily habits',
+        fields: ['Smoker', 'PhysActivity'],
       },
     ],
   },
@@ -95,7 +86,7 @@ const configs = {
 
 const resultInputKeys = {
   cardiovascular: new Set(['age_years', 'ap_hi', 'ap_lo', 'bmi', 'cholesterol', 'gluc']),
-  diabetes: new Set(['bmi', 'highbp', 'highchol', 'cholcheck', 'genhlth', 'heartdiseaseorattack', 'physactivity']),
+  diabetes: new Set(['bmi', 'highbp', 'highchol', 'genhlth', 'heartdiseaseorattack', 'physactivity']),
   kidney: new Set(['sc', 'bu', 'hemo', 'pcv', 'bgr', 'bp', 'sg', 'al']),
 }
 const hiddenDiabetesExplanationKeys = new Set(['age', 'sex', 'education', 'income'])
@@ -138,8 +129,6 @@ const labelOverrides = {
   BMI: 'Body mass index (BMI)',
   Age: 'Age group',
   Sex: 'Sex category',
-  Education: 'Highest education level',
-  Income: 'Household income bracket',
   GenHlth: 'Self-rated general health',
   MentHlth: 'Days of poor mental health',
   PhysHlth: 'Days of poor physical health',
@@ -192,11 +181,8 @@ const fieldUnits = {
 
 const diabetesHints = {
   Age: 'Select the source age band (1 = 18–24, 13 = 80 or older). This is not a literal age.',
-  Education: 'Source education category, from 1 (never attended/only kindergarten) to 6 (college graduate).',
-  Income: 'Source household income band, from 1 (under $10,000) to 8 ($75,000 or more).',
   MentHlth: 'Days of stress, depression, or emotional trouble in the past 30 days (0–30).',
   PhysHlth: 'Days of physical illness or injury in the past 30 days (0–30).',
-  HvyAlcoholConsump: 'Men >14 or women >7 drinks per week.',
 }
 
 const moduleName = (module) =>
@@ -608,6 +594,8 @@ function AssessmentForm({ module }) {
     module === 'kidney'
       ? (schema?.fields || []).filter((field) => values[field.name] !== undefined && values[field.name] !== '').length
       : 0
+  const kidneyMinimum = Number(schema?.completeness_policy?.minimum_observed_features ?? 22)
+  const kidneyTotal = Number(schema?.completeness_policy?.total_features ?? schema?.fields?.length ?? 24)
 
   function focusField(fieldName) {
     if (!fieldName || !formRef.current) return
@@ -758,8 +746,8 @@ function AssessmentForm({ module }) {
       return
     }
 
-    if (module === 'kidney' && kidneyObserved < 12) {
-      setError('Supply at least 12 of 24 inputs before running this kidney assessment.')
+    if (module === 'kidney' && kidneyObserved < kidneyMinimum) {
+      setError(`Supply at least ${kidneyMinimum} of ${kidneyTotal} kidney inputs before running this assessment.`)
       requestAnimationFrame(() => submitErrorRef.current?.focus())
       return
     }
@@ -886,7 +874,7 @@ function AssessmentForm({ module }) {
                   key="submit"
                   type="submit"
                   loading={submitting}
-                  disabled={module === 'kidney' && kidneyObserved < 12}
+                  disabled={module === 'kidney' && kidneyObserved < kidneyMinimum}
                 >
                   Run assessment <ArrowRight size={17} aria-hidden="true" />
                 </Button>
