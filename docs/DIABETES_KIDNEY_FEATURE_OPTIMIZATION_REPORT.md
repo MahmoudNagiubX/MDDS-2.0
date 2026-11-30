@@ -165,6 +165,16 @@ The minimum was set to 22 because it was the least tested level meeting the exis
 - Kidney remains a four-step form with all 24 fields optional individually. It preserves numeric NaN and categorical missing markers, and requires at least 22 supplied values before inference.
 - Training, ablation, and rejected artifacts remain under ignored `artifacts/`; model binaries are not staged or committed, consistent with `.gitignore` and repository policy. The Diabetes candidate is present locally and its path/hash are in the selected model manifest. A deployment must provision this artifact through the existing model-artifact channel.
 
+## Files changed
+
+- `model_training/feature_ablation_study.py` and `model_training/retrain_feature_selected_models.py` — reproducible candidate evaluation, one-time holdout acceptance, and guarded promotion.
+- `configs/feature_selection_manifest.json` and `configs/model_selection_manifest.json` — recorded feature decisions and active model schema/artifact metadata.
+- `app/services/prediction/selected_assessment_service.py` — model-bound feature validation, removed Diabetes-field rejection, and Kidney completeness policy.
+- `frontend/src/pages/AssessmentPages.jsx` — 13-field Diabetes steps and manifest-driven Kidney minimum.
+- `frontend/src/pages/AssessmentPages.test.jsx`, `frontend/e2e/phase09.spec.js`, `tests/test_selected_assessment_service.py`, and `tests/test_phase08_api.py` — frontend, real API flow, schema, missing-input, and inference checks.
+- `models/README.md` — selected model artifact installation and rollback instructions.
+- `docs/DIABETES_KIDNEY_FEATURE_OPTIMIZATION_REPORT.md` — audit, evidence, decisions, and verification record.
+
 ## Verification
 
 | Check | Result |
@@ -193,6 +203,6 @@ Branch: `feature/diabetes-kidney-feature-optimization`.
 
 - `829e391daa10d9423197a1428b1975d9cb06a650` — feature study, selection manifest, and promoted Diabetes model metadata.
 - `994e00375e0c3a86ddbf673fb15e60eeff3de5a8` — backend, frontend, and test schema alignment.
-- The report is committed separately after these implementation commits; its commit is the final branch HEAD reported with delivery.
+- The report and selected-artifact installation notes are committed separately; the final branch SHA is provided with delivery.
 
 No history rewrite or force push was used.

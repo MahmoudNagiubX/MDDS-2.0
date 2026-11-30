@@ -1,18 +1,20 @@
 # Model artifacts
 
-## Frozen Phase 04-06 inference artifacts
+## Selected MDDS 2.0 inference artifacts
 
-The selected MDDS 2.0 APIs load only the five artifacts below. Their checksums, architecture metadata, thresholds, and training run identifiers are recorded in `configs/model_selection_manifest.json`. The runtime verifies file size and SHA-256 before loading. Do not retrain, rename, modify, or replace these files within the frozen model cycle.
+The selected MDDS 2.0 APIs load the five artifacts below. Their checksums, architecture metadata, thresholds, feature schemas, and training run identifiers are recorded in `configs/model_selection_manifest.json`. The runtime verifies file size and SHA-256 before loading. The Diabetes entry is the feature-reduced 13-input checkpoint accepted by the feature optimization study; the Kidney checkpoint and schema remain unchanged.
 
 | Manifest model ID | Expected relative path | Format | Size (bytes) |
 |---|---|---|---:|
 | `cardiovascular_catboost` | `artifacts/models/cardiovascular/heart_model.cbm` | CatBoost | 1,243,496 |
-| `diabetes_catboost` | `artifacts/models/diabetes/diabetes_model.cbm` | CatBoost | 560,952 |
+| `diabetes_catboost` | `artifacts/models/diabetes/diabetes_model_feature_reduced_feature-reduced-20261130T214551Z.cbm` | CatBoost | 485,248 |
 | `kidney_catboost` | `artifacts/models/kidney/kidney_model.cbm` | CatBoost | 14,540 |
 | `brain_efficientnet_b2` | `artifacts/models/brain_classification/best_model.pt` | PyTorch state dictionary | 31,283,283 |
 | `brain_unet_resnet34` | `artifacts/models/brain_segmentation/best_model.pt` | PyTorch state dictionary | 97,921,467 |
 
-These artifacts are local ignored files. Obtain them only from the authorized Phase 04-06 training workspace or another project-owner-approved copy. Place them at the exact relative paths above. If stored beneath another root, set `MDDS_SELECTED_MODEL_DIR` to the directory that contains the `artifacts/` folder. The application never downloads model files automatically. A missing artifact makes only the affected model unavailable.
+These artifacts are local ignored files. Obtain them only through a project-owner-approved copy. Place them at the exact relative paths above. If stored beneath another root, set `MDDS_SELECTED_MODEL_DIR` to the directory that contains the `artifacts/` folder. The application never downloads model files automatically. A missing artifact makes only the affected model unavailable.
+
+The prior 21-feature Diabetes checkpoint remains a local rollback artifact at `artifacts/models/diabetes/diabetes_model.cbm` (SHA-256 `0dcdaa3ea7fcdf6939a3a11f08c663304454016bc108e1ca20d4b779dc36e577`). It is not the active model. Restoring it also requires restoring its 21-feature input schema and associated threshold in the manifest.
 
 The source datasets and evaluations have limitations: the cardiovascular redistribution license is undeclared, kidney evaluation used a small sample, brain test splits do not establish patient-level independence, and segmentation has no confirmed negative-mask validation. These are educational screening outputs, not clinically validated diagnostic tools.
 
