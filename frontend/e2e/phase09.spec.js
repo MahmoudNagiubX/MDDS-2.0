@@ -266,21 +266,47 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
 
   await page.goto('/assistant')
   await expect(page.getByLabel(/Allow saved profile and assessment context/)).not.toBeChecked()
-  await expect(page.getByText(/Service unavailable/i).first()).toBeVisible()
+  await expect(page.getByText(/Not configured/i).first()).toBeVisible()
   await page.getByRole('button', { name: /What should I discuss with my doctor/ }).click()
-  await expect(page.getByText(/not configured|unavailable/i).last()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.assistant-response').last()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.assistant-response').last()).toContainText(/not configured|unavailable/i)
   await expect(page.getByText('What should I discuss with my doctor?')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('assistant-unavailable.png'), fullPage: true })
 
   await page.getByRole('button', { name: 'Switch to dark theme' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await page.screenshot({ path: testInfo.outputPath('dashboard-dark.png'), fullPage: true })
-  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.locator('.theme-pill-toggle')).toHaveCSS('background-color', 'rgb(29, 31, 51)')
+  await page.screenshot({ path: testInfo.outputPath('assistant-dark.png'), fullPage: true })
+
   await page.goto('/dashboard')
+  await expect(page.getByRole('heading', { name: /Your health workspace/ })).toBeVisible()
+  await expect(page.locator('.organ-stage')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('dashboard-dark.png'), fullPage: true })
+
+  await page.getByRole('button', { name: 'Switch to light theme' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const openNavBtn = page.getByRole('button', { name: 'Open navigation' })
+  const sidebar = page.locator('#workspace-sidebar')
+  await expect(openNavBtn).toBeVisible()
+  if (
+    (await openNavBtn.getAttribute('aria-expanded')) === 'true' ||
+    (await sidebar.evaluate((el) => el.classList.contains('sidebar-open')))
+  ) {
+    await page.getByRole('button', { name: 'Close navigation' }).click()
+  }
+  await expect(openNavBtn).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar).not.toHaveClass(/sidebar-open/)
+  await expect(sidebar).toHaveCSS('visibility', 'hidden')
+  await expect
+    .poll(async () => {
+      const box = await sidebar.boundingBox()
+      return box ? box.x + box.width : -1
+    })
+    .toBeLessThanOrEqual(0)
   await expect(page.getByRole('heading', { name: /Your health workspace/ })).toBeVisible()
   await expect(page.locator('body')).not.toHaveCSS('overflow-x', 'scroll')
   await page.screenshot({ path: testInfo.outputPath('dashboard-mobile.png'), fullPage: true })
-  await page.getByRole('button', { name: 'Switch to light theme' }).click()
 
   await page.locator('.user-menu-button').click()
   await page.getByRole('menuitem', { name: /Sign out/ }).click()
@@ -342,5 +368,54 @@ test('brain MRI upload rejects unsupported colorful PNG via the real 415 API gua
   await expect(page).toHaveURL(/\/assessments\/brain$/)
   await expect(page.locator('.analysis-overlay')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('brain-unsupported-input.png'), fullPage: true })
+  expect(pageErrors).toEqual([])
+})
+
+test('assistant renders configured state when /api/ready responds HTTP 503 with configured_unverified', async ({
+  page,
+}, testInfo) => {
+  const pageErrors = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+  const stamp = Date.now()
+
+  await page.goto('/signup')
+  await page.getByLabel('Username').fill(`phase09-ready-${stamp}`)
+  await page.getByLabel('Email address').fill(`phase09-ready-${stamp}@example.test`)
+  await page.getByLabel('Password').first().fill(password)
+  await page.getByLabel('Confirm password').fill(password)
+  await page.getByRole('button', { name: /Create account/ }).click()
+  await expect(page).toHaveURL(/onboarding/)
+  await page.getByRole('button', { name: /Go to dashboard/ }).click()
+  await expect(page.getByRole('heading', { name: /Your health workspace/ })).toBeVisible()
+
+  await page.route('**/api/ready', (route) =>
+    route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'degraded',
+        medical_assistant: 'configured_unverified',
+        medical_assistant_live_verified: false,
+      }),
+    }),
+  )
+
+  try {
+    await page.goto('/assistant')
+    await expect(page.getByRole('heading', { name: 'MDDS Medical Assistant' })).toBeVisible()
+    await expect(page.getByText('Configured · ready to try')).toBeVisible()
+    await expect(page.getByText('Not configured')).toHaveCount(0)
+    await expect(page.getByText('Status unknown')).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('assistant-configured-503.png'), fullPage: true })
+
+    // Keep actual /api/assistant/chat and API behavior untouched when sending a question.
+    await page.getByRole('button', { name: /What should I discuss with my doctor/ }).click()
+    await expect(page.locator('.assistant-response').last()).toBeVisible({ timeout: 30_000 })
+    await expect(page.locator('.assistant-response').last()).toContainText(/not configured|unavailable/i)
+    await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
+  } finally {
+    await page.unroute('**/api/ready')
+  }
+
   expect(pageErrors).toEqual([])
 })
