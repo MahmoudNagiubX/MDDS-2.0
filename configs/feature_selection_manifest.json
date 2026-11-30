@@ -1,0 +1,85 @@
+{
+  "held_out_reports": [
+    "artifacts/runs/feature_optimization/feature-reduced-20261130T214551Z/diabetes-final-comparison.json"
+  ],
+  "method": "Prespecified full-versus-reduced ablation on development-only grouped stratified folds, followed by one held-out acceptance comparison for each selected candidate.",
+  "models": {
+    "diabetes_catboost": {
+      "feature_order": [
+        "HighBP",
+        "HighChol",
+        "BMI",
+        "Smoker",
+        "Stroke",
+        "HeartDiseaseorAttack",
+        "PhysActivity",
+        "GenHlth",
+        "MentHlth",
+        "PhysHlth",
+        "DiffWalk",
+        "Sex",
+        "Age"
+      ],
+      "minimum_observed_features": 13,
+      "removed_features": [
+        "CholCheck",
+        "Fruits",
+        "Veggies",
+        "HvyAlcoholConsump",
+        "AnyHealthcare",
+        "NoDocbcCost",
+        "Education",
+        "Income"
+      ],
+      "selection_evidence": "The 13-feature health core passed grouped five-fold development-only CV margins and the single held-out comparison: held-out ROC-AUC -0.0044, PR-AUC -0.0046, balanced accuracy -0.0067, sensitivity -0.0085, specificity -0.0049, and Brier +0.0021 versus the 21-feature baseline."
+    },
+    "kidney_catboost": {
+      "categorical_features": [
+        "sg",
+        "al",
+        "su",
+        "rbc",
+        "pc",
+        "pcc",
+        "ba",
+        "htn",
+        "dm",
+        "cad",
+        "appet",
+        "pe",
+        "ane"
+      ],
+      "feature_order": [
+        "age",
+        "bp",
+        "bgr",
+        "bu",
+        "sc",
+        "sod",
+        "pot",
+        "hemo",
+        "pcv",
+        "wc",
+        "rc",
+        "sg",
+        "al",
+        "su",
+        "rbc",
+        "pc",
+        "pcc",
+        "ba",
+        "htn",
+        "dm",
+        "cad",
+        "appet",
+        "pe",
+        "ane"
+      ],
+      "minimum_observed_features": 22,
+      "removed_features": [],
+      "selection_evidence": "The 13-feature candidate was rejected after its one-time held-out comparison: ROC-AUC and PR-AUC held, but Brier score worsened by 0.1029 (0.1481 vs 0.0452), exceeding the predeclared margin. Retain the original 24-feature checkpoint. Development-fold masking of that baseline at its existing 0.5837 threshold yielded sensitivity 0.800 and specificity 1.000 with 22 observed features; at 21 features sensitivity fell to 0.786. All individual fields are optional under a global minimum of 22 observed values. This is an internal MCAR-style check on only 320 development rows; coverage was 58.1% for rows with at least 22 already-observed values, and it is not external validation."
+    }
+  },
+  "schema_version": 1,
+  "selection_status": "Diabetes 13-feature artifact promoted; Kidney 24-feature baseline retained with 22-of-24 minimum"
+}

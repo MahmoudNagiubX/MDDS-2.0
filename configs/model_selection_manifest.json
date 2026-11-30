@@ -1,6 +1,6 @@
 {
   "campaign": "MDDS Phases 04-06",
-  "updated_at_utc": "2026-11-29T00:54:35Z",
+  "updated_at_utc": "2026-11-30T22:06:53+00:00",
   "models": {
     "cardiovascular_catboost": {
       "disease_module": "cardiovascular",
@@ -256,48 +256,34 @@
     "diabetes_catboost": {
       "disease_module": "diabetes",
       "architecture": "CatBoostClassifier",
-      "artifact_path": "artifacts/models/diabetes/diabetes_model.cbm",
-      "artifact_sha256": "0dcdaa3ea7fcdf6939a3a11f08c663304454016bc108e1ca20d4b779dc36e577",
-      "artifact_bytes": 560952,
+      "artifact_path": "artifacts/models/diabetes/diabetes_model_feature_reduced_feature-reduced-20261130T214551Z.cbm",
+      "artifact_sha256": "b3291876c02d39b81fea92971bb61c856209f883f75a75bda5d57df205e02653",
+      "artifact_bytes": 485248,
       "input_schema": {
         "features": [
           "HighBP",
           "HighChol",
-          "CholCheck",
           "BMI",
           "Smoker",
           "Stroke",
           "HeartDiseaseorAttack",
           "PhysActivity",
-          "Fruits",
-          "Veggies",
-          "HvyAlcoholConsump",
-          "AnyHealthcare",
-          "NoDocbcCost",
           "GenHlth",
           "MentHlth",
           "PhysHlth",
           "DiffWalk",
           "Sex",
-          "Age",
-          "Education",
-          "Income"
+          "Age"
         ],
         "categorical_features": [
-          "AnyHealthcare",
-          "CholCheck",
           "DiffWalk",
-          "Fruits",
           "HeartDiseaseorAttack",
           "HighBP",
           "HighChol",
-          "HvyAlcoholConsump",
-          "NoDocbcCost",
           "PhysActivity",
           "Sex",
           "Smoker",
-          "Stroke",
-          "Veggies"
+          "Stroke"
         ]
       },
       "output_schema": {
@@ -310,173 +296,170 @@
       },
       "dataset": {
         "name": "diabetes",
-        "source_version": "Fri Nov 03 2023",
-        "source_sha256": "9f71fda9d4ae5f4878c99b9233b6a16accfa9a17c194116a6b78100540934964"
+        "source_sha256": "9f71fda9d4ae5f4878c99b9233b6a16accfa9a17c194116a6b78100540934964",
+        "source_version": "Fri Nov 03 2023"
       },
       "split_sha256": {
+        "test": "09c5141d56498fe7d6279486e76d6dd9b0e6b5f2eaab69d77e6f596c3ce470bf",
         "train": "397f091bd06bd80c7193815eeae7593222e49165108e046816d7ad4da450782a",
-        "validation": "9517e650fa0bd9910699b4eca40f995b115f8c8bfb777fd79c86e7f58c6fd1cc",
-        "test": "09c5141d56498fe7d6279486e76d6dd9b0e6b5f2eaab69d77e6f596c3ce470bf"
+        "validation": "9517e650fa0bd9910699b4eca40f995b115f8c8bfb777fd79c86e7f58c6fd1cc"
       },
       "training_seed": 42,
-      "training_run_id": "phase04-diabetes-20261128T215300Z",
+      "training_run_id": "feature-reduced-20261130T214551Z",
       "selected_checkpoint": {
-        "best_iteration": 466,
-        "validation_metric": {
-          "Logloss": 0.4990934257801207,
-          "AUC": 0.8319145512750177
-        }
+        "best_iteration": 405,
+        "selection": "validation ROC-AUC with early stopping"
       },
       "validation_metrics": {
-        "threshold_0_5": {
-          "threshold": 0.5,
-          "accuracy": 0.7239841291558353,
-          "balanced_accuracy": 0.7522694283139687,
-          "precision_positive": 0.30704311799907935,
-          "sensitivity_recall_positive": 0.7913782875222464,
-          "specificity_negative_recall": 0.713160569105691,
-          "f1_positive": 0.4424299375380023,
-          "roc_auc": 0.8319145512750177,
-          "average_precision": 0.4305254813429966,
-          "brier_score_raw_model_probability": 0.17359254636309188,
-          "confusion_matrix_labels_0_1": [
-            [
-              22456,
-              9032
-            ],
-            [
-              1055,
-              4002
-            ]
-          ],
-          "expected_calibration_error_15_bins": 0.2370388029315205,
-          "accuracy_95_ci_wilson": [
-            0.7193775159259763,
-            0.7285436570394619
-          ],
-          "sensitivity_95_ci_wilson": [
-            0.7799601177904011,
-            0.8023540965094497
-          ],
-          "specificity_95_ci_wilson": [
-            0.708139100186716,
-            0.718130032324099
-          ]
-        },
         "selected_threshold": {
-          "threshold": 0.49085744660095865,
-          "accuracy": 0.7178546996853195,
-          "balanced_accuracy": 0.7523642442617574,
-          "precision_positive": 0.3031619961037015,
-          "sensitivity_recall_positive": 0.8000790982796124,
-          "specificity_negative_recall": 0.7046493902439024,
-          "f1_positive": 0.4397109166983644,
-          "roc_auc": 0.8319145512750177,
-          "average_precision": 0.4305254813429966,
-          "brier_score_raw_model_probability": 0.17359254636309188,
+          "accuracy": 0.7132302640580107,
+          "accuracy_95_ci_wilson": [
+            0.7085711850306379,
+            0.7178445183879899
+          ],
+          "average_precision": 0.425252701445118,
+          "balanced_accuracy": 0.7496806822698876,
+          "brier_score_raw_model_probability": 0.17581640052352038,
           "confusion_matrix_labels_0_1": [
             [
-              22188,
-              9300
+              22019,
+              9469
             ],
             [
               1011,
               4046
             ]
           ],
-          "expected_calibration_error_15_bins": 0.2370388029315205,
-          "accuracy_95_ci_wilson": [
-            0.7132177831502482,
-            0.7224458193864736
-          ],
+          "expected_calibration_error_15_bins": 0.24075389157063143,
+          "f1_positive": 0.4357096704716778,
+          "precision_positive": 0.2993710691823899,
+          "roc_auc": 0.8278202896281175,
           "sensitivity_95_ci_wilson": [
             0.7888300078492614,
             0.8108726186862145
           ],
+          "sensitivity_recall_positive": 0.8000790982796124,
           "specificity_95_ci_wilson": [
-            0.6995857332208335,
-            0.7096631180753066
-          ]
+            0.6941930919921164,
+            0.7043228207768595
+          ],
+          "specificity_negative_recall": 0.6992822662601627,
+          "threshold": 0.4899683315732391
+        },
+        "threshold_0_5": {
+          "accuracy": 0.7200437816390751,
+          "accuracy_95_ci_wilson": [
+            0.7154175653547045,
+            0.7246237409065589
+          ],
+          "average_precision": 0.425252701445118,
+          "balanced_accuracy": 0.7489869175344166,
+          "brier_score_raw_model_probability": 0.17581640052352038,
+          "confusion_matrix_labels_0_1": [
+            [
+              22324,
+              9164
+            ],
+            [
+              1067,
+              3990
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.24075389157063143,
+          "f1_positive": 0.43819669430563946,
+          "precision_positive": 0.3033297856165425,
+          "roc_auc": 0.8278202896281175,
+          "sensitivity_95_ci_wilson": [
+            0.7775424195676178,
+            0.8000295004861534
+          ],
+          "sensitivity_recall_positive": 0.7890053391338738,
+          "specificity_95_ci_wilson": [
+            0.7039259811556384,
+            0.7139600277718294
+          ],
+          "specificity_negative_recall": 0.7089684959349594,
+          "threshold": 0.5
         }
       },
       "test_metrics": {
-        "threshold_0_5": {
-          "threshold": 0.5,
-          "accuracy": 0.7275372663134488,
-          "balanced_accuracy": 0.7576881186541066,
-          "precision_positive": 0.31176152598656265,
-          "sensitivity_recall_positive": 0.7994059405940594,
-          "specificity_negative_recall": 0.7159702967141537,
-          "f1_positive": 0.4485804766931496,
-          "roc_auc": 0.8340556477485399,
-          "average_precision": 0.44248797061729916,
-          "brier_score_raw_model_probability": 0.171828145204862,
-          "confusion_matrix_labels_0_1": [
-            [
-              22465,
-              8912
-            ],
-            [
-              1013,
-              4037
-            ]
-          ],
-          "expected_calibration_error_15_bins": 0.2353629453722457,
-          "accuracy_95_ci_wilson": [
-            0.7229412473935435,
-            0.7320852980266974
-          ],
-          "sensitivity_95_ci_wilson": [
-            0.7881355256913961,
-            0.8102211778507172
-          ],
-          "specificity_95_ci_wilson": [
-            0.7109543322943566,
-            0.7209333835532643
-          ]
-        },
         "selected_threshold": {
-          "threshold": 0.49085744660095865,
-          "accuracy": 0.7208938424794795,
-          "balanced_accuracy": 0.7570717025809093,
-          "precision_positive": 0.30718215389253145,
-          "sensitivity_recall_positive": 0.8071287128712872,
-          "specificity_negative_recall": 0.7070146922905313,
-          "f1_positive": 0.4450024564659643,
-          "roc_auc": 0.8340556477485399,
-          "average_precision": 0.44248797061729916,
-          "brier_score_raw_model_probability": 0.171828145204862,
+          "accuracy": 0.7155955747110659,
+          "accuracy_95_ci_wilson": [
+            0.7109401988114736,
+            0.7202054818856201
+          ],
+          "average_precision": 0.4379006557742536,
+          "balanced_accuracy": 0.7521685588579893,
+          "brier_score_raw_model_probability": 0.17389398217136695,
           "confusion_matrix_labels_0_1": [
             [
-              22184,
-              9193
+              22013,
+              9364
             ],
             [
-              974,
-              4076
+              996,
+              4054
             ]
           ],
-          "expected_calibration_error_15_bins": 0.2353629453722457,
-          "accuracy_95_ci_wilson": [
-            0.7162643006509174,
-            0.7254767981877107
-          ],
+          "expected_calibration_error_15_bins": 0.2387793727569119,
+          "f1_positive": 0.4390296729478016,
+          "precision_positive": 0.30213146519600537,
+          "roc_auc": 0.8296584526030766,
           "sensitivity_95_ci_wilson": [
-            0.7960147139319053,
-            0.8177757934714135
+            0.7915692409499749,
+            0.8135150181213818
           ],
+          "sensitivity_recall_positive": 0.8027722772277228,
           "specificity_95_ci_wilson": [
-            0.7019535736656343,
-            0.7120251260005978
-          ]
+            0.6964773993917474,
+            0.7066029309968423
+          ],
+          "specificity_negative_recall": 0.7015648404882557,
+          "threshold": 0.4899683315732391
+        },
+        "threshold_0_5": {
+          "accuracy": 0.7221017377220194,
+          "accuracy_95_ci_wilson": [
+            0.7174781967852312,
+            0.7266784377955083
+          ],
+          "average_precision": 0.4379006557742536,
+          "balanced_accuracy": 0.7509607308374016,
+          "brier_score_raw_model_probability": 0.17389398217136695,
+          "confusion_matrix_labels_0_1": [
+            [
+              22310,
+              9067
+            ],
+            [
+              1056,
+              3994
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.2387793727569119,
+          "f1_positive": 0.4410579206007399,
+          "precision_positive": 0.3057958808667024,
+          "roc_auc": 0.8296584526030766,
+          "sensitivity_95_ci_wilson": [
+            0.7794556175503677,
+            0.8018843278883654
+          ],
+          "sensitivity_recall_positive": 0.7908910891089109,
+          "specificity_95_ci_wilson": [
+            0.7059892061954054,
+            0.7160198708332999
+          ],
+          "specificity_negative_recall": 0.7110303725658922,
+          "threshold": 0.5
         }
       },
       "threshold_metadata": {
-        "threshold": 0.49085744660095865,
         "selection_rule": "highest threshold with validation sensitivity >= 0.80",
         "target_sensitivity": 0.8,
+        "threshold": 0.4899683315732391,
         "validation_sensitivity": 0.8000790982796124,
-        "validation_specificity": 0.7046493902439024
+        "validation_specificity": 0.6992822662601627
       },
       "runtime_dependencies": {
         "python": "3.12.10",
@@ -494,7 +477,7 @@
         "Cross-sectional self-reported target; source license must be rechecked before redistribution.",
         "Cross-sectional self-reported target; not a confirmed type 2 diabetes diagnosis."
       ],
-      "deployment_readiness": "research artifact; requires integration and clinical review",
+      "deployment_readiness": "research artifact; requires external and clinical review",
       "inference_smoke": {
         "artifact_loaded": true,
         "artifact_sha256_verified": true,
@@ -519,6 +502,12 @@
           "mean_latency_ms": 0.36827299976721406,
           "peak_gpu_memory_bytes": 0
         }
+      },
+      "feature_selection": {
+        "selected_feature_count": 13,
+        "baseline_feature_count": 21,
+        "test_comparison_passed": true,
+        "report_path": "artifacts/runs/feature_optimization/feature-reduced-20261130T214551Z/diabetes-final-comparison.json"
       }
     },
     "kidney_catboost": {
@@ -568,7 +557,8 @@
           "appet",
           "pe",
           "ane"
-        ]
+        ],
+        "minimum_observed_features": 22
       },
       "output_schema": {
         "classes": [
@@ -1158,7 +1148,7 @@
         "empty_mask_policy": "not synthesized; no-tumor images have no source segmentation pair"
       },
       "output_schema": {
-        "shape": "N×1×256×256 logits",
+        "shape": "N\u00d71\u00d7256\u00d7256 logits",
         "activation_for_inference": "sigmoid once",
         "mask_values": [
           0,
