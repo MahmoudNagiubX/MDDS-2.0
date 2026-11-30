@@ -169,9 +169,9 @@ const fieldUnits = {
 }
 
 const diabetesHints = {
-  Age: 'Survey age band from the source questionnaire (not an exact age).',
-  Education: 'Highest schooling level as grouped in the source survey.',
-  Income: 'Annual household income bracket from the source survey.',
+  Age: 'Select the source age band (1 = 18–24, 13 = 80 or older). This is not a literal age.',
+  Education: 'Source education category, from 1 (never attended/only kindergarten) to 6 (college graduate).',
+  Income: 'Source household income band, from 1 (under $10,000) to 8 ($75,000 or more).',
 }
 
 const moduleName = (module) =>

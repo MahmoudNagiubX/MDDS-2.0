@@ -362,6 +362,15 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getByText('Profile')).toBeInTheDocument()
     expect(screen.getByText('Health history')).toBeInTheDocument()
     expect(screen.getByText('Lifestyle & access')).toBeInTheDocument()
+    expect(
+      screen.getByText('Select the source age band (1 = 18–24, 13 = 80 or older). This is not a literal age.')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Source education category, from 1 (never attended/only kindergarten) to 6 (college graduate).')
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Source household income band, from 1 (under $10,000) to 8 ($75,000 or more).')
+    ).toBeInTheDocument()
 
     for (const seg of container.querySelectorAll('[data-field]')) {
       fireEvent.click(seg.querySelector('button'))
