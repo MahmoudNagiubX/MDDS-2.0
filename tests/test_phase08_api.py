@@ -71,7 +71,7 @@ def test_json_auth_rejects_duplicate_and_bad_credentials(client):
     assert client.post("/api/auth/login", json={"identifier": "absent", "password": "bad"}).status_code == 401
 
 
-def test_assessment_schema_and_readiness_are_truthful(client):
+def test_assessment_schema_and_readiness_are_truthful(client, monkeypatch):
     schema = client.get("/api/assessment-schemas")
     assert schema.status_code == 200
     assert schema.json["schemas"]["brain"]["maximum_bytes"] == 7 * 1024 * 1024
@@ -79,15 +79,34 @@ def test_assessment_schema_and_readiness_are_truthful(client):
         "0": "glioma", "1": "meningioma", "2": "no_tumor", "3": "pituitary",
     }
     assert schema.json["schemas"]["brain"]["preprocessing"]["segmentation"]["threshold"] == 0.3
+    assert schema.json["schemas"]["cardiovascular"]["derived_constraints"]["bmi"] == {
+        "minimum": 12, "maximum": 80, "unit": "kg/m^2",
+    }
     heart_fields = {field["name"]: field for field in schema.json["schemas"]["cardiovascular"]["fields"]}
     assert heart_fields["ap_hi"]["constraints"]["minimum"] == 50
     diabetes_fields = {field["name"]: field for field in schema.json["schemas"]["diabetes"]["fields"]}
     assert diabetes_fields["Age"]["constraints"]["meaning"] == "ordered age band, not age in years"
+    assert diabetes_fields["BMI"]["constraints"] == {"minimum": 12, "maximum": 98, "integer": True}
+    kidney_fields = {field["name"]: field for field in schema.json["schemas"]["kidney"]["fields"]}
+    assert kidney_fields["sc"]["constraints"] == {
+        "minimum": 0.1, "maximum": 100, "unit": "not specified by verified source",
+    }
     assert schema.json["schemas"]["kidney"]["completeness_policy"]["minimum_observed_features"] == 12
     readiness = client.get("/api/ready")
     assert readiness.status_code == 503
     assert readiness.json["models"]["brain_unet_resnet34"] in {"missing", "dependency_unavailable", "not_loaded"}
     assert readiness.json["medical_assistant"] in {"unavailable", "configured_unverified"}
+
+    monkeypatch.setenv("GROQ_API_KEY", "configured-presence-only-token")
+    configured_readiness = client.get("/api/ready")
+    assert configured_readiness.status_code == 503
+    assert configured_readiness.json["medical_assistant"] == "configured_unverified"
+    assert configured_readiness.json["medical_assistant_live_verified"] is False
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    unconfigured_readiness = client.get("/api/ready")
+    assert unconfigured_readiness.status_code == 503
+    assert unconfigured_readiness.json["medical_assistant"] == "unavailable"
 
 
 def test_csrf_is_required_for_mutating_json_routes(tmp_path):

@@ -299,7 +299,8 @@ function validateField(field, rawValue, module) {
     return 'Enter a valid number.'
   }
 
-  const mustBeInteger = field.type === 'integer' || (module === 'diabetes' && field.name !== 'BMI')
+  const mustBeInteger =
+    field.type === 'integer' || Boolean(field.constraints?.integer) || module === 'diabetes'
   if (mustBeInteger && !Number.isInteger(num)) {
     return 'Enter a whole number.'
   }
@@ -354,7 +355,8 @@ function InputField({ field, value, error, onChange, module }) {
   const isCategorical = entries.length > 0
   const isSegmented = entries.length === 2
   const hint = getFieldHint(field, label, isSegmented, isCategorical)
-  const mustBeInteger = field.type === 'integer' || (module === 'diabetes' && field.name !== 'BMI')
+  const mustBeInteger =
+    field.type === 'integer' || Boolean(field.constraints?.integer) || module === 'diabetes'
 
   return (
     <Field
@@ -411,17 +413,67 @@ export default function AssessmentPages({ module, result = false }) {
   return <AssessmentForm module={module} />
 }
 
-function validateFieldList(fields, values, module) {
+const AP_LO_ORDER_ERROR = 'Must not exceed systolic blood pressure.'
+const BMI_IMPLAUSIBLE_PREFIX = 'Height and weight produce an implausible BMI'
+
+function getCardioCrossFieldErrors(fieldNames, values, schema, existingErrors = {}) {
+  const crossErrors = {}
+  const nameSet = new Set(fieldNames)
+
+  if (nameSet.has('ap_hi') && nameSet.has('ap_lo') && !existingErrors.ap_hi && !existingErrors.ap_lo) {
+    const hiRaw = String(values.ap_hi ?? '').trim()
+    const loRaw = String(values.ap_lo ?? '').trim()
+    if (hiRaw !== '' && loRaw !== '') {
+      const hi = Number(hiRaw)
+      const lo = Number(loRaw)
+      if (Number.isFinite(hi) && Number.isFinite(lo) && lo > hi) {
+        crossErrors.ap_lo = AP_LO_ORDER_ERROR
+      }
+    }
+  }
+
+  if (nameSet.has('height') && nameSet.has('weight') && !existingErrors.height && !existingErrors.weight) {
+    const hRaw = String(values.height ?? '').trim()
+    const wRaw = String(values.weight ?? '').trim()
+    if (hRaw !== '' && wRaw !== '') {
+      const height = Number(hRaw)
+      const weight = Number(wRaw)
+      const bmiBounds = schema?.derived_constraints?.bmi || {}
+      const bmiMin = bmiBounds.minimum ?? 12
+      const bmiMax = bmiBounds.maximum ?? 80
+      if (Number.isFinite(height) && Number.isFinite(weight) && height > 0) {
+        const bmi = weight / ((height / 100) ** 2)
+        if (bmi < bmiMin || bmi > bmiMax) {
+          crossErrors.weight = `${BMI_IMPLAUSIBLE_PREFIX} (${bmiMin}–${bmiMax} kg/m²).`
+        }
+      }
+    }
+  }
+
+  return crossErrors
+}
+
+function validateFieldList(fields, values, module, schema = null) {
   const errors = {}
-  let firstInvalidName = null
   for (const field of fields) {
     const msg = validateField(field, values[field.name] ?? '', module)
     if (msg) {
       errors[field.name] = msg
-      if (!firstInvalidName) firstInvalidName = field.name
     }
   }
-  return { errors, firstInvalidName }
+  if (module === 'cardiovascular') {
+    Object.assign(
+      errors,
+      getCardioCrossFieldErrors(
+        fields.map((field) => field.name),
+        values,
+        schema,
+        errors
+      )
+    )
+  }
+  const firstInvalid = fields.find((field) => Boolean(errors[field.name]))
+  return { errors, firstInvalidName: firstInvalid ? firstInvalid.name : null }
 }
 
 function isStepCompleted(step, values, module) {
@@ -548,15 +600,31 @@ function AssessmentForm({ module }) {
   }
 
   function update(name, value) {
-    setValues((current) => ({ ...current, [name]: value }))
+    const nextValues = { ...values, [name]: value }
+    setValues(nextValues)
     setError('')
-    if (submitAttempted || fieldErrors[name]) {
+    const isCardioPair = module === 'cardiovascular' && ['ap_hi', 'ap_lo', 'height', 'weight'].includes(name)
+    if (submitAttempted || fieldErrors[name] || (isCardioPair && (fieldErrors.ap_lo || fieldErrors.weight))) {
       const targetField = schema?.fields?.find((item) => item.name === name)
       const nextMsg = targetField ? validateField(targetField, value, module) : ''
       setFieldErrors((current) => {
         const copy = { ...current }
         if (nextMsg) copy[name] = nextMsg
         else delete copy[name]
+        if (module === 'cardiovascular' && schema?.fields) {
+          const baseCopy = { ...copy }
+          if (copy.ap_lo === AP_LO_ORDER_ERROR) delete baseCopy.ap_lo
+          if (String(copy.weight || '').startsWith(BMI_IMPLAUSIBLE_PREFIX)) delete baseCopy.weight
+          const crossErrors = getCardioCrossFieldErrors(
+            schema.fields.map((field) => field.name),
+            nextValues,
+            schema,
+            baseCopy
+          )
+          if (!baseCopy.ap_lo && !crossErrors.ap_lo) delete copy.ap_lo
+          if (!baseCopy.weight && !crossErrors.weight) delete copy.weight
+          Object.assign(copy, crossErrors)
+        }
         return copy
       })
     }
@@ -586,7 +654,7 @@ function AssessmentForm({ module }) {
 
     // For optional-per-field modules (kidney), validate any entered fields on the current step.
     if (module === 'kidney') {
-      const { errors: stepErrors, firstInvalidName } = validateFieldList(activeStep.fields, values, module)
+      const { errors: stepErrors, firstInvalidName } = validateFieldList(activeStep.fields, values, module, schema)
       if (firstInvalidName) {
         setSubmitAttempted(true)
         setFieldErrors((current) => ({ ...current, ...stepErrors }))
@@ -601,7 +669,7 @@ function AssessmentForm({ module }) {
 
     // For required modules (diabetes), validate each step from current up to the target step.
     for (let checkIdx = safeStepIndex; checkIdx < targetIndex; checkIdx += 1) {
-      const { errors: stepErrors, firstInvalidName } = validateFieldList(groups[checkIdx].fields, values, module)
+      const { errors: stepErrors, firstInvalidName } = validateFieldList(groups[checkIdx].fields, values, module, schema)
       if (firstInvalidName) {
         setSubmitAttempted(true)
         setFieldErrors((current) => ({ ...current, ...stepErrors }))
@@ -647,7 +715,7 @@ function AssessmentForm({ module }) {
     setError('')
     setSubmitAttempted(true)
 
-    const { errors: nextErrors, firstInvalidName } = validateFieldList(schema.fields, values, module)
+    const { errors: nextErrors, firstInvalidName } = validateFieldList(schema.fields, values, module, schema)
     if (firstInvalidName) {
       setFieldErrors(nextErrors)
       if (isMultiStep) {

@@ -11,6 +11,7 @@ const mockSchemas = {
     dataset: 'cardio_train.csv',
     license: 'Public research dataset license',
     limitations: ['Trained on one public dataset; people unlike that population may get less reliable outputs.'],
+    derived_constraints: { bmi: { minimum: 12, maximum: 80, unit: 'kg/m²' } },
     fields: [
       {
         name: 'age_years',
@@ -72,7 +73,7 @@ const mockSchemas = {
     fields: [
       { name: 'Sex', label: 'Sex', type: 'select', required: true, categories: { 0: 'Female', 1: 'Male' } },
       { name: 'Age', label: 'Age', type: 'select', required: true, categories: { 1: '18–24', 8: '55–59', 9: '60–64' } },
-      { name: 'BMI', label: 'BMI', type: 'number', required: true, constraints: { minimum: 12, maximum: 80 } },
+      { name: 'BMI', label: 'BMI', type: 'number', required: true, constraints: { minimum: 12, maximum: 98, integer: true } },
       { name: 'Education', label: 'Education', type: 'select', required: true, categories: { 4: 'High school graduate', 5: 'Some college', 6: 'College graduate' } },
       { name: 'Income', label: 'Income', type: 'select', required: true, categories: { 5: '$25,000–$34,999', 6: '$35,000–$49,999', 8: '$75,000 or more' } },
       { name: 'HighBP', label: 'Told you have high blood pressure', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
@@ -403,7 +404,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     // Step 1: Profile
     fireEvent.click(container.querySelector('[data-field="Sex"] button'))
     fireEvent.change(container.querySelector('select[name="Age"]'), { target: { value: '8' } })
-    fireEvent.change(container.querySelector('input[name="BMI"]'), { target: { value: '29.4' } })
+    fireEvent.change(container.querySelector('input[name="BMI"]'), { target: { value: '29' } })
     fireEvent.change(container.querySelector('select[name="Education"]'), { target: { value: '5' } })
     fireEvent.change(container.querySelector('select[name="Income"]'), { target: { value: '6' } })
     fireEvent.click(screen.getByRole('button', { name: /Next/i }))
@@ -423,7 +424,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     // Navigate Back to Step 1 and verify earlier values are retained
     fireEvent.click(screen.getByRole('button', { name: /Back/i }))
     expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()
-    expect(container.querySelector('input[name="BMI"]')).toHaveValue(29.4)
+    expect(container.querySelector('input[name="BMI"]')).toHaveValue(29)
     expect(container.querySelector('select[name="Age"]')).toHaveValue('8')
     expect(container.querySelector('[data-field="Sex"] [data-value="0"]')).toHaveAttribute('aria-pressed', 'true')
 
@@ -476,7 +477,7 @@ describe('AssessmentPages (Milestone 3)', () => {
       'Income',
     ]
     expect(Object.keys(sentPayload).sort()).toEqual([...expectedDiabetesKeys].sort())
-    expect(sentPayload.BMI).toBe(29.4)
+    expect(sentPayload.BMI).toBe(29)
     expect(sentPayload.Age).toBe(8)
     expect(sentPayload.Sex).toBe(0)
   })
@@ -769,5 +770,63 @@ describe('AssessmentPages (Milestone 3)', () => {
       )
       expect(hasMoveListener).toBe(false)
     }
+  })
+
+  it('enforces client-side cross-field cardiovascular bounds, diabetes integer BMI, and kidney lab ranges without submitting', async () => {
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({ schemas: mockSchemas })
+    const postSpy = vi.spyOn(clientModule.api, 'post').mockResolvedValue({})
+
+    // Cardiovascular: ap_lo > ap_hi and implausible derived BMI block submission and clear live
+    const cardioView = renderAssessment('/assessments/heart')
+    await screen.findByRole('heading', { name: 'Cardiovascular assessment' })
+
+    fireEvent.change(cardioView.container.querySelector('input[name="age_years"]'), { target: { value: '48' } })
+    fireEvent.click(cardioView.container.querySelector('[data-field="gender"] button'))
+    fireEvent.change(cardioView.container.querySelector('input[name="height"]'), { target: { value: '240' } })
+    fireEvent.change(cardioView.container.querySelector('input[name="weight"]'), { target: { value: '30' } })
+    fireEvent.change(cardioView.container.querySelector('input[name="ap_hi"]'), { target: { value: '110' } })
+    fireEvent.change(cardioView.container.querySelector('input[name="ap_lo"]'), { target: { value: '130' } })
+    fireEvent.change(cardioView.container.querySelector('select[name="cholesterol"]'), { target: { value: '1' } })
+    fireEvent.change(cardioView.container.querySelector('select[name="gluc"]'), { target: { value: '1' } })
+    fireEvent.click(cardioView.container.querySelector('[data-field="smoke"] button'))
+    fireEvent.click(cardioView.container.querySelector('[data-field="alco"] button'))
+    fireEvent.click(cardioView.container.querySelector('[data-field="active"] button'))
+
+    fireEvent.click(screen.getByRole('button', { name: /Run assessment/i }))
+    expect(screen.getByText('Must not exceed systolic blood pressure.')).toBeInTheDocument()
+    expect(screen.getByText(/Height and weight produce an implausible BMI/i)).toBeInTheDocument()
+    expect(postSpy).not.toHaveBeenCalled()
+
+    // Raising systolic pressure above diastolic clears cross-field ap_lo error live
+    fireEvent.change(cardioView.container.querySelector('input[name="ap_hi"]'), { target: { value: '140' } })
+    expect(screen.queryByText('Must not exceed systolic blood pressure.')).toBeNull()
+    expect(screen.getByText(/Height and weight produce an implausible BMI/i)).toBeInTheDocument()
+
+    // Diabetes: decimal BMI is rejected on Step 1 before advancing
+    cleanup()
+    const diabetesView = renderAssessment('/assessments/diabetes')
+    await screen.findByRole('heading', { name: 'Diabetes screening' })
+    fireEvent.click(diabetesView.container.querySelector('[data-field="Sex"] button'))
+    fireEvent.change(diabetesView.container.querySelector('select[name="Age"]'), { target: { value: '8' } })
+    fireEvent.change(diabetesView.container.querySelector('input[name="BMI"]'), { target: { value: '29.4' } })
+    fireEvent.change(diabetesView.container.querySelector('select[name="Education"]'), { target: { value: '5' } })
+    fireEvent.change(diabetesView.container.querySelector('select[name="Income"]'), { target: { value: '6' } })
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    expect(screen.getByText('Enter a whole number.')).toBeInTheDocument()
+    expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()
+    expect(postSpy).not.toHaveBeenCalled()
+
+    // Kidney: out-of-bounds serum creatinine blocks advancing to Step 4
+    cleanup()
+    const kidneyView = renderAssessment('/assessments/kidney')
+    await screen.findByRole('heading', { name: 'Kidney health assessment' })
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    expect(screen.getByText('Step 3 of 4')).toBeInTheDocument()
+    fireEvent.change(kidneyView.container.querySelector('input[name="sc"]'), { target: { value: '500' } })
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    expect(screen.getByText('Enter a value between 0.1 and 50.')).toBeInTheDocument()
+    expect(screen.getByText('Step 3 of 4')).toBeInTheDocument()
+    expect(postSpy).not.toHaveBeenCalled()
   })
 })

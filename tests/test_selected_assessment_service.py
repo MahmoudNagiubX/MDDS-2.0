@@ -79,3 +79,152 @@ def test_feature_schema_endpoint_source_has_diabetes_age_explanation(service):
     sex = next(field for field in diabetes["fields"] if field["name"] == "Sex")
     assert "Age band" in age["label"]
     assert sex["categories"] == {"0": "female", "1": "male"}
+
+
+class _SpyModelManager:
+    def __init__(self):
+        self.called_models = []
+
+    def get_catboost(self, model_id):
+        self.called_models.append(model_id)
+        raise AssertionError(f"Inference must not run for invalid inputs ({model_id})")
+
+
+def _valid_cardio():
+    return {
+        "age_years": 50,
+        "gender": 1,
+        "height": 170,
+        "weight": 70,
+        "ap_hi": 130,
+        "ap_lo": 80,
+        "cholesterol": 2,
+        "gluc": 1,
+        "smoke": 0,
+        "alco": 0,
+        "active": 1,
+    }
+
+
+def _valid_diabetes(service):
+    schema = service.schema("diabetes")
+    request = {name: 0 for name in schema["feature_order"]}
+    request.update({
+        "BMI": 28,
+        "GenHlth": 3,
+        "MentHlth": 0,
+        "PhysHlth": 4,
+        "Sex": 1,
+        "Age": 8,
+        "Education": 4,
+        "Income": 5,
+    })
+    return request
+
+
+def _valid_kidney(service):
+    schema = service.schema("kidney")
+    request = {name: None for name in schema["feature_order"]}
+    request.update({
+        "age": 50,
+        "bp": 80,
+        "bgr": 121,
+        "bu": 36,
+        "sc": 1.2,
+        "sod": 140,
+        "pot": 4.5,
+        "hemo": 13,
+        "pcv": 40,
+        "wc": 8000,
+        "rc": 4.5,
+        "sg": "1.020",
+    })
+    return request
+
+
+def test_cardiovascular_rejects_implausible_bmi_before_inference():
+    spy = _SpyModelManager()
+    service = SelectedAssessmentService(manager=spy)
+
+    too_low = {**_valid_cardio(), "height": 250, "weight": 20}
+    with pytest.raises(ValueError, match="implausible BMI"):
+        service.assess_tabular("cardiovascular", too_low)
+
+    too_high = {**_valid_cardio(), "height": 55, "weight": 350}
+    with pytest.raises(ValueError, match="implausible BMI"):
+        service.assess_tabular("cardiovascular", too_high)
+
+    bad_bp = {**_valid_cardio(), "ap_hi": 90, "ap_lo": 110}
+    with pytest.raises(ValueError, match="diastolic"):
+        service.assess_tabular("cardiovascular", bad_bp)
+
+    assert spy.called_models == []
+
+
+def test_diabetes_rejects_decimal_bmi_bools_and_out_of_band_values_before_inference():
+    spy = _SpyModelManager()
+    service = SelectedAssessmentService(manager=spy)
+
+    decimal_bmi = {**_valid_diabetes(service), "BMI": 29.4}
+    with pytest.raises(ValueError, match="integer"):
+        service.assess_tabular("diabetes", decimal_bmi)
+
+    low_age = {**_valid_diabetes(service), "Age": 0}
+    with pytest.raises(ValueError, match="Age"):
+        service.assess_tabular("diabetes", low_age)
+
+    bad_category = {**_valid_diabetes(service), "Sex": 2}
+    with pytest.raises(ValueError, match="Sex"):
+        service.assess_tabular("diabetes", bad_category)
+
+    bool_input = {**_valid_diabetes(service), "HighBP": True}
+    with pytest.raises(ValueError, match="required"):
+        service.assess_tabular("diabetes", bool_input)
+
+    assert spy.called_models == []
+
+
+def test_kidney_enforces_broad_bounds_and_categories_before_inference():
+    spy = _SpyModelManager()
+    service = SelectedAssessmentService(manager=spy)
+
+    for bad_field, bad_value in [
+        ("sc", 500),
+        ("pot", 100),
+        ("wc", 5000000),
+        ("bp", 900),
+    ]:
+        bad_payload = {**_valid_kidney(service), bad_field: bad_value}
+        with pytest.raises(ValueError, match=bad_field):
+            service.assess_tabular("kidney", bad_payload)
+
+    bad_cat = {**_valid_kidney(service), "sg": "9.999"}
+    with pytest.raises(ValueError, match="documented categories"):
+        service.assess_tabular("kidney", bad_cat)
+
+    bool_cat = {**_valid_kidney(service), "rbc": True}
+    with pytest.raises(ValueError, match="documented categories"):
+        service.assess_tabular("kidney", bool_cat)
+
+    assert spy.called_models == []
+
+
+def test_input_schema_surfaces_tightened_bounds_and_derived_constraints(service):
+    schemas = service.input_schema()
+    assert schemas["cardiovascular"]["derived_constraints"]["bmi"] == {
+        "minimum": 12,
+        "maximum": 80,
+        "unit": "kg/m^2",
+    }
+
+    diabetes_fields = {field["name"]: field for field in schemas["diabetes"]["fields"]}
+    assert diabetes_fields["BMI"]["constraints"] == {"minimum": 12, "maximum": 98, "integer": True}
+    assert diabetes_fields["Age"]["constraints"]["integer"] is True
+
+    kidney_fields = {field["name"]: field for field in schemas["kidney"]["fields"]}
+    assert kidney_fields["sc"]["constraints"] == {
+        "minimum": 0.1,
+        "maximum": 100,
+        "unit": "not specified by verified source",
+    }
+    assert kidney_fields["age"]["constraints"] == {"minimum": 0, "maximum": 120}

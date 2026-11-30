@@ -45,6 +45,29 @@ DIABETES_FIELD_LABELS = {
     "Income": "Household income category (1–8)",
 }
 KIDNEY_MINIMUM_OBSERVED = 12
+CARDIOVASCULAR_BMI_BOUNDS = (12.0, 80.0)
+DIABETES_INTEGER_RANGES: dict[str, tuple[int, int]] = {
+    "BMI": (12, 98),
+    "GenHlth": (1, 5),
+    "MentHlth": (0, 30),
+    "PhysHlth": (0, 30),
+    "Age": (1, 13),
+    "Education": (1, 6),
+    "Income": (1, 8),
+}
+KIDNEY_NUMERIC_BOUNDS: dict[str, tuple[int | float, int | float]] = {
+    "age": (0, 120),
+    "bp": (20, 300),
+    "bgr": (10, 1500),
+    "bu": (0.5, 500),
+    "sc": (0.1, 100),
+    "sod": (80, 220),
+    "pot": (1, 20),
+    "hemo": (1, 30),
+    "pcv": (5, 80),
+    "wc": (100, 500000),
+    "rc": (0.5, 15),
+}
 
 
 def _now_iso() -> str:
@@ -97,20 +120,16 @@ class SelectedAssessmentService:
                         "ap_hi": {"minimum": 50, "maximum": 300},
                         "ap_lo": {"minimum": 20, "maximum": 200, "maximum_relation": "must not exceed ap_hi"},
                     }.get(name, {})
-                elif module == "diabetes":
-                    constraints = {
-                        "BMI": {"minimum": 12, "maximum": 98},
-                        "GenHlth": {"minimum": 1, "maximum": 5},
-                        "MentHlth": {"minimum": 0, "maximum": 30},
-                        "PhysHlth": {"minimum": 0, "maximum": 30},
-                        "Age": {"minimum": 1, "maximum": 13, "meaning": "ordered age band, not age in years"},
-                        "Education": {"minimum": 1, "maximum": 6},
-                        "Income": {"minimum": 1, "maximum": 8},
-                    }.get(name, {})
-                elif module == "kidney" and name == "age":
-                    constraints = {"minimum": 0, "maximum": 120}
-                elif module == "kidney" and feature.get("dtype") == "numeric":
-                    constraints = {"minimum": 0, "maximum": None, "unit": "not specified by verified source"}
+                elif module == "diabetes" and name in DIABETES_INTEGER_RANGES:
+                    low, high = DIABETES_INTEGER_RANGES[name]
+                    constraints = {"minimum": low, "maximum": high, "integer": True}
+                    if name == "Age":
+                        constraints["meaning"] = "ordered age band, not age in years"
+                elif module == "kidney" and name in KIDNEY_NUMERIC_BOUNDS:
+                    low, high = KIDNEY_NUMERIC_BOUNDS[name]
+                    constraints = {"minimum": low, "maximum": high}
+                    if name != "age":
+                        constraints["unit"] = "not specified by verified source"
                 fields.append({
                     "name": name,
                     "label": label,
@@ -128,6 +147,11 @@ class SelectedAssessmentService:
                     if field["name"] in {"height", "weight"}:
                         field["required"] = True
             result[module] = {"fields": fields, "target": schema.get("target"), "limitations": self._limitations(MODEL_IDS[module])}
+            if module == "cardiovascular":
+                min_bmi, max_bmi = CARDIOVASCULAR_BMI_BOUNDS
+                result[module]["derived_constraints"] = {
+                    "bmi": {"minimum": int(min_bmi), "maximum": int(max_bmi), "unit": "kg/m^2"}
+                }
             if module == "kidney":
                 result[module]["completeness_policy"] = {
                     "minimum_observed_features": KIDNEY_MINIMUM_OBSERVED,
@@ -168,6 +192,12 @@ class SelectedAssessmentService:
             raise ValueError("Height or weight is outside the supported input range.")
         if not 50 <= systolic <= 300 or not 20 <= diastolic <= 200 or diastolic > systolic:
             raise ValueError("Blood pressure values are invalid; diastolic must not exceed systolic.")
+        bmi = weight / ((height / 100.0) ** 2)
+        min_bmi, max_bmi = CARDIOVASCULAR_BMI_BOUNDS
+        if not min_bmi <= bmi <= max_bmi:
+            raise ValueError(
+                f"Height and weight combination produces an implausible BMI (supported range is {int(min_bmi)} to {int(max_bmi)} kg/m²)."
+            )
         values: dict[str, Any] = {
             "age_years": age,
             "gender": self._integer_category(data["gender"], "gender", {1, 2}),
@@ -181,7 +211,7 @@ class SelectedAssessmentService:
             "alco": self._integer_category(data["alco"], "alco", {0, 1}),
             "active": self._integer_category(data["active"], "active", {0, 1}),
         }
-        values["bmi"] = weight / ((height / 100.0) ** 2)
+        values["bmi"] = bmi
         values["pulse_pressure"] = systolic - diastolic
         return values
 
@@ -201,12 +231,10 @@ class SelectedAssessmentService:
             value = int(number)
             if name in binary and value not in {0, 1}:
                 raise ValueError(f"{name} must be 0 or 1.")
-            ranges = {
-                "BMI": (12, 98), "GenHlth": (1, 5), "MentHlth": (0, 30),
-                "PhysHlth": (0, 30), "Age": (1, 13), "Education": (1, 6), "Income": (1, 8),
-            }
-            if name in ranges and not ranges[name][0] <= value <= ranges[name][1]:
-                raise ValueError(f"{name} must be between {ranges[name][0]} and {ranges[name][1]}.")
+            if name in DIABETES_INTEGER_RANGES:
+                low, high = DIABETES_INTEGER_RANGES[name]
+                if not low <= value <= high:
+                    raise ValueError(f"{name} must be between {low} and {high}.")
             result[name] = value
         return result
 
@@ -227,16 +255,21 @@ class SelectedAssessmentService:
                 values[name] = "__MISSING__" if name in categorical else float("nan")
                 continue
             if name in categorical:
+                if isinstance(raw, (bool, dict, list)):
+                    raise ValueError(f"{name} must be one of the documented categories or null.")
                 value = str(raw).strip().lower()
                 if value not in allowed.get(name, set()):
                     raise ValueError(f"{name} must be one of the documented categories or null.")
                 values[name] = value
             else:
                 number = _finite_number(raw, name)
-                if number < 0:
+                bounds = KIDNEY_NUMERIC_BOUNDS.get(name)
+                if bounds is not None:
+                    low, high = bounds
+                    if not low <= number <= high:
+                        raise ValueError(f"{name} must be between {low} and {high}.")
+                elif number < 0:
                     raise ValueError(f"{name} cannot be negative.")
-                if name == "age" and number > 120:
-                    raise ValueError("age must be between 0 and 120.")
                 values[name] = number
             observed += 1
         if observed < KIDNEY_MINIMUM_OBSERVED:
