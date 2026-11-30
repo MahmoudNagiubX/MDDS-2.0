@@ -58,7 +58,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.getByRole('button', { name: /Create account/ }).click()
   await expect(page).toHaveURL(/onboarding/)
   await page.getByRole('button', { name: /Go to dashboard/ }).click()
-  await expect(page.getByRole('heading', { name: /A clearer view of your health/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Your health workspace/ })).toBeVisible()
   await expect(page.getByText('Your history starts here')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('dashboard-empty.png'), fullPage: true })
 
@@ -160,7 +160,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.screenshot({ path: testInfo.outputPath('dashboard-dark.png'), fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/dashboard')
-  await expect(page.getByRole('heading', { name: /A clearer view of your health/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Your health workspace/ })).toBeVisible()
   await expect(page.locator('body')).not.toHaveCSS('overflow-x', 'scroll')
   await page.screenshot({ path: testInfo.outputPath('dashboard-mobile.png'), fullPage: true })
   await page.getByRole('button', { name: 'Switch to light theme' }).click()

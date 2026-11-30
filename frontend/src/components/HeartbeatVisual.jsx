@@ -1,7 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { motion, useMotionValue, useSpring, useTransform } from 'motion/react'
 import { Bean, Brain, Droplet, HeartPulse } from 'lucide-react'
+import { BrainIllustration, HeartIllustration } from './organs'
+
+export { BrainIllustration, HeartIllustration }
 
 const PATHWAYS = [
   { key: 'heart', name: 'Cardiovascular', to: '/assessments/heart', icon: HeartPulse, cls: 'o1' },
@@ -143,134 +146,6 @@ export function useHeroPointer(heroRef, enabled) {
   }, [heroRef, enabled, rawX, rawY])
 
   return { x, y }
-}
-
-/** Sculptural anatomical heart SVG adapted faithfully from MDDS Crimson Clinical Intelligence design. */
-export function HeartIllustration({ className = '', decorative = true }) {
-  const uid = useId().replace(/:/g, '')
-  return (
-    <svg
-      viewBox="0 0 400 412"
-      className={className}
-      role={decorative ? undefined : 'img'}
-      aria-hidden={decorative ? 'true' : undefined}
-      aria-label={decorative ? undefined : 'Illustration of a human heart'}
-    >
-      <defs>
-        <radialGradient id={`${uid}s`} cx="50%" cy="50%" r="50%">
-          <stop offset="0" stopColor="#2B2D42" stopOpacity=".28" />
-          <stop offset="1" stopColor="#2B2D42" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={`${uid}b`} cx="34%" cy="32%" r="78%">
-          <stop offset="0" stopColor="#FF7A8A" />
-          <stop offset=".35" stopColor="#EF233C" />
-          <stop offset=".75" stopColor="#B8022A" />
-          <stop offset="1" stopColor="#6E0019" />
-        </radialGradient>
-        <linearGradient id={`${uid}a`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#FF8C99" />
-          <stop offset=".6" stopColor="#E0283F" />
-          <stop offset="1" stopColor="#9A0526" />
-        </linearGradient>
-        <linearGradient id={`${uid}v`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#A9AFD6" />
-          <stop offset=".6" stopColor="#6F74A3" />
-          <stop offset="1" stopColor="#3E4068" />
-        </linearGradient>
-        <radialGradient id={`${uid}h`} cx="30%" cy="28%" r="40%">
-          <stop offset="0" stopColor="#fff" stopOpacity=".55" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <ellipse cx="205" cy="382" rx="130" ry="16" fill={`url(#${uid}s)`} />
-      <path d="M138 196 C134 150 136 108 140 62" stroke={`url(#${uid}v)`} strokeWidth="30" strokeLinecap="round" fill="none" />
-      <path d="M176 176 C170 136 150 104 112 96 C96 93 84 100 76 112" stroke={`url(#${uid}v)`} strokeWidth="28" strokeLinecap="round" fill="none" />
-      <path d="M214 170 C206 112 220 66 262 58 C300 52 318 82 306 120" stroke={`url(#${uid}a)`} strokeWidth="34" strokeLinecap="round" fill="none" />
-      <path d="M236 70 V22 M262 60 V16 M288 66 L300 26" stroke={`url(#${uid}a)`} strokeWidth="15" strokeLinecap="round" fill="none" />
-      <ellipse cx="300" cy="170" rx="40" ry="30" fill="#C10C30" />
-      <path
-        d="M196 150 C150 128 96 156 92 220 C88 292 150 352 214 396 C228 405 240 403 250 392 C300 338 336 286 332 222 C328 164 288 132 242 142 C228 145 212 156 196 150 Z"
-        fill={`url(#${uid}b)`}
-      />
-      <path d="M112 182 C98 170 92 200 104 212 C116 222 128 206 122 194 Z" fill="#D51634" />
-      <g fill="none" stroke="#7A0018" strokeLinecap="round" opacity=".75">
-        <path d="M222 168 C214 220 222 290 236 356" strokeWidth="5" />
-        <path d="M226 214 C252 222 276 240 294 268" strokeWidth="3.5" />
-        <path d="M228 262 C206 276 186 294 172 322" strokeWidth="3.5" />
-        <path d="M232 306 C250 318 262 330 270 346" strokeWidth="3" />
-        <path d="M160 186 C142 220 136 254 142 288" strokeWidth="3" />
-      </g>
-      <path
-        d="M196 150 C150 128 96 156 92 220 C88 292 150 352 214 396 C228 405 240 403 250 392 C300 338 336 286 332 222 C328 164 288 132 242 142 C228 145 212 156 196 150 Z"
-        fill={`url(#${uid}h)`}
-      />
-    </svg>
-  )
-}
-
-/** Sculptural anatomical brain companion adapted faithfully from MDDS Crimson Clinical Intelligence design. */
-export function BrainIllustration({ className = '', decorative = true }) {
-  const uid = useId().replace(/:/g, '')
-  return (
-    <svg
-      viewBox="0 0 400 400"
-      className={className}
-      role={decorative ? undefined : 'img'}
-      aria-hidden={decorative ? 'true' : undefined}
-      aria-label={decorative ? undefined : 'Illustration of a human brain'}
-    >
-      <defs>
-        <radialGradient id={`${uid}s`} cx="50%" cy="50%" r="50%">
-          <stop offset="0" stopColor="#2B2D42" stopOpacity=".24" />
-          <stop offset="1" stopColor="#2B2D42" stopOpacity="0" />
-        </radialGradient>
-        <radialGradient id={`${uid}b`} cx="35%" cy="30%" r="80%">
-          <stop offset="0" stopColor="#FBD3D9" />
-          <stop offset=".4" stopColor="#F08D9C" />
-          <stop offset=".8" stopColor="#C9475F" />
-          <stop offset="1" stopColor="#8E2440" />
-        </radialGradient>
-        <radialGradient id={`${uid}c`} cx="40%" cy="30%" r="80%">
-          <stop offset="0" stopColor="#F2A2AE" />
-          <stop offset="1" stopColor="#9A3049" />
-        </radialGradient>
-        <radialGradient id={`${uid}h`} cx="32%" cy="24%" r="42%">
-          <stop offset="0" stopColor="#fff" stopOpacity=".5" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <ellipse cx="205" cy="372" rx="126" ry="15" fill={`url(#${uid}s)`} />
-      <path d="M232 268 C236 300 236 330 226 360 L254 362 C262 330 262 296 256 266 Z" fill="#B85468" />
-      <path d="M236 266 C262 242 318 242 338 270 C350 290 334 316 300 320 C268 324 240 304 236 266 Z" fill={`url(#${uid}c)`} />
-      <g fill="none" stroke="#7E2239" strokeWidth="2" opacity=".55" strokeLinecap="round">
-        <path d="M250 276 C276 264 312 266 332 280" /><path d="M248 288 C276 278 314 280 334 292" />
-        <path d="M252 300 C280 292 312 294 328 304" /><path d="M262 312 C284 306 304 308 316 314" />
-      </g>
-      <path
-        d="M70 214 C56 160 84 104 140 84 C188 66 250 66 298 88 C346 110 370 158 360 206 C352 246 322 262 290 260 C268 258 252 270 236 276 C200 290 150 288 116 272 C92 260 76 240 70 214 Z"
-        fill={`url(#${uid}b)`}
-      />
-      <g fill="none" stroke="#8E2440" strokeWidth="3.2" strokeLinecap="round" opacity=".55">
-        <path d="M206 72 C198 110 214 140 204 176 C196 204 210 224 230 238" />
-        <path d="M120 112 C140 120 146 140 132 156 C120 170 128 190 146 196" />
-        <path d="M156 92 C170 104 168 126 182 136" />
-        <path d="M250 82 C238 104 256 120 248 142 C242 160 262 170 280 166" />
-        <path d="M300 104 C290 124 304 140 318 140 C334 140 340 160 332 176" />
-        <path d="M94 182 C116 178 128 196 120 214 C114 230 128 246 148 244" />
-        <path d="M162 214 C178 200 200 210 198 228 C196 246 216 254 232 250" />
-        <path d="M262 196 C280 186 300 196 300 214 C300 230 318 238 334 230" />
-        <path d="M150 156 C168 150 186 162 180 180" />
-        <path d="M232 160 C250 152 268 164 262 184" />
-        <path d="M306 190 C322 180 340 186 346 200" />
-        <path d="M84 150 C98 140 112 146 112 160" />
-      </g>
-      <path d="M130 236 C170 214 214 206 262 214" fill="none" stroke="#7A1E36" strokeWidth="5" strokeLinecap="round" opacity=".6" />
-      <path
-        d="M70 214 C56 160 84 104 140 84 C188 66 250 66 298 88 C346 110 370 158 360 206 C352 246 322 262 290 260 C268 258 252 270 236 276 C200 290 150 288 116 272 C92 260 76 240 70 214 Z"
-        fill={`url(#${uid}h)`}
-      />
-    </svg>
-  )
 }
 
 /** Low-opacity ambient ECG rhythm strips and pointer-reactive radial aura. Never intercepts pointer events. */

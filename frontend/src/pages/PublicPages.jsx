@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { motion } from 'motion/react'
-import { Activity, ArrowRight, Brain, Check, ChevronRight, HeartPulse, Moon, ShieldCheck, Sun } from 'lucide-react'
+import { Activity, ArrowLeft, ArrowRight, Check, Eye, EyeOff, Moon, Sun } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
-import { Button, Field, InlineError, Notice } from '../components/common'
+import { BrandLogo, Button, Field, InlineError, MotionPage, Notice, ThemeToggleButton } from '../components/common'
 import { AnatomicalHeartVisual, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
+import { BrainIllustration } from '../components/organs'
 
 const HERO_EASE = [0.2, 0.8, 0.2, 1]
 
@@ -96,8 +97,59 @@ export function LandingPage() {
   )
 }
 
-function AuthFrame({ children, title, subtitle, note }) {
-  return <div className="auth-page"><PublicHeader /><main className="auth-layout"><div className="auth-side"><div className="auth-side-art"><div className="auth-side-orbit" /><div className="auth-side-icon"><Brain size={44} strokeWidth={1.25} /></div><span className="auth-side-node node-left"><HeartPulse size={17} /></span><span className="auth-side-node node-right"><Activity size={17} /></span></div><div className="eyebrow">MDDS 2.0 WORKSPACE</div><h1>Clarity for<br /><em>the next step.</em></h1><p>Research screening tools and your health information, brought together in one private workspace.</p><div className="auth-assurance"><ShieldCheck size={17} /><span>Your data stays in your authenticated workspace.</span></div></div><div className="auth-form-wrap"><div className="auth-form-head"><div className="eyebrow">{note}</div><h2>{title}</h2><p>{subtitle}</p></div>{children}</div></main><footer className="auth-footer">MDDS 2.0 is an academic research prototype and does not replace professional care.</footer></div>
+function PasswordInput({ visible, onToggleVisible, ...props }) {
+  return (
+    <div className="password-input-wrap">
+      <input type={visible ? 'text' : 'password'} {...props} />
+      <button
+        type="button"
+        className="password-toggle-btn"
+        onClick={onToggleVisible}
+        aria-label={visible ? 'Hide password' : 'Show password'}
+        aria-pressed={visible}
+      >
+        {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+      </button>
+    </div>
+  )
+}
+
+function AuthSplitFrame({ title, subtitle, children }) {
+  return (
+    <div className="auth-split">
+      <a href="#auth-form" className="skip-link">
+        Skip to form
+      </a>
+      <aside className="auth-art-panel" aria-label="MDDS workspace overview">
+        <div className="auth-art-inner">
+          <BrandLogo to="/" />
+          <div className="auth-art-stage" aria-hidden="true">
+            <div className="auth-art-glow" />
+            <BrainIllustration className="auth-brain-svg" decorative />
+          </div>
+          <p className="auth-art-support">
+            Screening models and a grounded assistant — in one private workspace.
+          </p>
+        </div>
+      </aside>
+      <main id="auth-form" className="auth-form-panel">
+        <div className="auth-top-bar">
+          <Link to="/" className="auth-back-link">
+            <ArrowLeft size={16} aria-hidden="true" />
+            <span>Back to MDDS</span>
+          </Link>
+          <ThemeToggleButton />
+        </div>
+        <MotionPage className="auth-form-container">
+          <header className="auth-form-head">
+            <h1>{title}</h1>
+            <p>{subtitle}</p>
+          </header>
+          {children}
+        </MotionPage>
+      </main>
+    </div>
+  )
 }
 
 export function SignInPage() {
@@ -105,46 +157,222 @@ export function SignInPage() {
   const navigate = useNavigate()
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
   async function submit(event) {
-    event.preventDefault(); setError(''); setBusy(true)
-    try { await login(identifier, password); navigate('/dashboard', { replace: true }) }
-    catch (failure) { setError(failure.message) }
-    finally { setBusy(false) }
+    event.preventDefault()
+    const nextErrors = {}
+    if (!identifier) nextErrors.identifier = 'Enter your email or username.'
+    if (!password) nextErrors.password = 'Enter your password.'
+    setFieldErrors(nextErrors)
+    setError('')
+    if (Object.keys(nextErrors).length) return
+
+    setBusy(true)
+    try {
+      await login(identifier, password)
+      navigate('/dashboard', { replace: true })
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
   }
-  return <AuthFrame note="WELCOME BACK" title="Sign in" subtitle="Use your MDDS account to open your private workspace."><form className="form-stack" onSubmit={submit}>
-    <InlineError>{error}</InlineError><Field label="Email or username" required><input autoComplete="username" value={identifier} onChange={(event) => setIdentifier(event.target.value)} required maxLength={254} /></Field><Field label="Password" required><input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></Field><Button className="button-full" type="submit" loading={busy}>Sign in <ArrowRight size={17} /></Button><p className="auth-switch">New to MDDS? <Link to="/signup">Create an account</Link></p><p className="fine-print">By continuing, you acknowledge that MDDS provides educational screening information and is not a clinical diagnosis.</p>
-  </form></AuthFrame>
+
+  return (
+    <AuthSplitFrame title="Welcome back" subtitle="Sign in to your MDDS workspace.">
+      <form className="form-stack" onSubmit={submit} noValidate>
+        <InlineError>{error}</InlineError>
+        <Field label="Email or username" error={fieldErrors.identifier} required>
+          <input
+            type="text"
+            autoComplete="username"
+            value={identifier}
+            onChange={(event) => {
+              setIdentifier(event.target.value)
+              if (fieldErrors.identifier) setFieldErrors((prev) => ({ ...prev, identifier: undefined }))
+            }}
+            required
+            maxLength={254}
+          />
+        </Field>
+        <Field label="Password" error={fieldErrors.password} required>
+          <PasswordInput
+            visible={showPassword}
+            onToggleVisible={() => setShowPassword((prev) => !prev)}
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }))
+            }}
+            required
+          />
+        </Field>
+        <Button className="button-full" type="submit" loading={busy}>
+          {busy ? 'Signing in…' : 'Sign in'}
+          {!busy && <ArrowRight size={17} aria-hidden="true" />}
+        </Button>
+      </form>
+      <p className="auth-switch">
+        New to MDDS? <Link to="/signup">Create an account</Link>
+      </p>
+    </AuthSplitFrame>
+  )
 }
 
 export function SignUpPage() {
   const { register, login } = useAuth()
   const navigate = useNavigate()
   const [form, setForm] = useState({ username: '', email: '', password: '', confirm: '' })
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState({})
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  function change(field, value) { setForm((current) => ({ ...current, [field]: value })) }
-  async function submit(event) {
-    event.preventDefault(); setError('')
-    if (form.password !== form.confirm) { setError('The passwords do not match.'); return }
-    if (form.password.length < 8) { setError('Use at least 8 characters for your password.'); return }
-    setBusy(true)
-    try { await register({ username: form.username, email: form.email, password: form.password }); await login(form.email, form.password); navigate('/onboarding', { replace: true }) }
-    catch (failure) { setError(failure.message) }
-    finally { setBusy(false) }
+
+  function change(field, value) {
+    setForm((current) => ({ ...current, [field]: value }))
+    if (fieldErrors[field]) setFieldErrors((prev) => ({ ...prev, [field]: undefined }))
   }
-  return <AuthFrame note="CREATE YOUR WORKSPACE" title="Start with the essentials." subtitle="Create an account. Optional health details can be added later."><form className="form-stack" onSubmit={submit}>
-    <InlineError>{error}</InlineError><Field label="Username" required><input autoComplete="username" value={form.username} onChange={(event) => change('username', event.target.value)} required maxLength={80} /></Field><Field label="Email address" required><input type="email" autoComplete="email" value={form.email} onChange={(event) => change('email', event.target.value)} required maxLength={254} /></Field><Field label="Password" hint="At least 8 characters." required><input type="password" autoComplete="new-password" value={form.password} onChange={(event) => change('password', event.target.value)} required minLength={8} /></Field><Field label="Confirm password" required><input type="password" autoComplete="new-password" value={form.confirm} onChange={(event) => change('confirm', event.target.value)} required /></Field><Button className="button-full" type="submit" loading={busy}>Create account <ArrowRight size={17} /></Button><p className="auth-switch">Already registered? <Link to="/signin">Sign in</Link></p><p className="fine-print">Your password is handled by the MDDS backend and is never stored in this browser.</p>
-  </form></AuthFrame>
+
+  const lengthOk = form.password.length >= 8
+
+  async function submit(event) {
+    event.preventDefault()
+    const nextErrors = {}
+    if (!form.username) nextErrors.username = 'Enter a username.'
+    if (!form.email || !form.email.includes('@')) nextErrors.email = 'Enter a valid email address.'
+    if (!lengthOk) nextErrors.password = 'Use at least 8 characters for your password.'
+    if (form.password !== form.confirm) nextErrors.confirm = 'The passwords do not match.'
+    setFieldErrors(nextErrors)
+    setError('')
+    if (Object.keys(nextErrors).length) return
+
+    setBusy(true)
+    try {
+      await register({ username: form.username, email: form.email, password: form.password })
+      await login(form.email, form.password)
+      navigate('/onboarding', { replace: true })
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthSplitFrame
+      title="Create your workspace"
+      subtitle="No medical information is needed to create an account."
+    >
+      <form className="form-stack" onSubmit={submit} noValidate>
+        <InlineError>{error}</InlineError>
+        <Field label="Username" error={fieldErrors.username} required>
+          <input
+            type="text"
+            autoComplete="username"
+            value={form.username}
+            onChange={(event) => change('username', event.target.value)}
+            required
+            maxLength={80}
+          />
+        </Field>
+        <Field label="Email address" error={fieldErrors.email} required>
+          <input
+            type="email"
+            autoComplete="email"
+            value={form.email}
+            onChange={(event) => change('email', event.target.value)}
+            required
+            maxLength={254}
+          />
+        </Field>
+        <Field label="Password" error={fieldErrors.password} required>
+          <PasswordInput
+            visible={showPassword}
+            onToggleVisible={() => setShowPassword((prev) => !prev)}
+            autoComplete="new-password"
+            value={form.password}
+            onChange={(event) => change('password', event.target.value)}
+            required
+            minLength={8}
+          />
+        </Field>
+        <p className={`pw-check ${lengthOk ? 'is-ok' : ''}`}>
+          <span aria-hidden="true">{lengthOk ? '✓' : '○'}</span> At least 8 characters
+        </p>
+        <Field label="Confirm password" error={fieldErrors.confirm} required>
+          <PasswordInput
+            visible={showConfirm}
+            onToggleVisible={() => setShowConfirm((prev) => !prev)}
+            autoComplete="new-password"
+            value={form.confirm}
+            onChange={(event) => change('confirm', event.target.value)}
+            required
+          />
+        </Field>
+        <Button className="button-full" type="submit" loading={busy}>
+          {busy ? 'Creating account…' : 'Create account'}
+          {!busy && <ArrowRight size={17} aria-hidden="true" />}
+        </Button>
+      </form>
+      <p className="auth-switch">
+        Already have an account? <Link to="/signin">Sign in</Link>
+      </p>
+    </AuthSplitFrame>
+  )
 }
 
 export function OnboardingPage() {
   const navigate = useNavigate()
   const { completeOnboarding } = useAuth()
+
   function continueTo(path) {
     completeOnboarding()
     navigate(path)
   }
-  return <main className="onboarding-page"><div className="onboarding-logo"><span className="brand-mark"><Activity size={20} /></span> MDDS <span>2.0</span></div><div className="onboarding-progress"><i /><i /><i /></div><div className="onboarding-panel"><div className="onboarding-icon"><ShieldCheck size={27} /></div><div className="eyebrow">YOUR WORKSPACE, YOUR CHOICE</div><h1>Start with what<br />feels comfortable.</h1><p>You can use screenings without completing a profile. Optional details can help keep your workspace organized and may be shared with the assistant only when you choose.</p><div className="onboarding-points"><div><Check size={16} /> Skip optional health details for now</div><div><Check size={16} /> Review each assessment before you submit</div><div><Check size={16} /> Context sharing starts turned off</div></div><Notice>MDDS provides educational screening information. It is not a medical diagnosis or a replacement for professional care.</Notice><div className="onboarding-actions"><button className="text-button" onClick={() => continueTo('/profile')}>Set up my profile <ChevronRight size={16} /></button><Button onClick={() => continueTo('/dashboard')}>Go to dashboard <ArrowRight size={16} /></Button></div></div><p className="onboarding-caption">You can update your profile and privacy settings any time.</p></main>
+
+  return (
+    <div className="onboarding-shell">
+      <header className="onboarding-top">
+        <BrandLogo to="/dashboard" label="MDDS 2.0 dashboard" />
+        <ThemeToggleButton />
+      </header>
+      <main className="onboarding-main">
+        <MotionPage className="onboarding-card">
+          <div className="eyebrow">OPTIONAL</div>
+          <h1>Add a profile, if you like</h1>
+          <p className="onboarding-lede">
+            No health profile is needed to start. Optional details you save stay in your account and are shared with the assistant only when you opt in.
+          </p>
+          <ul className="onboarding-points">
+            <li>
+              <Check size={17} aria-hidden="true" />
+              <span>Run any screening pathway without a profile</span>
+            </li>
+            <li>
+              <Check size={17} aria-hidden="true" />
+              <span>Assistant context sharing starts turned off</span>
+            </li>
+          </ul>
+          <Notice>
+            MDDS provides educational screening outputs only — not a medical diagnosis.
+          </Notice>
+          <div className="onboarding-actions">
+            <Button type="button" variant="primary" onClick={() => continueTo('/profile')}>
+              Set up my profile <ArrowRight size={17} aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="secondary" onClick={() => continueTo('/dashboard')}>
+              Go to dashboard
+            </Button>
+          </div>
+          <p className="onboarding-caption">You can update your profile and privacy choices anytime.</p>
+        </MotionPage>
+      </main>
+    </div>
+  )
 }

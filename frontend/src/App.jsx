@@ -27,8 +27,8 @@ function RouteTree() {
     <Route path="/" element={<LandingPage />} />
     <Route path="/signin" element={user ? <Navigate to="/dashboard" replace /> : <SignInPage />} />
     <Route path="/signup" element={user ? <Navigate to={onboardingPending ? '/onboarding' : '/dashboard'} replace /> : <SignUpPage />} />
+    <Route path="/onboarding" element={<Protected><OnboardingPage /></Protected>} />
     <Route element={<Protected><AppShell /></Protected>}>
-      <Route path="/onboarding" element={<OnboardingPage />} />
       <Route path="/dashboard" element={<DashboardPage />} />
       <Route path="/assessments/heart" element={<AssessmentPages module="cardiovascular" />} />
       <Route path="/assessments/diabetes" element={<AssessmentPages module="diabetes" />} />

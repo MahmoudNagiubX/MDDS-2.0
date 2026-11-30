@@ -111,10 +111,13 @@
   --shadow-soft: 0 2px 6px rgba(43, 45, 66, .04), 0 8px 24px rgba(43, 45, 66, .06);
   --shadow-lift: 0 4px 10px rgba(43, 45, 66, .06), 0 18px 40px rgba(43, 45, 66, .11);
 
-  --sidebar-bg: #2B2D42;
-  --sidebar-text: #EDF2F4;
-  --sidebar-muted: #959EC9;
-  --sidebar-active: rgba(239, 35, 60, .18);
+  --sidebar-bg: #FFFFFF;
+  --sidebar-text: #2B2D42;
+  --sidebar-muted: #59647B;
+  --sidebar-active: #FCE8EC;
+  --sidebar-active-text: #A1021F;
+  --sidebar-hover: #F1F4F8;
+  --sidebar-border: #D1D8E3;
 
   --hero-wash:
     radial-gradient(1100px 620px at 84% 12%, rgba(149, 158, 201, .36), transparent 62%),
@@ -177,10 +180,13 @@
   --shadow-soft: 0 4px 18px rgba(0, 0, 0, .20);
   --shadow-lift: 0 18px 44px rgba(0, 0, 0, .36);
 
-  --sidebar-bg: #161726;
-  --sidebar-text: #EDF2F4;
-  --sidebar-muted: #959EC9;
-  --sidebar-active: rgba(239, 35, 60, .22);
+  --sidebar-bg: #2B2D42;
+  --sidebar-text: #F4F6FA;
+  --sidebar-muted: #C0C7D8;
+  --sidebar-active: rgba(239, 35, 60, .20);
+  --sidebar-active-text: #FFB3BE;
+  --sidebar-hover: rgba(255, 255, 255, .07);
+  --sidebar-border: #42465D;
 
   --hero-wash:
     radial-gradient(960px 560px at 84% 10%, rgba(164, 0, 56, .30), transparent 62%),
