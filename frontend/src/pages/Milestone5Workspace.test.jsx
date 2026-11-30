@@ -160,7 +160,11 @@ describe('Milestone 5 restored pages', () => {
     expect(screen.queryByText(/What the assistant won’t do/i)).toBeNull()
     expect(screen.queryByText(/Can I take ibuprofen/i)).toBeNull()
     expect(screen.queryByText(/Provider is configured; live model availability is verified on send/i)).toBeNull()
-    expect(screen.getByText('Provider configured')).toBeInTheDocument()
+    expect(screen.getByText('Configured · ready to try')).toBeInTheDocument()
+    const neural = screen.getByTestId('neural-atmosphere')
+    expect(neural).toHaveAttribute('aria-hidden', 'true')
+    expect(neural).toHaveClass('is-assistant')
+    expect(neural).toHaveClass('is-reduced')
     expect(screen.getByText('Sources from MedlinePlus and DailyMed are retrieved when available.')).toBeInTheDocument()
 
     const optIn = screen.getByLabelText('Allow saved profile and assessment context in this chat')
@@ -232,7 +236,7 @@ describe('Milestone 5 restored pages', () => {
     )
 
     renderWorkspace('/assistant')
-    await screen.findByText('Service unavailable')
+    await screen.findByText('Not configured')
     expect(screen.getByRole('link', { name: /Profile & settings/i })).toHaveAttribute('href', '/profile?tab=privacy')
     expect(screen.queryByLabelText('Allow saved profile and assessment context in this chat')).toBeNull()
 
@@ -314,6 +318,90 @@ describe('Milestone 5 restored pages', () => {
     expect(await screen.findByText('Follow-up answer.')).toBeInTheDocument()
     expect(listScrollSpy).toHaveBeenLastCalledWith({ top: 920, behavior: 'smooth' })
     rectSpy.mockRestore()
+  })
+
+  it('AssistantPage treats HTTP 503 /ready configured_unverified as configured, shows unknown on network errors, and retries structured service errors', async () => {
+    let resolveReady
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
+      if (path === '/patient/profile') return Promise.resolve({ profile: baseProfile })
+      if (path === '/ready') {
+        return new Promise((_resolve, reject) => {
+          resolveReady = reject
+        })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const postSpy = vi
+      .spyOn(clientModule.api, 'post')
+      .mockRejectedValueOnce(
+        new clientModule.ApiError('Rate limited', {
+          status: 429,
+          details: {
+            status: 'service_unavailable',
+            response_type: 'service_unavailable',
+            urgency: 'routine',
+            summary: 'The upstream provider rate-limited this request.',
+            limitations: ['Upstream rate limit hit; retry shortly.'],
+          },
+        }),
+      )
+      .mockResolvedValueOnce({
+        status: 'success',
+        response_type: 'medical_information',
+        urgency: 'routine',
+        summary: 'Recovered after transient rate limit.',
+        clarifying_questions: [],
+        key_points: [],
+        medication_information: [],
+        next_steps: [],
+        warning_signs: [],
+        sources: [],
+        limitations: [],
+        tools_used: [],
+      })
+
+    renderWorkspace('/assistant')
+    expect(await screen.findByText('Checking status')).toBeInTheDocument()
+    const neural = screen.getByTestId('neural-atmosphere')
+    expect(neural).toHaveClass('is-assistant')
+    expect(neural).not.toHaveClass('is-reduced')
+
+    // /api/ready often returns HTTP 503 when an unrelated ML model is not loaded yet
+    resolveReady(
+      new clientModule.ApiError('HTTP 503', {
+        status: 503,
+        details: {
+          status: 'degraded',
+          medical_assistant: 'configured_unverified',
+          medical_assistant_live_verified: false,
+        },
+      }),
+    )
+
+    expect(await screen.findByText('Configured · ready to try')).toBeInTheDocument()
+    expect(screen.queryByText('Not configured')).toBeNull()
+    expect(screen.queryByText('Service unavailable')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Check medication information' }))
+    expect(await screen.findByText('The upstream provider rate-limited this request.')).toBeInTheDocument()
+    const retryBtn = screen.getByRole('button', { name: 'Retry' })
+    fireEvent.click(retryBtn)
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('Recovered after transient rate limit.')).toBeInTheDocument()
+
+    // Network/readiness error without details shows Status unknown, never Not configured
+    cleanup()
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
+      if (path === '/patient/profile') return Promise.resolve({ profile: baseProfile })
+      if (path === '/ready') return Promise.reject(new TypeError('Failed to fetch'))
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    renderWorkspace('/assistant')
+    expect(await screen.findByText('Status unknown')).toBeInTheDocument()
+    expect(screen.queryByText('Not configured')).toBeNull()
   })
 
   it('HistoryPage keeps server-backed module filter, ignores stale overlapping loads, downloads PDFs, and steps back when deleting the last item on page 2', async () => {

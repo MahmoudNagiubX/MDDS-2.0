@@ -220,8 +220,8 @@ export function MotionPage({ children, className = '' }) {
   )
 }
 
-export function StatusBadge({ children, tone = 'neutral' }) {
-  return <span className={`status-badge status-${tone}`}>{children}</span>
+export function StatusBadge({ children, tone = 'neutral', className = '', ...props }) {
+  return <span className={`status-badge status-${tone} ${className}`.trim()} {...props}>{children}</span>
 }
 
 export function Tabs({ tabs, value, onChange, label, idPrefix = 'tabs', className = '' }) {
