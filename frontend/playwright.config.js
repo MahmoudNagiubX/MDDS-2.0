@@ -20,7 +20,7 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:${frontendPort}`,
     browserName: 'chromium',
-    viewport: { width: 1440, height: 960 },
+    viewport: { width: 1440, height: 900 },
     trace: 'retain-on-failure',
   },
   webServer: [

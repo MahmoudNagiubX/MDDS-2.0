@@ -175,15 +175,9 @@ describe('Milestone 5 restored pages', () => {
     expect(screen.queryByRole('complementary', { name: 'Shared context' })).toBeNull()
     expect(screen.queryByText(/Configured · ready to try|Checking status|Status unknown|Not configured/i)).toBeNull()
 
-    // Non-blocking 4-step rail starts on "Choose a quick topic"
-    const stepList = screen.getByRole('list', { name: 'Assistant steps' })
-    const stepItems = within(stepList).getAllByRole('listitem')
-    expect(stepItems).toHaveLength(4)
-    expect(stepItems[0]).toHaveTextContent('Choose a quick topic')
-    expect(stepItems[0]).toHaveAttribute('aria-current', 'step')
-    expect(stepItems[1]).toHaveTextContent('Ask your question')
-    expect(stepItems[2]).toHaveTextContent('Review the answer')
-    expect(stepItems[3]).toHaveTextContent('Follow-up')
+    // The assistant opens directly on useful content without a workflow rail.
+    expect(screen.queryByRole('list', { name: 'Assistant steps' })).toBeNull()
+    expect(screen.queryByText(/Choose a quick topic|Review the answer|Follow-up/)).toBeNull()
 
     // On-demand Context button opens dialog with saved consent, in-chat opt-in, and privacy link
     const ctxBtn = screen.getByRole('button', { name: /Context/i })
@@ -205,7 +199,7 @@ describe('Milestone 5 restored pages', () => {
     expect(optIn).toBeChecked()
     expect(ctxBtn).toHaveTextContent('Context (On)')
 
-    // First message via starter chip compacts hero, reuses AI Doctor illustration as avatar, and moves rail to Review the answer
+    // First message via starter chip compacts hero and reuses AI Doctor illustration as avatar.
     fireEvent.click(screen.getByRole('button', { name: 'Check medication information' }))
     expect(document.querySelector('.assistant-hero')).toHaveClass('is-compact')
     await waitFor(() =>
@@ -218,16 +212,15 @@ describe('Milestone 5 restored pages', () => {
       'href',
       'https://medlineplus.gov/druginfo/meds/a682159.html',
     )
-    expect(stepItems[2]).toHaveAttribute('aria-current', 'step')
+    expect(screen.queryByRole('list', { name: 'Assistant steps' })).toBeNull()
     expect(document.querySelector('.assistant-avatar [data-testid="ai-doctor-illustration"]')).toBeInTheDocument()
     expect(screen.queryByText('Unsafe HTTP link')).toBeNull()
     expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull()
     expect(scrollSpy).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'auto' }))
 
-    // IME composing Enter and Shift+Enter do not send; drafting moves rail to Follow-up non-blockingly
+    // IME composing Enter and Shift+Enter do not send while drafting remains unobstructed.
     const composer = screen.getByLabelText('Your question')
     fireEvent.change(composer, { target: { value: 'I have chest pain right now' } })
-    expect(stepItems[3]).toHaveAttribute('aria-current', 'step')
     fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 })
     fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })
     expect(postSpy).toHaveBeenCalledTimes(1)

@@ -28,13 +28,6 @@ const STARTERS = [
   'Understand my assessment',
 ]
 
-const ASSISTANT_STEPS = [
-  'Choose a quick topic',
-  'Ask your question',
-  'Review the answer',
-  'Follow-up',
-]
-
 const TOOL_LABELS = {
   search_medical_knowledge: 'MedlinePlus search',
   lookup_medication: 'DailyMed label lookup',
@@ -466,15 +459,6 @@ export default function AssistantPage() {
 
   const firstName = user?.username?.split(/[\s._-]+/)[0] || ''
   const hasConversation = messages.length > 0 || busy
-  const userMessageCount = messages.filter((item) => item.role === 'user').length
-  const assistantMessageCount = messages.filter((item) => item.role === 'assistant').length
-  const hasDraft = text.trim().length > 0
-  let activeAssistantStep = 0
-  if (assistantMessageCount > 0) {
-    activeAssistantStep = hasDraft || busy || userMessageCount >= 2 ? 3 : 2
-  } else if (userMessageCount > 0 || busy || hasDraft) {
-    activeAssistantStep = 1
-  }
 
   return (
     <MotionPage className="assistant-page">
@@ -498,36 +482,6 @@ export default function AssistantPage() {
                   </Button>
                 </div>
               </header>
-
-              <div className="assistant-step-rail-wrap">
-                <ol className="step-progress assistant-step-rail" aria-label="Assistant steps">
-                  {ASSISTANT_STEPS.map((label, idx) => {
-                    const active = idx === activeAssistantStep
-                    const completed = idx < activeAssistantStep
-                    return (
-                      <li
-                        key={label}
-                        className="step-progress-item"
-                        aria-current={active ? 'step' : undefined}
-                      >
-                        <div
-                          className={`step-pill assistant-step-pill ${active ? 'is-active' : ''} ${
-                            completed ? 'is-complete' : ''
-                          }`}
-                        >
-                          <span className="step-pill-index tnum" aria-hidden="true">
-                            {completed ? <Check size={13} strokeWidth={2.5} aria-hidden="true" /> : idx + 1}
-                          </span>
-                          <span className="step-pill-label">
-                            {completed && <span className="sr-only">Completed: </span>}
-                            {label}
-                          </span>
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ol>
-              </div>
 
               <section className={`assistant-hero ${hasConversation ? 'is-compact' : ''}`} aria-label="Assistant introduction">
                 <div className="assistant-doctor-stage" aria-hidden="true">

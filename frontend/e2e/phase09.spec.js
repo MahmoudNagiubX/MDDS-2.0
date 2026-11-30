@@ -129,13 +129,58 @@ async function fillSchema(page, schema, values = {}) {
   }
 }
 
-async function downloadPdf(page, nameFragment) {
+async function downloadPdf(page, nameFragment, testInfo) {
   const downloadStarted = page.waitForEvent('download')
   await page.getByRole('button', { name: /Download report|Download PDF/ }).click()
   const download = await downloadStarted
   expect(download.suggestedFilename()).toContain(nameFragment)
   const downloadedPath = await download.path()
   expect(fs.readFileSync(downloadedPath).subarray(0, 4).toString()).toBe('%PDF')
+  await download.saveAs(testInfo.outputPath(`${nameFragment}-report.pdf`))
+}
+
+async function verifyResultResponsive(page, testInfo, screenName) {
+  const viewports = [
+    { width: 1280, height: 800 },
+    { width: 1024, height: 768 },
+    { width: 768, height: 900 },
+    { width: 390, height: 844 },
+  ]
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport)
+    if (viewport.width <= 920) {
+      await expect(page.locator('.shell-main')).toHaveCSS('margin-left', '0px')
+      await expect(page.locator('.sidebar')).toBeHidden()
+    }
+    const widths = await page.evaluate(() => ({
+      viewport: document.documentElement.clientWidth,
+      document: document.documentElement.scrollWidth,
+      overflowing: Array.from(document.querySelectorAll('body *'))
+        .map((element) => {
+          const rect = element.getBoundingClientRect()
+          return {
+            selector: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${
+              typeof element.className === 'string' && element.className.trim()
+                ? `.${element.className.trim().replace(/\s+/g, '.')}`
+                : ''
+            }`,
+            left: Math.round(rect.left),
+            right: Math.round(rect.right),
+            width: Math.round(rect.width),
+          }
+        })
+        .filter((element) => element.right > window.innerWidth + 1 || element.left < -1)
+        .slice(0, 8),
+    }))
+    if (viewport.width === 390) {
+      await page.screenshot({ path: testInfo.outputPath(`${screenName}-390.png`), fullPage: true })
+    }
+    expect(
+      widths.document,
+      `${screenName} has horizontal overflow at ${viewport.width}px: ${JSON.stringify(widths.overflowing)}`,
+    ).toBeLessThanOrEqual(widths.viewport + 1)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
 }
 
 test('authenticated patient can use the real assessment and workspace APIs', async ({ page }, testInfo) => {
@@ -197,15 +242,24 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   const heartUrl = page.url()
   const heartId = heartUrl.split('/').at(-1)
   await page.screenshot({ path: testInfo.outputPath('heart-result.png'), fullPage: true })
-  await downloadPdf(page, 'cardiovascular')
+  await verifyResultResponsive(page, testInfo, 'heart-result')
+  await page.getByRole('button', { name: 'Switch to dark theme' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.screenshot({ path: testInfo.outputPath('heart-result-dark.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Switch to light theme' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await downloadPdf(page, 'cardiovascular', testInfo)
 
   await page.goto('/assessments/diabetes')
   await fillSchema(page, schemas.schemas.diabetes, { BMI: 27, GenHlth: 3, MentHlth: 2, PhysHlth: 1, Age: 8, Sex: 1, Education: 5, Income: 6 })
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
-  await expect(page.getByText('Diabetes & Prediabetes Screening')).toBeVisible()
+  await expect(page.getByText(/(No )?diabetes\/prediabetes survey label predicted/i)).toBeVisible()
+  await expect(page.locator('.inputs-summary-card')).not.toContainText(/Age band|Sex|Education|Income/i)
+  await page.screenshot({ path: testInfo.outputPath('diabetes-result.png'), fullPage: true })
+  await verifyResultResponsive(page, testInfo, 'diabetes-result')
   const diabetesId = page.url().split('/').at(-1)
-  await downloadPdf(page, 'diabetes')
+  await downloadPdf(page, 'diabetes', testInfo)
 
   await page.goto('/assessments/kidney')
   await expect(page.getByText('Step 1 of 4')).toBeVisible()
@@ -219,7 +273,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
   const kidneyId = page.url().split('/').at(-1)
-  await downloadPdf(page, 'kidney')
+  await page.screenshot({ path: testInfo.outputPath('kidney-result.png'), fullPage: true })
+  await verifyResultResponsive(page, testInfo, 'kidney-result')
+  await downloadPdf(page, 'kidney', testInfo)
 
   // Use one authorized local BRISC training image for an integration smoke test.
   const projectRoot = path.resolve(process.cwd(), '..')
@@ -238,6 +294,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.getByRole('button', { name: /Analyze image/ }).click()
   await expect(page).toHaveURL(/assessments\/brain\/.+\/viewer/, { timeout: 120_000 })
   await expect(page.getByRole('heading', { name: 'Interactive MRI viewer' })).toBeVisible()
+  await expect(page.locator('.viewer-header .result-meta-line')).not.toContainText(/EfficientNet|ResNet34/i)
   await expect(page.getByTestId('neural-background')).toHaveCount(0)
   await expect(page.locator('.viewer-image')).toBeVisible()
   const brainId = page.url().split('/').at(-2)
@@ -263,7 +320,8 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
     await page.mouse.up()
   }
   await page.screenshot({ path: testInfo.outputPath('mri-viewer.png'), fullPage: true })
-  await downloadPdf(page, 'brain')
+  await verifyResultResponsive(page, testInfo, 'mri-viewer')
+  await downloadPdf(page, 'brain', testInfo)
 
   await page.goto('/history')
   await expect(page.getByText('4 saved')).toBeVisible()
@@ -281,10 +339,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByLabel(/Allow saved profile and assessment context/)).not.toBeChecked()
   await expect(page.getByRole('complementary', { name: 'Shared context' })).toHaveCount(0)
   await expect(page.locator('.assistant-chat-top .assistant-status-badge')).toHaveCount(0)
-  await expect(page.getByText('Choose a quick topic')).toBeVisible()
-  await expect(page.getByText('Ask your question')).toBeVisible()
-  await expect(page.getByText('Review the answer')).toBeVisible()
-  await expect(page.getByText('Follow-up')).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Assistant steps' })).toHaveCount(0)
+  await expect(page.getByText(/Choose a quick topic|Review the answer|Follow-up/)).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('assistant-initial-no-steps.png'), fullPage: true })
   const doctorStageBox = await page.locator('.assistant-hero .assistant-doctor-stage').boundingBox()
   expect(doctorStageBox?.width).toBeGreaterThanOrEqual(176)
   expect(doctorStageBox?.width).toBeLessThanOrEqual(190)
@@ -313,7 +370,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.locator('.assistant-avatar [data-testid="ai-doctor-illustration"]').last()).toBeVisible()
   await expect(page.locator('.assistant-response').last()).toContainText(/not configured|unavailable/i)
   await expect(page.getByText('What should I discuss with my doctor?')).toBeVisible()
-  await page.screenshot({ path: testInfo.outputPath('assistant-unavailable.png'), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath('assistant-conversation-no-steps.png'), fullPage: true })
 
   await page.getByRole('button', { name: 'Switch to dark theme' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
@@ -356,6 +413,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.goto('/assistant')
   const mobileComposer = page.getByLabel('Your question')
   await expect(mobileComposer).toBeVisible()
+  await expect(page.getByRole('list', { name: 'Assistant steps' })).toHaveCount(0)
   const composerMetrics = await mobileComposer.evaluate((el) => ({
     clientHeight: el.clientHeight,
     scrollHeight: el.scrollHeight,
