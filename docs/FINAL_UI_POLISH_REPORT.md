@@ -30,5 +30,7 @@ The E2E test server returned an unconfigured-provider response for its Assistant
 ## Git
 
 - Branch: `feature/assistant-validation-background-pass`
-- Implementation commit: `41086d3` (`feat(frontend): polish assistant steps and global scrollbars`)
+- Branch URL: https://github.com/MahmoudNagiubX/MDDS-2.0/tree/feature/assistant-validation-background-pass
+- Implementation commit: `41086d33134640c4d3f19f84c70af9abeb55d663` (`feat(frontend): polish assistant steps and global scrollbars`)
+- Screenshots/report commit: `f69f3eff72b808c23d0318326c07ed686baa28e5` (`docs(frontend): capture assistant and kidney polish evidence`)
 - No backend inference, API, authentication, consent, model, landing page, or neural-background implementation was changed.
