@@ -10,7 +10,7 @@ from app.core.managers.database_manager import db_manager
 from app.core.managers.selected_model_manager import selected_model_manager
 from werkzeug.utils import secure_filename
 from app.models.user.user import User
-from flask import send_file, send_from_directory
+from flask import current_app, send_file, send_from_directory
 from flask_wtf.csrf import generate_csrf
 from pydantic import ValidationError
 from pathlib import Path
@@ -83,7 +83,34 @@ def _remove_session_brain_upload() -> None:
 
 @main_bp.route("/")
 def welcome():
+    react_build = Path(current_app.config.get("REACT_BUILD_DIR", PROJECT_ROOT / "app" / "ui" / "react_dist"))
+    if (react_build / "index.html").is_file():
+        return redirect("/app/")
     return render_template("welcome.html")
+
+
+@main_bp.get("/app")
+def react_app_root():
+    return redirect("/app/")
+
+
+@main_bp.get("/app/")
+@main_bp.get("/app/<path:filename>")
+def react_app(filename=""):
+    """Serve the built React application without shadowing legacy Flask routes."""
+    build_dir = Path(current_app.config.get("REACT_BUILD_DIR", PROJECT_ROOT / "app" / "ui" / "react_dist")).resolve()
+    index_file = build_dir / "index.html"
+    if not index_file.is_file():
+        abort(404)
+    if filename:
+        requested = (build_dir / filename).resolve()
+        try:
+            requested.relative_to(build_dir)
+        except ValueError:
+            abort(404)
+        if requested.is_file():
+            return send_from_directory(build_dir, filename)
+    return send_from_directory(build_dir, "index.html")
 
 
 @main_bp.get("/api/health")

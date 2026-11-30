@@ -57,6 +57,7 @@ def create_app(test_config: dict[str, Any] | None = None) -> Flask:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "").lower() == "true",
+        REACT_BUILD_DIR=str(PROJECT_ROOT / "app" / "ui" / "react_dist"),
     )
     if test_config:
         app.config.update(test_config)

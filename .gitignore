@@ -32,6 +32,9 @@ instance/*.sqlite3
 *.db
 *.sqlite
 *.sqlite3
+/app/ui/react_dist/
+/frontend/test-results/
+/frontend/playwright-report/
 
 # Private uploads, patient data, generated reports, and temporary output
 uploads/
