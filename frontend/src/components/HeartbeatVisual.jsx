@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { motion, useMotionValue, useSpring, useTransform } from 'motion/react'
 import { Bean, Brain, Droplet, HeartPulse } from 'lucide-react'
@@ -99,9 +99,20 @@ export function useHeroPointer(heroRef, enabled) {
   const x = useSpring(rawX, springConfig)
   const y = useSpring(rawY, springConfig)
   const rectRef = useRef(null)
+  const [mountedNode, setMountedNode] = useState(null)
+
+  const attachRef = useCallback(
+    (node) => {
+      if (heroRef && typeof heroRef === 'object' && 'current' in heroRef) {
+        heroRef.current = node
+      }
+      setMountedNode((prev) => (prev === node ? prev : node))
+    },
+    [heroRef]
+  )
 
   useEffect(() => {
-    const node = heroRef.current
+    const node = mountedNode ?? heroRef?.current ?? null
     if (!enabled || !node) {
       rawX.set(0)
       rawY.set(0)
@@ -143,9 +154,9 @@ export function useHeroPointer(heroRef, enabled) {
       node.removeEventListener('pointermove', onPointerMove)
       node.removeEventListener('pointerleave', onPointerLeave)
     }
-  }, [heroRef, enabled, rawX, rawY])
+  }, [mountedNode, heroRef, enabled, rawX, rawY])
 
-  return { x, y }
+  return { x, y, attachRef }
 }
 
 /** Low-opacity ambient ECG rhythm strips and pointer-reactive radial aura. Never intercepts pointer events. */
@@ -285,6 +296,6 @@ export function AnatomicalHeartVisual({ pointerX, pointerY, reducedMotion }) {
 export function useHeartbeatMotionState(heroRef, enabled = true) {
   const reducedMotion = usePrefersReducedMotion()
   const finePointer = useFinePointer()
-  const { x, y } = useHeroPointer(heroRef, enabled && !reducedMotion && finePointer)
-  return { pointerX: x, pointerY: y, reducedMotion }
+  const { x, y, attachRef } = useHeroPointer(heroRef, enabled && !reducedMotion && finePointer)
+  return { pointerX: x, pointerY: y, reducedMotion, ref: attachRef }
 }

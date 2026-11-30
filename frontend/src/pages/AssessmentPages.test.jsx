@@ -124,12 +124,14 @@ const mockSchemas = {
   },
 }
 
-function stubMedia() {
+function stubMedia({ reducedMotion = false, finePointer = false } = {}) {
   vi.stubGlobal(
     'matchMedia',
-    vi.fn(() => ({
-      matches: false,
-      media: '',
+    vi.fn((query) => ({
+      matches:
+        (query === '(prefers-reduced-motion: reduce)' && reducedMotion) ||
+        (query === '(pointer: fine)' && finePointer),
+      media: query,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
       addListener: vi.fn(),
@@ -690,5 +692,82 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.queryByText('Derived on server')).toBeNull()
     expect(screen.getAllByText('Body mass index (BMI)').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('29.4 kg/m²').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('attaches pointer listeners after cardiovascular schema loads and cleans up or disables under gating', async () => {
+    stubMedia({ reducedMotion: false, finePointer: true })
+
+    let resolveSchemas
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessment-schemas') {
+        return new Promise((resolve) => {
+          resolveSchemas = resolve
+        })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 200,
+      right: 800,
+      bottom: 200,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    })
+    const addListenerSpy = vi.spyOn(HTMLElement.prototype, 'addEventListener')
+    const removeListenerSpy = vi.spyOn(HTMLElement.prototype, 'removeEventListener')
+
+    const { container, unmount } = renderAssessment('/assessments/heart')
+    expect(container.querySelector('.assessment-banner')).toBeNull()
+
+    resolveSchemas({ schemas: mockSchemas })
+    await screen.findByRole('heading', { name: 'Cardiovascular assessment' })
+
+    const banner = container.querySelector('.assessment-banner')
+    expect(banner).toBeInTheDocument()
+
+    const bannerAddCalls = addListenerSpy.mock.calls.filter(
+      (call, index) => addListenerSpy.mock.contexts[index] === banner
+    )
+    const moveRegistration = bannerAddCalls.find(([type]) => type === 'pointermove')
+    expect(moveRegistration).toBeTruthy()
+
+    const glow = banner.querySelector('.ecg-pointer-glow')
+    expect(glow).toBeInTheDocument()
+    fireEvent.pointerMove(banner, { clientX: 800, clientY: 200 })
+
+    await waitFor(() => {
+      const transform = glow.style.transform
+      expect(transform).toMatch(/translateX\((?!0px\b)[^)]+\)/)
+    })
+
+    unmount()
+    const bannerRemoveCalls = removeListenerSpy.mock.calls.filter(
+      (call, index) => removeListenerSpy.mock.contexts[index] === banner
+    )
+    expect(bannerRemoveCalls.some(([type, handler]) => type === 'pointermove' && handler === moveRegistration[1])).toBe(
+      true
+    )
+
+    // Coarse pointer and reduced motion must not attach pointermove on the mounted banner.
+    for (const media of [
+      { reducedMotion: false, finePointer: false },
+      { reducedMotion: true, finePointer: true },
+    ]) {
+      cleanup()
+      addListenerSpy.mockClear()
+      stubMedia(media)
+      vi.spyOn(clientModule.api, 'get').mockResolvedValue({ schemas: mockSchemas })
+      const view = renderAssessment('/assessments/heart')
+      await screen.findByRole('heading', { name: 'Cardiovascular assessment' })
+      const gatedBanner = view.container.querySelector('.assessment-banner')
+      const hasMoveListener = addListenerSpy.mock.calls.some(
+        ([type], index) => type === 'pointermove' && addListenerSpy.mock.contexts[index] === gatedBanner
+      )
+      expect(hasMoveListener).toBe(false)
+    }
   })
 })

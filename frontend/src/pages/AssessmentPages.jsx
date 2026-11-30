@@ -490,12 +490,11 @@ function AssessmentForm({ module }) {
   const [loadingSchema, setLoadingSchema] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const formRef = useRef(null)
-  const bannerRef = useRef(null)
   const stepHeadingRef = useRef(null)
   const submitErrorRef = useRef(null)
   const navigate = useNavigate()
   const hasCardiacMotion = module === 'cardiovascular'
-  const { pointerX, pointerY, reducedMotion } = useHeartbeatMotionState(bannerRef, hasCardiacMotion)
+  const { pointerX, pointerY, reducedMotion, ref: bannerRef } = useHeartbeatMotionState(undefined, hasCardiacMotion)
 
   useEffect(() => {
     let active = true

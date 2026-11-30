@@ -170,6 +170,22 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
 
   const schemas = await currentSchemas(page)
   await page.goto('/assessments/heart')
+  const heartBanner = page.locator('.assessment-banner')
+  await expect(heartBanner).toBeVisible()
+  const heartBannerBox = await heartBanner.boundingBox()
+  const heartGlow = heartBanner.locator('.ecg-pointer-glow')
+  await page.mouse.move(1, 1)
+  await page.mouse.move(heartBannerBox.x + heartBannerBox.width * 0.18, heartBannerBox.y + heartBannerBox.height * 0.2)
+  const heartGlowStart = await heartGlow.boundingBox()
+  await page.mouse.move(heartBannerBox.x + heartBannerBox.width * 0.84, heartBannerBox.y + heartBannerBox.height * 0.82)
+  await expect
+    .poll(async () => {
+      const position = await heartGlow.boundingBox()
+      return Math.hypot(position.x - heartGlowStart.x, position.y - heartGlowStart.y)
+    })
+    .toBeGreaterThan(8)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.screenshot({ path: testInfo.outputPath('heart-assessment-pointer.png'), fullPage: true })
   await fillSchema(page, schemas.schemas.cardiovascular, { age_years: 52, height: 168, weight: 76, ap_hi: 132, ap_lo: 84, cholesterol: 2, gluc: 1, gender: 2, smoke: 0, alco: 0, active: 1 })
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
