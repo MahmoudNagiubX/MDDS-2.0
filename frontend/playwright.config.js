@@ -6,6 +6,8 @@ const frontendDir = path.dirname(fileURLToPath(import.meta.url))
 const projectRoot = path.resolve(frontendDir, '..')
 const python = path.join(projectRoot, '.venv-training', 'Scripts', 'python.exe')
 const backendScript = path.join(projectRoot, 'scripts', 'phase09_browser_test_server.py')
+const backendPort = process.env.MDDS_E2E_BACKEND_PORT || '5000'
+const frontendPort = process.env.MDDS_E2E_FRONTEND_PORT || '5173'
 
 export default defineConfig({
   testDir: './e2e',
@@ -16,7 +18,7 @@ export default defineConfig({
   reporter: 'list',
   outputDir: './test-results',
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: `http://127.0.0.1:${frontendPort}`,
     browserName: 'chromium',
     viewport: { width: 1440, height: 960 },
     trace: 'retain-on-failure',
@@ -25,16 +27,22 @@ export default defineConfig({
     {
       command: `"${python}" "${backendScript}"`,
       cwd: projectRoot,
-      url: 'http://127.0.0.1:5000/api/health',
+      url: `http://127.0.0.1:${backendPort}/api/health`,
+      env: { ...process.env, MDDS_E2E_BACKEND_PORT: backendPort },
       timeout: 60_000,
       reuseExistingServer: false,
       stdout: 'pipe',
       stderr: 'pipe',
     },
     {
-      command: 'npm run dev -- --host 127.0.0.1 --port 5173 --bypass-lock',
+      command: `npm run dev -- --host 127.0.0.1 --port ${frontendPort} --bypass-lock`,
       cwd: frontendDir,
-      url: 'http://127.0.0.1:5173/',
+      url: `http://127.0.0.1:${frontendPort}/`,
+      env: {
+        ...process.env,
+        MDDS_E2E_BACKEND_PORT: backendPort,
+        MDDS_E2E_FRONTEND_PORT: frontendPort,
+      },
       timeout: 30_000,
       reuseExistingServer: false,
       stdout: 'pipe',

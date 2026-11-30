@@ -18,6 +18,7 @@ def main() -> None:
     # Browser tests must not read the developer's .env or use the normal database.
     app_module.load_dotenv = lambda *_args, **_kwargs: False
     os.environ.pop("GROQ_API_KEY", None)
+    port = int(os.environ.get("MDDS_E2E_BACKEND_PORT", "5000"))
     with tempfile.TemporaryDirectory(prefix="mdds-phase09-browser-") as temporary:
         root = Path(temporary)
         app = create_app({
@@ -26,7 +27,7 @@ def main() -> None:
             "INSTANCE_PATH": root / "instance",
             "TESTING": False,
         })
-        app.run(host="127.0.0.1", port=5000, debug=False, use_reloader=False, threaded=True)
+        app.run(host="127.0.0.1", port=port, debug=False, use_reloader=False, threaded=True, load_dotenv=False)
 
 
 if __name__ == "__main__":
