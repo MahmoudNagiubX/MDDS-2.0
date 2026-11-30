@@ -93,14 +93,16 @@
 
   --indigo: #4E5174;
   --indigo-soft: #E6E8F5;
+  --indigo-text: var(--indigo);
+  --indigo-border: color-mix(in srgb, var(--brand-lavender) 55%, var(--line));
 
   --focus-color: #4E5174;
   --focus: 0 0 0 3px rgba(78, 81, 116, .24);
 
   --success: #166534;
   --success-soft: #E7F5EC;
-  --warning: #92400E;
-  --warning-soft: #FDF3E1;
+  --warning: var(--brand-wine);
+  --warning-soft: color-mix(in srgb, var(--brand-wine) 8%, var(--surface));
   --danger: #9F1239;
   --danger-soft: #FDECEF;
   --info: #334E9B;
@@ -163,14 +165,16 @@
 
   --indigo: #959EC9;
   --indigo-soft: #2E3052;
+  --indigo-text: color-mix(in srgb, var(--brand-lavender) 55%, var(--text));
+  --indigo-border: color-mix(in srgb, var(--brand-lavender) 35%, var(--border));
 
   --focus-color: #C0B9FF;
   --focus: 0 0 0 3px rgba(192, 185, 255, .30);
 
   --success: #86EFAC;
   --success-soft: #173327;
-  --warning: #FCD34D;
-  --warning-soft: #3A2E14;
+  --warning: var(--accent-text);
+  --warning-soft: color-mix(in srgb, var(--brand-wine) 26%, var(--surface));
   --danger: #FDA4AF;
   --danger-soft: #3E1D29;
   --info: #B4C5FF;

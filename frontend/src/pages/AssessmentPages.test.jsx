@@ -268,10 +268,9 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.queryByText(/0=no, 1=yes/i)).toBeNull()
     expect(screen.queryByText('Measured height')).toBeNull()
     expect(screen.queryByText(/Submitting saves this assessment/i)).toBeNull()
-    // Genuine clarifying hint preserved
+    // Genuine clarifying hint preserved; form model/dataset disclosure removed
     expect(screen.getByText('A category from your last test, not a lab value.')).toBeInTheDocument()
-    // Collapsed schema details present
-    expect(screen.getByText('Model & dataset details')).toBeInTheDocument()
+    expect(screen.queryByText('Model & dataset details')).toBeNull()
 
     // Empty submit -> meaningful client validation & aria-invalid
     fireEvent.click(screen.getByRole('button', { name: /Run assessment/i }))
@@ -346,11 +345,13 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getAllByText('26.9 kg/m²').length).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('Derived on server')).toBeInTheDocument()
 
-    // Full model version not repeated at top or inside main card; provenance collapsed under single disclosure
-    expect(screen.getByText('Model details & provenance')).toBeInTheDocument()
+    // Concise clinician next step kept; raw limitations and provenance disclosure removed
+    expect(screen.getByText('Share this output with a clinician.')).toBeInTheDocument()
+    expect(screen.queryByText('Model details & provenance')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Limitations' })).toBeNull()
   })
 
-  it('renders diabetes three-group layout and accepts decimal BMI', async () => {
+  it('navigates diabetes three-step form, retains values across steps, validates step fields, and sends exact 21 schema features', async () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ schemas: mockSchemas })
     const postSpy = vi.spyOn(clientModule.api, 'post').mockResolvedValue({
       assessment: { id: 'diab-1' },
@@ -359,9 +360,15 @@ describe('AssessmentPages (Milestone 3)', () => {
     const { container } = renderAssessment('/assessments/diabetes')
 
     await screen.findByRole('heading', { name: 'Diabetes screening' })
-    expect(screen.getByText('Profile')).toBeInTheDocument()
-    expect(screen.getByText('Health history')).toBeInTheDocument()
-    expect(screen.getByText('Lifestyle & access')).toBeInTheDocument()
+    expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Profile/ })).toHaveAttribute('aria-current', 'step')
+    expect(screen.getByRole('button', { name: /Health history/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Lifestyle & access/ })).toBeInTheDocument()
+
+    const firstFieldset = container.querySelector('fieldset')
+    expect(firstFieldset.firstElementChild.tagName).toBe('LEGEND')
+    expect(firstFieldset.firstElementChild).toHaveTextContent('Profile')
+
     expect(
       screen.getByText('Select the source age band (1 = 18–24, 13 = 80 or older). This is not a literal age.')
     ).toBeInTheDocument()
@@ -372,27 +379,90 @@ describe('AssessmentPages (Milestone 3)', () => {
       screen.getByText('Source household income band, from 1 (under $10,000) to 8 ($75,000 or more).')
     ).toBeInTheDocument()
 
+    // Trying to advance with incomplete required Step 1 fields stops on Step 1
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()
+    expect(container.querySelector('[aria-invalid="true"]')).not.toBeNull()
+    expect(postSpy).not.toHaveBeenCalled()
+
+    // Step 1: Profile
+    fireEvent.click(container.querySelector('[data-field="Sex"] button'))
+    fireEvent.change(container.querySelector('select[name="Age"]'), { target: { value: '8' } })
+    fireEvent.change(container.querySelector('input[name="BMI"]'), { target: { value: '29.4' } })
+    fireEvent.change(container.querySelector('select[name="Education"]'), { target: { value: '5' } })
+    fireEvent.change(container.querySelector('select[name="Income"]'), { target: { value: '6' } })
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+
+    // Step 2: Health history
+    expect(screen.getByText('Step 2 of 3')).toBeInTheDocument()
+    expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
+    expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Health history')
+
     for (const seg of container.querySelectorAll('[data-field]')) {
       fireEvent.click(seg.querySelector('button'))
     }
-    fireEvent.change(container.querySelector('select[name="Age"]'), { target: { value: '8' } })
-    fireEvent.change(container.querySelector('select[name="Education"]'), { target: { value: '5' } })
-    fireEvent.change(container.querySelector('select[name="Income"]'), { target: { value: '6' } })
     fireEvent.change(container.querySelector('select[name="GenHlth"]'), { target: { value: '3' } })
-    fireEvent.change(container.querySelector('input[name="BMI"]'), { target: { value: '29.4' } })
     fireEvent.change(container.querySelector('input[name="MentHlth"]'), { target: { value: '2' } })
     fireEvent.change(container.querySelector('input[name="PhysHlth"]'), { target: { value: '1' } })
+
+    // Navigate Back to Step 1 and verify earlier values are retained
+    fireEvent.click(screen.getByRole('button', { name: /Back/i }))
+    expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()
+    expect(container.querySelector('input[name="BMI"]')).toHaveValue(29.4)
+    expect(container.querySelector('select[name="Age"]')).toHaveValue('8')
+    expect(container.querySelector('[data-field="Sex"] [data-value="0"]')).toHaveAttribute('aria-pressed', 'true')
+
+    // Return to Step 2 and verify Step 2 values were also retained
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    expect(screen.getByText('Step 2 of 3')).toBeInTheDocument()
+    expect(container.querySelector('select[name="GenHlth"]')).toHaveValue('3')
+    expect(container.querySelector('input[name="MentHlth"]')).toHaveValue(2)
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+
+    // Step 3: Lifestyle & access
+    expect(screen.getByText('Step 3 of 3')).toBeInTheDocument()
+    expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
+    expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Lifestyle & access')
+
+    for (const seg of container.querySelectorAll('[data-field]')) {
+      fireEvent.click(seg.querySelector('button'))
+    }
 
     fireEvent.click(screen.getByRole('button', { name: /Run assessment/i }))
 
     await waitFor(() => expect(postSpy).toHaveBeenCalled())
-    const [, sentPayload] = postSpy.mock.calls[0]
+    const [endpoint, sentPayload] = postSpy.mock.calls[0]
+    expect(endpoint).toBe('/assessments/diabetes')
+    const expectedDiabetesKeys = [
+      'HighBP',
+      'HighChol',
+      'CholCheck',
+      'BMI',
+      'Smoker',
+      'Stroke',
+      'HeartDiseaseorAttack',
+      'PhysActivity',
+      'Fruits',
+      'Veggies',
+      'HvyAlcoholConsump',
+      'AnyHealthcare',
+      'NoDocbcCost',
+      'GenHlth',
+      'MentHlth',
+      'PhysHlth',
+      'DiffWalk',
+      'Sex',
+      'Age',
+      'Education',
+      'Income',
+    ]
+    expect(Object.keys(sentPayload).sort()).toEqual([...expectedDiabetesKeys].sort())
     expect(sentPayload.BMI).toBe(29.4)
     expect(sentPayload.Age).toBe(8)
     expect(sentPayload.Sex).toBe(0)
   })
 
-  it('enforces kidney 12-of-24 rule, omits missing_value_policy, preserves source-unit-unspecified labels, allows deselecting optional toggles, and sends null for omitted fields', async () => {
+  it('navigates kidney four-step form, retains values, removes duplicate completeness note, enforces 12-of-24 rule, allows deselecting optional toggles, and sends null for omitted fields', async () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ schemas: mockSchemas })
     const postSpy = vi.spyOn(clientModule.api, 'post').mockResolvedValue({
       assessment: { id: 'kid-1' },
@@ -402,37 +472,77 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     await screen.findByRole('heading', { name: 'Kidney health assessment' })
     expect(screen.queryByText(/Keep NaN for CatBoost/i)).toBeNull()
-    expect(screen.getByText(/Serum creatinine \(source unit not specified\)/)).toBeInTheDocument()
+    expect(container.querySelector('.completeness-note')).toBeNull()
+    expect(screen.getByText('Step 1 of 4')).toBeInTheDocument()
+    expect(screen.getByText('0 of 24 supplied · min 12')).toBeInTheDocument()
+    expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
+    expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Profile & vitals')
 
-    const submitBtn = screen.getByRole('button', { name: /Run assessment/i })
-    expect(submitBtn).toBeDisabled()
-    expect(screen.getByText(/0 of 24 inputs supplied/)).toBeInTheDocument()
-
-    const rbcNormal = container.querySelector('[data-field="rbc"] [data-value="normal"]')
-    fireEvent.click(rbcNormal)
-    expect(screen.getByText(/1 of 24 inputs supplied/)).toBeInTheDocument()
-    fireEvent.click(rbcNormal)
-    expect(screen.getByText(/0 of 24 inputs supplied/)).toBeInTheDocument()
-
+    // Step 1: Profile & vitals (2 inputs)
     fireEvent.change(container.querySelector('input[name="age"]'), { target: { value: '61' } })
     fireEvent.change(container.querySelector('input[name="bp"]'), { target: { value: '80' } })
+    expect(screen.getByText('2 of 24 supplied · min 12')).toBeInTheDocument()
+
+    // Advance to Step 2: Urine tests
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    expect(screen.getByText('Step 2 of 4')).toBeInTheDocument()
+    expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
+    expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Urine tests')
+
+    // Optional toggle can be selected and deselected
+    const rbcNormal = container.querySelector('[data-field="rbc"] [data-value="normal"]')
+    fireEvent.click(rbcNormal)
+    expect(screen.getByText('3 of 24 supplied · min 12')).toBeInTheDocument()
+    fireEvent.click(rbcNormal)
+    expect(screen.getByText('2 of 24 supplied · min 12')).toBeInTheDocument()
+
     fireEvent.change(container.querySelector('select[name="sg"]'), { target: { value: '1.015' } })
     fireEvent.change(container.querySelector('select[name="al"]'), { target: { value: '2' } })
+    expect(screen.getByText('4 of 24 supplied · min 12')).toBeInTheDocument()
+
+    // Advance to Step 3: Blood tests
+    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    expect(screen.getByText('Step 3 of 4')).toBeInTheDocument()
+    expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
+    expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Blood tests')
+    expect(screen.getByText(/Serum creatinine \(source unit not specified\)/)).toBeInTheDocument()
+
     fireEvent.change(container.querySelector('input[name="sc"]'), { target: { value: '2.4' } })
     fireEvent.change(container.querySelector('input[name="bu"]'), { target: { value: '58' } })
     fireEvent.change(container.querySelector('input[name="hemo"]'), { target: { value: '10.8' } })
+    expect(screen.getByText('7 of 24 supplied · min 12')).toBeInTheDocument()
+
+    // Navigate Back to Step 1 and verify earlier inputs were retained, then return to Step 4
+    fireEvent.click(screen.getByRole('button', { name: /Profile & vitals/i }))
+    expect(screen.getByText('Step 1 of 4')).toBeInTheDocument()
+    expect(container.querySelector('input[name="age"]')).toHaveValue(61)
+    expect(container.querySelector('input[name="bp"]')).toHaveValue(80)
+    fireEvent.click(screen.getByRole('button', { name: /Medical history/i }))
+
+    // Step 4: Medical history — 11 inputs disable submit; 12th enables submit
+    expect(screen.getByText('Step 4 of 4')).toBeInTheDocument()
+    expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
+    expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Medical history')
+
+    const submitBtn = screen.getByRole('button', { name: /Run assessment/i })
+    expect(submitBtn).toBeDisabled()
+
     fireEvent.click(container.querySelector('[data-field="htn"] [data-value="yes"]'))
     fireEvent.click(container.querySelector('[data-field="dm"] [data-value="no"]'))
     fireEvent.click(container.querySelector('[data-field="cad"] [data-value="no"]'))
     fireEvent.click(container.querySelector('[data-field="appet"] [data-value="good"]'))
-    fireEvent.click(container.querySelector('[data-field="ane"] [data-value="yes"]'))
+    expect(screen.getByText('11 of 24 supplied · min 12')).toBeInTheDocument()
+    expect(submitBtn).toBeDisabled()
 
-    expect(screen.getByText(/12 of 24 inputs supplied/)).toBeInTheDocument()
+    fireEvent.click(container.querySelector('[data-field="ane"] [data-value="yes"]'))
+    expect(screen.getByText('12 of 24 supplied · min 12')).toBeInTheDocument()
     expect(submitBtn).not.toBeDisabled()
 
     fireEvent.click(submitBtn)
     await waitFor(() => expect(postSpy).toHaveBeenCalled())
-    const [, sentPayload] = postSpy.mock.calls[0]
+    const [endpoint, sentPayload] = postSpy.mock.calls[0]
+    expect(endpoint).toBe('/assessments/kidney')
+    expect(Object.keys(sentPayload).sort()).toEqual(mockSchemas.kidney.fields.map((f) => f.name).sort())
     expect(sentPayload.sc).toBe(2.4)
     expect(sentPayload.htn).toBe('yes')
     expect(sentPayload.sg).toBe('1.015')
@@ -450,7 +560,8 @@ describe('AssessmentPages (Milestone 3)', () => {
             status: 'indeterminate',
             created_at: '2026-11-12T11:05:00+00:00',
             model: { id: 'kidney-catboost', version: 'v1.0' },
-            inputs: { age: 61, bp: 80, sc: 2.4, sod: null },
+            inputs: { age: 61, bp: 80, sc: 2.4, sod: null, pot: '__MISSING__' },
+            input_completeness: { observed: 3, total: 24 },
             result: {
               classification: 'indeterminate',
               label: 'Indeterminate kidney screening',
@@ -477,6 +588,9 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.queryByText('0.000')).toBeNull()
     expect(screen.getByText('No explanation for this output')).toBeInTheDocument()
     expect(screen.getByText('3 of 24 provided')).toBeInTheDocument()
+    expect(screen.queryByText('Not provided')).toBeNull()
+    expect(screen.getByText('Ask whether an eGFR test is needed.')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Limitations' })).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: /Download report/i }))
     await waitFor(() => expect(downloadSpy).toHaveBeenCalledWith('kid-ind'))

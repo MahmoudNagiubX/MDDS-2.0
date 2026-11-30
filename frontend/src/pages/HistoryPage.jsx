@@ -87,10 +87,10 @@ function summaryFor(item) {
 function statusMeta(item) {
   const classification = item.result?.classification
   if (item.status === 'indeterminate' || classification === 'indeterminate') {
-    return { label: 'Indeterminate', tone: 'warning' }
+    return { label: 'Indeterminate', tone: 'indigo' }
   }
-  if (item.status === 'partial') return { label: 'Partial', tone: 'warning' }
-  if (item.status === 'failed' || classification === 'failed') return { label: 'Failed', tone: 'warning' }
+  if (item.status === 'partial') return { label: 'Partial', tone: 'indigo' }
+  if (item.status === 'failed' || classification === 'failed') return { label: 'Failed', tone: 'danger' }
   return { label: 'Completed', tone: 'info' }
 }
 

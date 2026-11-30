@@ -72,7 +72,7 @@ function StructuredResponse({ response }) {
   const urgent = isUrgentResponse(response)
   const unavailable = response.response_type === 'service_unavailable' || response.status === 'service_unavailable'
   const insufficient = response.response_type === 'insufficient_evidence'
-  const badgeTone = urgent || unavailable ? 'warning' : 'neutral'
+  const badgeTone = urgent ? 'danger' : unavailable ? 'indigo' : 'neutral'
   const badgeLabel = RESPONSE_TYPE_LABELS[response.response_type] || response.response_type?.replaceAll('_', ' ') || 'Response'
 
   return (
@@ -267,8 +267,8 @@ function ContextPanel({ consentEnabled, useContext }) {
       </dl>
 
       <p className="ctx-scope-note">
-        Context shares saved profile details and recent screening outputs only when both controls are on. Identifiers
-        and MRI images are excluded.
+        Shares profile and recent screening summaries only when both controls are on. Identifiers and MRI images are
+        excluded.
       </p>
 
       <Link to="/profile?tab=privacy" className="quiet-link">
@@ -398,7 +398,7 @@ export default function AssistantPage() {
               <h1>MDDS Medical Assistant</h1>
             </div>
             <div className="assistant-chat-controls">
-              <StatusBadge tone={assistantUnavailable ? 'warning' : 'neutral'}>{statusLabel}</StatusBadge>
+              <StatusBadge tone={assistantUnavailable ? 'indigo' : 'neutral'}>{statusLabel}</StatusBadge>
               <Button
                 type="button"
                 variant="ghost"
@@ -489,7 +489,7 @@ export default function AssistantPage() {
                 <span className="turn-consent-copy">
                   <label htmlFor={turnConsentId}>Allow saved profile and assessment context in this chat</label>
                   <small id={turnConsentHintId}>
-                    Starts off on page open; stays until toggled or reopened. MRI images excluded.
+                    Starts off on page open; MRI images excluded.
                   </small>
                 </span>
               </div>
@@ -534,7 +534,7 @@ export default function AssistantPage() {
                 disabled={busy}
               />
               <div className="composer-actions">
-                <span className="tnum">{text.length}/4000 · Avoid names and identifying details.</span>
+                <span className="tnum">{text.length}/4000</span>
                 <Button type="submit" loading={busy} disabled={!text.trim()} aria-label="Send message">
                   Send <Send size={15} aria-hidden="true" />
                 </Button>

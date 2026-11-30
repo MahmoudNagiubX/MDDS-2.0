@@ -6,7 +6,6 @@ import {
   ArrowRight,
   Brain,
   Check,
-  ChevronDown,
   CircleHelp,
   Download,
   Expand,
@@ -21,7 +20,7 @@ import {
   RefreshCw,
   RotateCcw,
   ScanLine,
-  ShieldAlert,
+  ShieldCheck,
   Trash2,
   Upload,
   X,
@@ -317,7 +316,6 @@ function BrainUpload() {
                     {formatFileSize(file.size)} · {formatImageType(file)}
                     {dimensions ? ` · ${dimensions.width} × ${dimensions.height} px` : ''}
                   </small>
-                  <p className="upload-preview-note">Preview stays in this browser until submitted.</p>
                   <div className="upload-preview-actions">
                     <Button
                       type="button"
@@ -408,38 +406,29 @@ function BrainUpload() {
               <li>
                 <Check size={16} aria-hidden="true" />
                 <span>
-                  <strong>Format:</strong> {formatsText}, one 2D slice (up to {maxMb} MB, minimum {minW} × {minH} px).
+                  <strong>Format:</strong> {formatsText}, single 2D slice (≥ {minW} × {minH} px, ≤ {maxMb} MB).
                 </span>
               </li>
               <li>
                 <Check size={16} aria-hidden="true" />
                 <span>
-                  <strong>Domain:</strong> 2D brain MRI of the kind used in training (BRISC-style MRI domain).
+                  <strong>Domain:</strong> 2D brain MRI slices only. Unsuitable images can still score, and a no-tumor
+                  output does not rule out disease.
                 </span>
               </li>
               <li className="is-unsupported">
                 <X size={16} aria-hidden="true" />
                 <span>
-                  <strong>Not supported:</strong> DICOM series, CT, X-ray, 3D volumes, or photos of screens.
+                  <strong>Not supported:</strong> DICOM, CT, X-ray, 3D volumes, or screen photos.
+                </span>
+              </li>
+              <li className="is-privacy">
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span>
+                  <strong>Privacy:</strong> Remove identifying names or hospital marks before upload.
                 </span>
               </li>
             </ul>
-
-            <Notice tone="warning">
-              <strong>A readable image isn’t proof of a valid MRI</strong>
-              <p className="notice-subcopy">
-                The models can produce confident-looking outputs for unsuitable images. Use scans from the supported
-                domain only. A no-tumor prediction does not rule out disease.
-              </p>
-            </Notice>
-
-            <p className="privacy-caption">
-              <ShieldAlert size={16} aria-hidden="true" />
-              <span>
-                Remove names, dates, and hospital marks before uploading. Images stay in private assessment storage and
-                are never sent to the assistant automatically.
-              </span>
-            </p>
           </Card>
         </aside>
       </div>
@@ -450,16 +439,11 @@ function BrainUpload() {
             <div className="analysis-pulse" aria-hidden="true">
               <Brain size={30} />
             </div>
-            <div className="eyebrow">LOCAL MODEL ANALYSIS</div>
-            <h2>Reading the image…</h2>
-            <p>
-              Model loading can take longer on the first request. Keep this page open while the private assessment is
-              created.
-            </p>
+            <h2>Analyzing MRI…</h2>
+            <p>First-time model load may take a moment. Keep this page open.</p>
             <div className="indeterminate-track" aria-hidden="true">
               <i />
             </div>
-            <small>This indicator is not a progress percentage.</small>
           </div>
         </div>
       )}
@@ -932,10 +916,7 @@ function BrainViewer({ assessmentId }) {
 
             <div className="viewer-footer">
               {activeView === 'original' && (
-                <p className="viewer-footer-note">
-                  Original image as supplied — no annotations. View/sequence labels appear only when scan metadata
-                  provides them.
-                </p>
+                <p className="viewer-footer-note">Original image as supplied — unannotated.</p>
               )}
 
               {activeView === 'segmentation_overlay' && (
@@ -964,9 +945,7 @@ function BrainViewer({ assessmentId }) {
                       <strong className="tnum">{currentOpacity}%</strong>
                     </label>
                   </div>
-                  <p className="viewer-footer-note">
-                    Model-predicted tumor-region visualization. It is not a ground-truth mask or clinical boundary.
-                  </p>
+                  <p className="viewer-footer-note">Model-predicted region — not a verified clinical boundary.</p>
                 </div>
               )}
 
@@ -979,9 +958,9 @@ function BrainViewer({ assessmentId }) {
                     </span>
                   </div>
                   <p className="viewer-footer-note">
-                    Thresholded mask output
+                    Binary mask output
                     {segmentation.threshold != null ? ` (${Number(segmentation.threshold).toFixed(2)})` : ''}, aligned
-                    to the submitted image dimensions.
+                    to submitted dimensions.
                   </p>
                 </div>
               )}
@@ -1012,10 +991,7 @@ function BrainViewer({ assessmentId }) {
                       <strong className="tnum">{currentOpacity}%</strong>
                     </label>
                   </div>
-                  <p className="viewer-footer-note">
-                    Shows regions influencing the classifier rather than the U-Net segmentation boundary or a confidence
-                    map.
-                  </p>
+                  <p className="viewer-footer-note">Classifier attention only — not a tumor boundary.</p>
                 </div>
               )}
 
@@ -1027,10 +1003,7 @@ function BrainViewer({ assessmentId }) {
                       Grad-CAM classifier attention heatmap (not segmentation)
                     </span>
                   </div>
-                  <p className="viewer-footer-note">
-                    Standalone classifier attention map rendered with the backend colormap; it is not a tumor
-                    segmentation mask.
-                  </p>
+                  <p className="viewer-footer-note">Classifier attention map — not a segmentation mask.</p>
                 </div>
               )}
             </div>
@@ -1041,7 +1014,7 @@ function BrainViewer({ assessmentId }) {
           <Card className="inspector-card">
             <div className="inspector-head">
               <div className="eyebrow">CLASSIFICATION</div>
-              {assessment.status === 'partial' && <StatusBadge tone="warning">Partial analysis</StatusBadge>}
+              {assessment.status === 'partial' && <StatusBadge tone="indigo">Partial analysis</StatusBadge>}
             </div>
 
             <h2 className="inspector-finding">{formatClassificationHeading(assessment.result?.predicted_class)}</h2>
@@ -1076,9 +1049,7 @@ function BrainViewer({ assessmentId }) {
                     )
                   })}
                 </ul>
-                <figcaption className="inspector-caption">
-                  Softmax scores across these four patterns sum to 1.
-                </figcaption>
+                <figcaption className="inspector-caption">Class scores sum to 1 across these four patterns.</figcaption>
               </figure>
             ) : (
               <p className="inspector-caption">Class score breakdown is unavailable for this assessment.</p>
@@ -1086,8 +1057,7 @@ function BrainViewer({ assessmentId }) {
 
             {isNoTumor && (
               <p className="inspector-caption">
-                “No tumor pattern” doesn’t mean the MRI is normal. It only covers the four patterns this model knows and
-                can’t exclude other conditions.
+                Covers these four patterns only; cannot rule out other conditions.
               </p>
             )}
           </Card>
@@ -1100,14 +1070,12 @@ function BrainViewer({ assessmentId }) {
                 <Notice tone="warning">
                   <strong>Segmentation hidden by policy</strong>
                   <p className="notice-subcopy">
-                    The classifier predicted “No tumor”, while segmentation output was present in assessment metadata.
-                    Segmentation overlays are disabled because absence-of-tumor segmentation is unvalidated.
+                    Classifier predicted “No tumor”, so segmentation overlays are disabled.
                   </p>
                 </Notice>
               ) : (
                 <p className="inspector-body">
-                  Segmentation is not run or displayed when the classifier predicts “No tumor”, because absence-of-tumor
-                  segmentation has not been validated.
+                  Segmentation is not displayed when the classifier predicts “No tumor”.
                 </p>
               )
             ) : segmentationAvailable && !hasSegMismatch ? (
@@ -1163,10 +1131,6 @@ function BrainViewer({ assessmentId }) {
 
             <dl className="inspector-meta-list">
               <div>
-                <dt>Classifier</dt>
-                <dd>{classifierName}</dd>
-              </div>
-              <div>
                 <dt>Grad-CAM</dt>
                 <dd>
                   <StatusBadge tone={gradcamAvailable && !hasCamMismatch ? 'success' : 'neutral'}>
@@ -1194,16 +1158,13 @@ function BrainViewer({ assessmentId }) {
               )}
             </dl>
 
-            <p className="inspector-caption">
-              No volume, dimensions, grade or stage can be derived from a single 2D image.
-            </p>
+            <p className="inspector-caption">2D slice only — no volume, size, grade, or stage.</p>
           </Card>
 
           <Card className="inspector-card">
             <div className="eyebrow">NEXT STEP</div>
             <p className="inspector-body">
-              Have a qualified clinician or radiologist review the original scan and report. Research output only — not
-              a clinical diagnosis.
+              Review the original scan and report with a qualified clinician. Not a clinical diagnosis.
             </p>
             <div className="inspector-actions">
               <Button variant="primary" loading={reportBusy} onClick={downloadReport}>
@@ -1222,49 +1183,8 @@ function BrainViewer({ assessmentId }) {
 
       <div className="viewer-below-fold">
         <p className="viewer-keyboard-hint">
-          Keyboard (focus the image): 1–5 switch views, + / − zoom, arrows pan, 0 resets. Mouse wheel zooms; drag pans
-          when zoomed.
+          Keys (focus image): 1–5 views · +/− zoom · arrows pan · 0 reset.
         </p>
-
-        {assessment.limitations?.length > 0 && (
-          <details className="model-details-disclosure">
-            <summary>
-              <span>Model details &amp; limitations</span>
-              <ChevronDown size={16} aria-hidden="true" />
-            </summary>
-            <div className="model-details-body">
-              <dl className="model-details-kv">
-                <div>
-                  <dt>Classifier model</dt>
-                  <dd>{assessment.model?.id || classifierName}</dd>
-                </div>
-                {assessment.model?.version && (
-                  <div>
-                    <dt>Classifier version</dt>
-                    <dd>{assessment.model.version}</dd>
-                  </div>
-                )}
-                {segmentation.model?.id && (
-                  <div>
-                    <dt>Segmentation model</dt>
-                    <dd>{segmentation.model.id}</dd>
-                  </div>
-                )}
-                {segmentation.model?.version && (
-                  <div>
-                    <dt>Segmentation version</dt>
-                    <dd>{segmentation.model.version}</dd>
-                  </div>
-                )}
-              </dl>
-              <ul className="model-details-list">
-                {assessment.limitations.map((item, index) => (
-                  <li key={index}>{item}</li>
-                ))}
-              </ul>
-            </div>
-          </details>
-        )}
       </div>
     </MotionPage>
   )

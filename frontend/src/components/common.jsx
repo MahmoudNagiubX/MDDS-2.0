@@ -1,7 +1,7 @@
 import { cloneElement, useEffect, useId, useRef } from 'react'
 import { Link } from 'react-router'
 import { motion } from 'motion/react'
-import { AlertCircle, Check, LoaderCircle, Moon, Sun, X } from 'lucide-react'
+import { AlertCircle, Check, Info, LoaderCircle, Moon, Sun, X } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
 import { usePrefersReducedMotion } from './HeartbeatVisual'
 
@@ -109,10 +109,11 @@ export function InlineError({ children }) {
 }
 
 export function Notice({ children, tone = 'info' }) {
+  const Icon = tone === 'success' ? Check : tone === 'warning' || tone === 'danger' ? AlertCircle : Info
   return (
     <div className={`notice notice-${tone}`}>
       <span className="notice-mark" aria-hidden="true">
-        {tone === 'success' ? <Check size={16} /> : <AlertCircle size={16} />}
+        <Icon size={16} />
       </span>
       <div>{children}</div>
     </div>

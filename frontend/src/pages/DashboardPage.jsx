@@ -193,7 +193,6 @@ export default function DashboardPage() {
                   </Link>
                 )}
               </div>
-              <p className="organ-stage-note">Generic illustration — not a model of your body.</p>
             </div>
           </div>
         </div>
@@ -297,7 +296,7 @@ export default function DashboardPage() {
                     <time className="recent-date tnum" dateTime={item.created_at}>
                       {formatDate(item.created_at, true)}
                     </time>
-                    <StatusBadge tone={isComplete ? 'success' : 'warning'}>
+                    <StatusBadge tone={isComplete ? 'success' : 'indigo'}>
                       {isComplete ? 'Completed' : 'Partial'}
                     </StatusBadge>
                     <span className="recent-open">
@@ -310,10 +309,6 @@ export default function DashboardPage() {
           </ul>
         )}
       </Card>
-
-      <p className="dashboard-disclaimer">
-        Model results are educational screening outputs, not diagnoses. Entered values only; MDDS does not read live vitals.
-      </p>
     </MotionPage>
   )
 }
