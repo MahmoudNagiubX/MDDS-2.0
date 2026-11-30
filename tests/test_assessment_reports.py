@@ -118,7 +118,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Indeterminate - output withheld"
+    assert heading == "Screening result is uncertain"
     assert not positive
 
     heading, _, positive = service._finding_summary(
@@ -132,7 +132,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Indeterminate - output withheld"
+    assert heading == "Screening result is uncertain"
     assert not positive
 
     heading, _, positive = service._finding_summary(
@@ -146,7 +146,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "No CKD dataset label predicted"
+    assert heading == "No kidney screening pattern noted"
     assert not positive
 
     heading, _, positive = service._finding_summary(
@@ -161,11 +161,11 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Glioma pattern predicted"
+    assert heading == "Possible glioma-like pattern noted on this MRI slice"
     assert positive
 
 
-def test_brain_report_uses_top_level_empty_mask_status():
+def test_brain_report_uses_top_level_empty_mask_status_without_technical_metrics():
     service = ReportService()
     assessment = {
         "module": "brain",
@@ -186,9 +186,209 @@ def test_brain_report_uses_top_level_empty_mask_status():
     }
     story = service._build_brain_story(assessment, {}, 500, service._styles())
     text = " ".join(_paragraph_texts(story))
-    assert "Empty mask (no region highlighted)" in text
-    assert "0 pixels" in text
-    assert "threshold 0.30" in text
+    assert "No region highlighted" in text
+    assert "An empty highlight does not rule out disease" in text
+    assert "0.30" not in text
+    assert "0 pixels" not in text
+    assert "U-Net" not in text
+    assert "EfficientNet" not in text
+
+
+def test_report_uses_patient_interpretation_and_omits_scores_thresholds_and_shap():
+    service = ReportService()
+    assessment = {
+        "id": "cardio-pi-1234",
+        "module": "cardiovascular",
+        "status": "complete",
+        "created_at": "2026-11-30T12:00:00+00:00",
+        "inputs": {"age_years": 52, "ap_hi": 144, "ap_lo": 92},
+        "result": {"classification": "screen_positive", "model_score": 0.742, "decision_threshold": 0.3737},
+        "explanation": {"features": [{"name": "ap_hi", "contribution": 0.285}]},
+        "patient_interpretation": {
+            "state": "screening_finding",
+            "main_finding": "Cardiovascular check flagged for doctor follow-up",
+            "what_it_means": "Your blood pressure and health details matched a screening pattern worth discussing.",
+            "what_to_do_next": ["Share your recent blood pressure readings with your doctor."],
+            "important_note": "This summary is not a medical diagnosis.",
+        },
+    }
+    summary_story = service._build_summary_and_steps(
+        service._resolve_patient_interpretation(assessment),
+        500,
+        service._styles(),
+    )
+    summary_text = " ".join(_paragraph_texts(summary_story))
+    assert "Cardiovascular check flagged for doctor follow-up" in summary_text
+    assert "Your blood pressure and health details matched a screening pattern worth discussing." in summary_text
+    assert "Share your recent blood pressure readings with your doctor." in summary_text
+    assert "0.742" not in summary_text
+    assert "0.3737" not in summary_text
+    assert "0.285" not in summary_text
+    assert "SHAP" not in summary_text
+
+    # Restricted MRI patient_interpretation state omits confident tumor class in PDF summary
+    brain_disagree = {
+        "id": "brain-pi-disagree",
+        "module": "brain",
+        "status": "complete",
+        "created_at": "2026-11-30T12:00:00+00:00",
+        "result": {"predicted_class": "glioma", "model_score": 0.61},
+        "patient_interpretation": {
+            "state": "disagreement",
+            "main_finding": "Automated MRI checks gave mixed signals",
+            "what_it_means": "Automated checks did not agree clearly on this slice.",
+            "what_to_do_next": ["Have a radiologist review the full MRI scan."],
+            "important_note": "Only a specialist can interpret your MRI scan.",
+        },
+    }
+    brain_summary_text = " ".join(
+        _paragraph_texts(
+            service._build_summary_and_steps(
+                service._resolve_patient_interpretation(brain_disagree),
+                500,
+                service._styles(),
+            )
+        )
+    )
+    assert "Automated MRI checks gave mixed signals" in brain_summary_text
+    assert "glioma" not in brain_summary_text.lower()
+    assert "0.61" not in brain_summary_text
+
+
+def test_report_limitations_are_concise_and_conditional():
+    service = ReportService()
+    styles = service._styles()
+
+    # 1. Ordinary canonical tabular assessment with important_note=None omits repeated generic card
+    tabular_plain = {
+        "id": "cardio-plain-1",
+        "module": "cardiovascular",
+        "status": "complete",
+        "result": {"classification": "screen_positive", "model_score": 0.72, "decision_threshold": 0.5},
+        "patient_interpretation": {
+            "state": "screening_finding",
+            "main_finding": "Cardiovascular screening finding noted",
+            "what_it_means": "Review blood pressure with your clinician. Screening is not a diagnosis.",
+            "what_to_do_next": ["Share readings at your appointment."],
+            "important_note": None,
+        },
+    }
+    assert service._build_limitations_card(
+        "cardiovascular",
+        tabular_plain,
+        service._resolve_patient_interpretation(tabular_plain),
+        500,
+        styles,
+    ) is None
+
+    # Legacy ordinary tabular assessment also omits repeated generic disclaimer card
+    tabular_legacy = {
+        "id": "diab-legacy-1",
+        "module": "diabetes",
+        "status": "complete",
+        "result": {"classification": "screen_negative", "model_score": 0.2, "decision_threshold": 0.5},
+    }
+    assert service._build_limitations_card(
+        "diabetes",
+        tabular_legacy,
+        service._resolve_patient_interpretation(tabular_legacy),
+        500,
+        styles,
+    ) is None
+
+    # 2. Canonical important_note is preserved concisely without appending generic boilerplate
+    tabular_with_note = {
+        "id": "kidney-note-1",
+        "module": "kidney",
+        "status": "complete",
+        "patient_interpretation": {
+            "state": "screening_finding",
+            "main_finding": "Kidney health screening finding noted",
+            "what_it_means": "Discuss lab trends with your doctor.",
+            "what_to_do_next": ["Ask about eGFR testing."],
+            "important_note": "Ask a doctor to confirm with clinical eGFR and urine albumin tests.",
+        },
+    }
+    note_card = service._build_limitations_card(
+        "kidney",
+        tabular_with_note,
+        service._resolve_patient_interpretation(tabular_with_note),
+        500,
+        styles,
+    )
+    assert note_card is not None
+    note_text = " ".join(_paragraph_texts(note_card))
+    assert "Ask a doctor to confirm with clinical eGFR and urine albumin tests." in note_text
+    assert "informational only" not in note_text.lower()
+
+    # 3. Uncertain / poor_quality / unsupported results without important_note include a concise scope note
+    poor_quality_brain = {
+        "id": "brain-poor-1",
+        "module": "brain",
+        "status": "complete",
+        "patient_interpretation": {
+            "state": "poor_quality",
+            "main_finding": "Uploaded image quality is not suitable for reliable review",
+            "what_it_means": "Image blur prevented a clear screening check.",
+            "what_to_do_next": ["Submit a clearer 2D MRI slice."],
+            "important_note": None,
+        },
+    }
+    poor_card = service._build_limitations_card(
+        "brain",
+        poor_quality_brain,
+        service._resolve_patient_interpretation(poor_quality_brain),
+        500,
+        styles,
+    )
+    assert poor_card is not None
+    assert "quality" in " ".join(_paragraph_texts(poor_card)).lower()
+
+    # 4. MRI disagreement and empty mask preserve clinically meaningful limitations
+    empty_mask_brain = {
+        "id": "brain-empty-1",
+        "module": "brain",
+        "status": "complete",
+        "segmentation": {"status": "empty_mask", "mask_pixel_count": 0},
+        "patient_interpretation": {
+            "state": "screening_finding",
+            "main_finding": "Automated MRI screening finding noted",
+            "what_it_means": "Have a radiologist review your original scan.",
+            "what_to_do_next": ["Share the scan study with your doctor."],
+            "important_note": None,
+        },
+    }
+    empty_card = service._build_limitations_card(
+        "brain",
+        empty_mask_brain,
+        service._resolve_patient_interpretation(empty_mask_brain),
+        500,
+        styles,
+    )
+    assert empty_card is not None
+    assert "empty highlight does not rule out" in " ".join(_paragraph_texts(empty_card)).lower()
+
+    disagree_brain = {
+        "id": "brain-disagree-1",
+        "module": "brain",
+        "status": "complete",
+        "patient_interpretation": {
+            "state": "disagreement",
+            "main_finding": "Automated MRI checks gave mixed signals",
+            "what_it_means": "Checks did not agree on this slice.",
+            "what_to_do_next": ["Consult a radiologist."],
+            "important_note": None,
+        },
+    }
+    disagree_card = service._build_limitations_card(
+        "brain",
+        disagree_brain,
+        service._resolve_patient_interpretation(disagree_brain),
+        500,
+        styles,
+    )
+    assert disagree_card is not None
+    assert "disagreed" in " ".join(_paragraph_texts(disagree_card)).lower()
 
 
 def test_modern_reports_generate_valid_pdf_documents_for_all_modules(tmp_path):
@@ -236,8 +436,10 @@ def test_modern_reports_generate_valid_pdf_documents_for_all_modules(tmp_path):
 
     original = tmp_path / "original.png"
     gradcam = tmp_path / "gradcam.png"
+    seg = tmp_path / "seg.png"
     Image.new("RGB", (512, 384), (128, 128, 128)).save(original)
     Image.new("RGB", (512, 384), (170, 70, 70)).save(gradcam)
+    Image.new("RGB", (512, 384), (200, 60, 60)).save(seg)
     brain_data = service.generate_assessment_report(
         {
             **common,
@@ -250,10 +452,10 @@ def test_modern_reports_generate_valid_pdf_documents_for_all_modules(tmp_path):
                 "class_scores": {"glioma": 0.9, "meningioma": 0.05, "pituitary": 0.03, "no_tumor": 0.02},
                 "image": {"width": 512, "height": 384},
             },
-            "segmentation": {"status": "empty_mask", "threshold": 0.3, "mask_pixel_count": 0},
+            "segmentation": {"status": "available", "threshold": 0.3, "mask_pixel_count": 420},
             "explanation": {"status": "available"},
         },
-        {"original": str(original), "gradcam_overlay": str(gradcam)},
+        {"original": str(original), "gradcam_overlay": str(gradcam), "segmentation_overlay": str(seg)},
     ).getvalue()
     assert brain_data.startswith(b"%PDF-")
     assert brain_data.rstrip().endswith(b"%%EOF")

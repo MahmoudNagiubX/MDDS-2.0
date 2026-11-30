@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from io import BytesIO
 import math
+import re
 from typing import Any, Dict, Optional
 from xml.sax.saxutils import escape
 
@@ -24,10 +25,8 @@ _CRIMSON = colors.HexColor("#EF233C")
 _DEEP_RED = colors.HexColor("#D90429")
 _INDIGO = colors.HexColor("#4E5174")
 _SLATE = colors.HexColor("#8D99AE")
-_LAVENDER = colors.HexColor("#959EC9")
 _TEXT_MUTED = colors.HexColor("#59647B")
 _BORDER = colors.HexColor("#D1D8E3")
-_BORDER_STRONG = colors.HexColor("#B9C2D3")
 _SURFACE = colors.HexColor("#FFFFFF")
 _SURFACE_RAISED = colors.HexColor("#F8FAFC")
 _SURFACE_SUBTLE = colors.HexColor("#EDF2F4")
@@ -36,7 +35,35 @@ _ACCENT_BORDER = colors.HexColor("#F2B8C3")
 _ACCENT_TEXT = colors.HexColor("#A1021F")
 _INDIGO_SOFT = colors.HexColor("#E6E8F5")
 _INDIGO_BORDER = colors.HexColor("#C2C8E4")
+_SUCCESS_TEXT = colors.HexColor("#166534")
+_SUCCESS_SOFT = colors.HexColor("#E7F5EC")
+_SUCCESS_BORDER = colors.HexColor("#B7DEC5")
 _VIEWER_BG = colors.HexColor("#101118")
+
+_INTERPRETATION_STATES = {
+    "screening_finding",
+    "no_pattern_detected",
+    "uncertain",
+    "disagreement",
+    "unsupported",
+    "poor_quality",
+}
+
+_RESTRICTED_BRAIN_STATES = {"disagreement", "uncertain", "unsupported", "poor_quality"}
+
+_STATE_META = {
+    "screening_finding": ("SCREENING FINDING", _ACCENT_SOFT, _ACCENT_BORDER, _ACCENT_TEXT),
+    "no_pattern_detected": ("NO PATTERN DETECTED", _SUCCESS_SOFT, _SUCCESS_BORDER, _SUCCESS_TEXT),
+    "uncertain": ("UNCERTAIN RESULT", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
+    "disagreement": ("MIXED SIGNALS - NEEDS REVIEW", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
+    "unsupported": ("UNSUPPORTED INPUT", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
+    "poor_quality": ("INPUT QUALITY ISSUE", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
+}
+
+_TECHNICAL_JARGON_RE = re.compile(
+    r"\b(model[_\s]?score|threshold|softmax|shap|catboost|efficientnet|u-?net|resnet|roc-?auc|f1|calibrated|training|dataset|nan)\b|\b0\.\d{2,}\b",
+    re.IGNORECASE,
+)
 
 _DIABETES_AGE_BANDS = {
     1: "18–24",
@@ -108,8 +135,6 @@ _KIDNEY_SUMMARY_ORDER = (
     "al",
 )
 
-_DIABETES_HIDDEN_EXPLANATION_FIELDS = {"age", "sex", "education", "income"}
-
 _FIELD_LABELS = {
     "age_years": "Age",
     "gender": "Sex",
@@ -178,9 +203,22 @@ _BRAIN_CLASS_LABELS = {
     "no_tumor": "No tumor",
 }
 
+_BRAIN_LEGACY_FINDINGS = {
+    "glioma": "Possible glioma-like pattern noted on this MRI slice",
+    "meningioma": "Possible meningioma-like pattern noted on this MRI slice",
+    "pituitary": "Possible pituitary-region pattern noted on this MRI slice",
+    "no_tumor": "No tumor pattern detected on this MRI slice",
+}
+
+_BRAIN_PATTERN_PHRASE = {
+    "glioma": "a glioma-like",
+    "meningioma": "a meningioma-like",
+    "pituitary": "a pituitary-region",
+}
+
 
 def _finite_number(value: Any) -> float | None:
-    if value is None or value == "":
+    if value is None or value == "" or isinstance(value, bool):
         return None
     try:
         number = float(value)
@@ -227,6 +265,13 @@ def _pdf_text(value: Any) -> str:
         "\u2265": ">=",
         "\u2264": "<=",
         "\u2192": "->",
+        "\u2014": "-",
+        "\u2013": "-",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2022": "-",
         "\u202f": " ",
         "\u00a0": " ",
     }
@@ -237,6 +282,25 @@ def _pdf_text(value: Any) -> str:
 
 def _xml_text(value: Any) -> str:
     return escape(_pdf_text(value))
+
+
+def _clean_text(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _has_technical_jargon(text: str) -> bool:
+    return bool(_TECHNICAL_JARGON_RE.search(text))
+
+
+def _clean_next_steps(raw_steps: Any) -> list[str]:
+    if not isinstance(raw_steps, (list, tuple)):
+        return []
+    cleaned: list[str] = []
+    for item in raw_steps:
+        text = _clean_text(item)
+        if text and not _has_technical_jargon(text):
+            cleaned.append(text)
+    return cleaned
 
 
 def _is_missing(value: Any) -> bool:
@@ -384,7 +448,7 @@ class _MddsNumberedCanvas(canvas.Canvas):
 
         self.setFillColor(_TEXT_MUTED)
         self.setFont("Helvetica", 7.8)
-        self.drawString(left, 9.2 * mm, "MDDS 2.0")
+        self.drawString(left, 9.2 * mm, "MDDS 2.0 Patient Health Summary")
         page_label = f"Page {page_number} of {total_pages}"
         footer_right = f"ID {self._short_id}  |  {page_label}" if self._short_id else page_label
         self.drawRightString(right, 9.2 * mm, footer_right)
@@ -392,221 +456,8 @@ class _MddsNumberedCanvas(canvas.Canvas):
         self.restoreState()
 
 
-class _ScoreScaleFlowable(Flowable):
-    """Tasteful 0..1 operating-threshold bar for uncalibrated tabular scores."""
-
-    def __init__(self, score: float, threshold: float | None, positive: bool, width: float) -> None:
-        super().__init__()
-        self.score = min(1.0, max(0.0, float(score)))
-        self.threshold = float(threshold) if threshold is not None and 0.0 <= float(threshold) <= 1.0 else None
-        self.positive = positive
-        self.width = width
-        self.height = 36
-
-    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
-        self.width = min(self.width, availWidth)
-        return self.width, self.height
-
-    def draw(self) -> None:
-        c = self.canv
-        c.saveState()
-        pad_x = 4
-        track_w = max(80.0, self.width - 2 * pad_x)
-        track_y = 14.0
-        track_h = 7.0
-
-        c.setFillColor(_SURFACE_SUBTLE)
-        c.setStrokeColor(_BORDER)
-        c.setLineWidth(0.6)
-        c.roundRect(pad_x, track_y, track_w, track_h, 3.5, stroke=1, fill=1)
-
-        fill_w = max(3.0, self.score * track_w) if self.score > 0 else 0.0
-        if fill_w > 0:
-            c.setFillColor(_ACCENT_BORDER if self.positive else _INDIGO_BORDER)
-            c.roundRect(pad_x, track_y, fill_w, track_h, 3.5, stroke=0, fill=1)
-
-        if self.threshold is not None:
-            tx = pad_x + self.threshold * track_w
-            c.setStrokeColor(_DEEP_RED)
-            c.setLineWidth(1.4)
-            c.line(tx, track_y - 3.5, tx, track_y + track_h + 3.5)
-
-            c.setFillColor(_ACCENT_TEXT)
-            c.setFont("Helvetica-Bold", 7.5)
-            label = f"Operating threshold {self.threshold:.3f}"
-            label_x = max(pad_x + 48, min(pad_x + track_w - 48, tx))
-            c.drawCentredString(label_x, track_y + track_h + 6.5, label)
-
-        sx = pad_x + self.score * track_w
-        c.setFillColor(_MIDNIGHT)
-        c.setStrokeColor(_SURFACE)
-        c.setLineWidth(1.1)
-        c.circle(sx, track_y + track_h / 2.0, 4.6, stroke=1, fill=1)
-
-        c.setFillColor(_TEXT_MUTED)
-        c.setFont("Helvetica", 7.5)
-        c.drawString(pad_x, 2.5, "0.00")
-        c.drawRightString(pad_x + track_w, 2.5, "1.00")
-        c.restoreState()
-
-
-class _ShapChartFlowable(Flowable):
-    """Vector diverging horizontal bar chart for up to 5 true CatBoost SHAP features."""
-
-    def __init__(self, rows: list[dict[str, Any]], module: str, width: float) -> None:
-        super().__init__()
-        self.rows = rows[:5]
-        self.module = module
-        self.width = width
-        self.row_h = 24.0
-        self.top_legend_h = 18.0
-        self.bottom_caption_h = 16.0
-        self.height = self.top_legend_h + len(self.rows) * self.row_h + self.bottom_caption_h
-
-    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
-        self.width = min(self.width, availWidth)
-        return self.width, self.height
-
-    def draw(self) -> None:
-        c = self.canv
-        c.saveState()
-
-        ly = self.height - 11.0
-        c.setFillColor(_CRIMSON)
-        c.roundRect(0, ly, 8, 6, 1.5, stroke=0, fill=1)
-        c.setFillColor(_TEXT_MUTED)
-        c.setFont("Helvetica", 7.5)
-        c.drawString(12, ly + 0.5, "Pushed score up")
-
-        c.setFillColor(_INDIGO)
-        c.roundRect(100, ly, 8, 6, 1.5, stroke=0, fill=1)
-        c.setFillColor(_TEXT_MUTED)
-        c.drawString(112, ly + 0.5, "Pushed score down")
-
-        max_abs = max((abs(float(item.get("contribution") or 0.0)) for item in self.rows), default=0.0001)
-        max_abs = max(max_abs, 0.0001)
-
-        label_w = self.width * 0.45
-        bar_area_x = label_w + 6
-        bar_area_w = self.width * 0.38
-        val_x = self.width
-
-        zero_x = bar_area_x + bar_area_w / 2.0
-        half_w = (bar_area_w / 2.0) - 4
-
-        y_cursor = self.height - self.top_legend_h - self.row_h
-        for idx, item in enumerate(self.rows):
-            name = str(item.get("name") or "")
-            raw_label = _FIELD_LABELS.get(name) or item.get("display_name") or name.replace("_", " ").title()
-            label_text = _pdf_text(raw_label)
-            if len(label_text) > 30:
-                label_text = label_text[:28].rstrip() + "..."
-            val_str = _format_input_value(self.module, name, item.get("value")) if "value" in item else ""
-            if len(val_str) > 30:
-                val_str = val_str[:28].rstrip() + "..."
-
-            if idx < len(self.rows) - 1:
-                c.setStrokeColor(_SURFACE_SUBTLE)
-                c.setLineWidth(0.6)
-                c.line(0, y_cursor + 2, self.width, y_cursor + 2)
-
-            c.setFillColor(_MIDNIGHT)
-            c.setFont("Helvetica-Bold", 8.2)
-            c.drawString(0, y_cursor + 12.5, label_text)
-            if val_str:
-                c.setFillColor(_TEXT_MUTED)
-                c.setFont("Helvetica", 7.3)
-                c.drawString(0, y_cursor + 4.0, val_str)
-
-            c.setStrokeColor(_BORDER_STRONG)
-            c.setLineWidth(0.75)
-            c.line(zero_x, y_cursor + 4.5, zero_x, y_cursor + 19.5)
-
-            contrib = float(item.get("contribution") or 0.0)
-            bar_w = (abs(contrib) / max_abs) * half_w
-            if abs(contrib) > 0:
-                bar_w = max(3.0, bar_w)
-            if contrib >= 0:
-                c.setFillColor(_CRIMSON)
-                if bar_w > 0:
-                    c.roundRect(zero_x, y_cursor + 8.0, bar_w, 8.0, min(2.0, bar_w / 2.0), stroke=0, fill=1)
-            else:
-                c.setFillColor(_INDIGO)
-                if bar_w > 0:
-                    c.roundRect(zero_x - bar_w, y_cursor + 8.0, bar_w, 8.0, min(2.0, bar_w / 2.0), stroke=0, fill=1)
-
-            digits = 4 if 0 < abs(contrib) < 0.001 else 3
-            sign = "+" if contrib >= 0 else "-"
-            c.setFillColor(_MIDNIGHT if contrib >= 0 else _INDIGO)
-            c.setFont("Helvetica-Bold", 8.2)
-            c.drawRightString(val_x, y_cursor + 9.0, f"{sign}{abs(contrib):.{digits}f}")
-
-            y_cursor -= self.row_h
-
-        c.setFillColor(_TEXT_MUTED)
-        c.setFont("Helvetica-Oblique", 7.2)
-        c.drawString(0, 3.0, "CatBoost SHAP raw-margin contributions relative to model baseline; non-causal.")
-        c.restoreState()
-
-
-class _ClassScoresChartFlowable(Flowable):
-    """Vector 4-class raw softmax horizontal bar breakdown for Brain MRI."""
-
-    def __init__(self, class_scores: dict[str, Any], predicted_class: str, width: float) -> None:
-        super().__init__()
-        items = sorted(
-            [(str(k), float(v)) for k, v in class_scores.items() if v is not None],
-            key=lambda pair: pair[1],
-            reverse=True,
-        )
-        self.items = items
-        self.predicted_class = predicted_class
-        self.width = width
-        self.row_h = 22.0
-        self.height = max(1, len(items)) * self.row_h + 20.0
-
-    def wrap(self, availWidth: float, availHeight: float) -> tuple[float, float]:
-        self.width = min(self.width, availWidth)
-        return self.width, self.height
-
-    def draw(self) -> None:
-        c = self.canv
-        c.saveState()
-        name_w = self.width * 0.36
-        bar_x = name_w + 4
-        bar_w = self.width * 0.44
-        val_x = self.width
-
-        y_cursor = self.height - self.row_h
-        for cls_key, raw_score in self.items:
-            score = min(1.0, max(0.0, float(raw_score)))
-            is_top = cls_key == self.predicted_class
-            label = _pdf_text(_BRAIN_CLASS_LABELS.get(cls_key, cls_key.replace("_", " ").title()))
-
-            c.setFillColor(_MIDNIGHT if is_top else _TEXT_MUTED)
-            c.setFont("Helvetica-Bold" if is_top else "Helvetica", 8.5)
-            c.drawString(0, y_cursor + 8.0, label)
-
-            c.setFillColor(_SURFACE_SUBTLE)
-            c.roundRect(bar_x, y_cursor + 7.0, bar_w, 7.5, 3.5, stroke=0, fill=1)
-            fill_w = max(4.0, score * bar_w) if score > 0 else 0.0
-            if fill_w > 0:
-                c.setFillColor(_DEEP_RED if is_top else _LAVENDER)
-                c.roundRect(bar_x, y_cursor + 7.0, fill_w, 7.5, min(3.5, fill_w / 2.0), stroke=0, fill=1)
-
-            c.setFillColor(_MIDNIGHT if is_top else _TEXT_MUTED)
-            c.setFont("Helvetica-Bold" if is_top else "Helvetica", 8.5)
-            c.drawRightString(val_x, y_cursor + 8.0, f"{score:.3f}")
-            y_cursor -= self.row_h
-
-        c.setFillColor(_TEXT_MUTED)
-        c.setFont("Helvetica-Oblique", 7.2)
-        c.drawString(0, 3.0, "Raw softmax outputs across 4 classes (sum = 1.0); uncalibrated.")
-        c.restoreState()
-
-
 class _MriPanelFlowable(Flowable):
-    """Aspect-ratio-preserving matte imaging frame for MRI original, Grad-CAM, or segmentation."""
+    """Aspect-ratio-preserving matte imaging frame for MRI original, Grad-CAM, or overlay views."""
 
     def __init__(self, image_path: str, title: str, caption: str, width: float, frame_height: float) -> None:
         super().__init__()
@@ -628,7 +479,7 @@ class _MriPanelFlowable(Flowable):
         c.saveState()
 
         c.setFillColor(_MIDNIGHT)
-        c.setFont("Helvetica-Bold", 8.8)
+        c.setFont("Helvetica-Bold", 9.0)
         c.drawString(0, self.height - 10.5, self.title)
 
         box_y = self.caption_h
@@ -656,11 +507,11 @@ class _MriPanelFlowable(Flowable):
             c.drawCentredString(self.width / 2.0, box_y + self.frame_height / 2.0, "Image preview unavailable")
 
         c.setFillColor(_TEXT_MUTED)
-        c.setFont("Helvetica", 7.3)
+        c.setFont("Helvetica", 7.5)
         words = self.caption.split()
         lines: list[str] = []
         current: list[str] = []
-        max_chars = max(32, int(self.width / 3.9))
+        max_chars = max(32, int(self.width / 4.0))
         for word in words:
             candidate = " ".join(current + [word])
             if len(candidate) <= max_chars:
@@ -673,13 +524,13 @@ class _MriPanelFlowable(Flowable):
         cy = box_y - 9.5
         for line in lines[:2]:
             c.drawString(0, cy, line)
-            cy -= 9.0
+            cy -= 9.5
 
         c.restoreState()
 
 
 class ReportService:
-    """Handles creation of PDF reports for legacy logs and modern saved assessments."""
+    """Handles creation of patient-friendly PDF summaries for assessments and legacy logs."""
 
     def _row_to_log_dict(self, row) -> Dict[str, Any]:
         if hasattr(row, "keys"):
@@ -725,228 +576,16 @@ class ReportService:
         except Exception:
             return _pdf_text(value)
 
-    def _probability_to_percent(self, prob: Any) -> str:
-        try:
-            p = float(prob)
-            return f"{p * 100:.1f}%"
-        except Exception:
-            return str(prob)
-
-    def _heart_risk_explanation(self, risk_label: str) -> str:
-        if risk_label == "High":
-            return (
-                "The legacy model output falls in its HIGH score band. Its output "
-                "has not been calibrated as future disease risk and is not a "
-                "diagnosis. Discuss concerns with a qualified clinician."
-            )
-        if risk_label == "Medium":
-            return (
-                "The legacy model output falls in its MEDIUM score band. It has "
-                "not been calibrated as future disease risk. A clinician can "
-                "interpret measurements in context."
-            )
-        return (
-            "The legacy model output falls in its LOW score band. This does "
-            "not rule out heart disease or replace medical evaluation."
-        )
-
-    def _brain_class_explanation(self, predicted_class: str) -> str:
-        cls = (predicted_class or "").lower().strip()
-        if cls == "no_tumor":
-            return (
-                "The model did not detect a brain tumor pattern in the MRI image. "
-                "However, this is only an AI model output and cannot replace a "
-                "radiologist's professional interpretation."
-            )
-        if cls == "glioma":
-            return (
-                "The model pattern is most consistent with a glioma-type tumor. "
-                "This does NOT confirm a diagnosis. A radiologist and "
-                "neurospecialist must review the MRI and perform full clinical evaluation."
-            )
-        if cls == "meningioma":
-            return (
-                "The model pattern is most consistent with a meningioma-type tumor. "
-                "This is only an AI pattern suggestion and not a diagnosis. "
-                "A specialist must confirm any findings."
-            )
-        if cls == "pituitary":
-            return (
-                "The model pattern is most consistent with a pituitary-region tumor. "
-                "This is not a confirmed diagnosis. A radiologist and doctor must "
-                "interpret the MRI and clinical picture."
-            )
-        return (
-            "The model could not clearly map the MRI to one of the expected "
-            "classes, or the class name is unknown. Only a qualified doctor "
-            "and radiologist can interpret the scan reliably."
-        )
-
-    def _medical_disclaimer(self) -> str:
-        return (
-            "This report is generated by an AI-based educational system. All "
-            "results are approximate and can be wrong. This is NOT a medical "
-            "diagnosis, prescription, or a substitute for professional medical "
-            "advice. Always consult a qualified doctor or healthcare provider "
-            "for any decisions about your health."
-        )
-
-    def _create_canvas(self) -> canvas.Canvas:
-        buffer = BytesIO()
-        c = canvas.Canvas(buffer, pagesize=A4)
-        c._buffer = buffer  # type: ignore[attr-defined]
-        return c
-
-    def _finish_canvas(self, c: canvas.Canvas) -> BytesIO:
-        c.showPage()
-        c.save()
-        buffer: BytesIO = c._buffer  # type: ignore[assignment]
-        buffer.seek(0)
-        return buffer
-
-    def generate_heart_report(self, user: User, log: Dict[str, Any]) -> BytesIO:
-        c = self._create_canvas()
-        _, height = A4
-        margin_left = 20 * mm
-        margin_top = height - 20 * mm
-
-        c.setFont("Helvetica-Bold", 18)
-        c.drawString(margin_left, margin_top, "Heart Disease Model Report")
-        c.setFont("Helvetica", 10)
-        c.drawString(margin_left, margin_top - 14, "Multi Disease Detection System - Educational AI output")
-
-        y = margin_top - 40
-        c.setFont("Helvetica-Bold", 12)
-        c.drawString(margin_left, y, "Patient information")
-        c.setFont("Helvetica", 10)
-        y -= 14
-        c.drawString(margin_left, y, _pdf_text(f"Name: {user.username}"))
-        y -= 14
-        c.drawString(margin_left, y, _pdf_text(f"Email: {user.email or 'N/A'}"))
-        y -= 14
-        c.drawString(
-            margin_left,
-            y,
-            _pdf_text(f"Report generated from log ID: {log.get('id')} on {self._format_datetime(log.get('created_at'))}"),
-        )
-
-        y -= 26
-        c.setFont("Helvetica-Bold", 12)
-        c.drawString(margin_left, y, "Model result")
-        risk_label = str(log.get("prediction_result", "Unknown"))
-        probability_str = self._probability_to_percent(log.get("probability"))
-        input_summary = str(log.get("input_summary", ""))
-        c.setFont("Helvetica", 10)
-        y -= 14
-        c.drawString(margin_left, y, _pdf_text(f"Model score band (not calibrated): {risk_label}"))
-        y -= 14
-        c.drawString(margin_left, y, _pdf_text(f"Uncalibrated model probability: {probability_str}"))
-        y -= 14
-        c.drawString(margin_left, y, "Model type: Heart disease (Random Forest)")
-
-        y -= 20
-        c.setFont("Helvetica-Bold", 11)
-        c.drawString(margin_left, y, "Input summary")
-        y -= 14
-        c.setFont("Helvetica", 10)
-        text_obj = c.beginText()
-        text_obj.setTextOrigin(margin_left, y)
-        text_obj.setLeading(13)
-        for line in input_summary.split(","):
-            text_obj.textLine(_pdf_text(line.strip()))
-        c.drawText(text_obj)
-
-        y = text_obj.getY() - 20
-        c.setFont("Helvetica-Bold", 11)
-        c.drawString(margin_left, y, "Interpretation (educational only)")
-        y -= 14
-        c.setFont("Helvetica", 10)
-        text_obj = c.beginText()
-        text_obj.setTextOrigin(margin_left, y)
-        text_obj.setLeading(13)
-        for line in self._wrap_text(self._heart_risk_explanation(risk_label), max_chars=90):
-            text_obj.textLine(_pdf_text(line))
-        c.drawText(text_obj)
-
-        c.setFont("Helvetica", 9)
-        text_obj = c.beginText()
-        text_obj.setTextOrigin(margin_left, 25 * mm)
-        text_obj.setLeading(11)
-        for line in self._wrap_text(self._medical_disclaimer(), max_chars=95):
-            text_obj.textLine(_pdf_text(line))
-        c.drawText(text_obj)
-        return self._finish_canvas(c)
-
-    def generate_brain_report(self, user: User, log: Dict[str, Any]) -> BytesIO:
-        c = self._create_canvas()
-        _, height = A4
-        margin_left = 20 * mm
-        margin_top = height - 20 * mm
-
-        c.setFont("Helvetica-Bold", 18)
-        c.drawString(margin_left, margin_top, "Brain MRI AI Analysis Report")
-        c.setFont("Helvetica", 10)
-        c.drawString(margin_left, margin_top - 14, "Multi Disease Detection System - Educational AI output")
-
-        y = margin_top - 40
-        c.setFont("Helvetica-Bold", 12)
-        c.drawString(margin_left, y, "Patient information")
-        c.setFont("Helvetica", 10)
-        y -= 14
-        c.drawString(margin_left, y, _pdf_text(f"Name: {user.username}"))
-        y -= 14
-        c.drawString(margin_left, y, _pdf_text(f"Email: {user.email or 'N/A'}"))
-        y -= 14
-        c.drawString(
-            margin_left,
-            y,
-            _pdf_text(f"Report generated from log ID: {log.get('id')} on {self._format_datetime(log.get('created_at'))}"),
-        )
-
-        y -= 26
-        c.setFont("Helvetica-Bold", 12)
-        c.drawString(margin_left, y, "Model result")
-        predicted_class = str(log.get("prediction_result", "Unknown"))
-        probability_str = self._probability_to_percent(log.get("probability"))
-        c.setFont("Helvetica", 10)
-        y -= 14
-        c.drawString(margin_left, y, _pdf_text(f"Predicted class: {predicted_class}"))
-        y -= 14
-        c.drawString(margin_left, y, _pdf_text(f"Model probability: {probability_str}"))
-        y -= 14
-        c.drawString(margin_left, y, "Model type: Brain tumor CNN (4-class: glioma, meningioma, pituitary, no_tumor)")
-
-        y -= 20
-        c.setFont("Helvetica-Bold", 11)
-        c.drawString(margin_left, y, "Interpretation (educational only)")
-        y -= 14
-        c.setFont("Helvetica", 10)
-        text_obj = c.beginText()
-        text_obj.setTextOrigin(margin_left, y)
-        text_obj.setLeading(13)
-        for line in self._wrap_text(self._brain_class_explanation(predicted_class), max_chars=90):
-            text_obj.textLine(_pdf_text(line))
-        c.drawText(text_obj)
-
-        c.setFont("Helvetica", 9)
-        text_obj = c.beginText()
-        text_obj.setTextOrigin(margin_left, 25 * mm)
-        text_obj.setLeading(11)
-        for line in self._wrap_text(self._medical_disclaimer(), max_chars=95):
-            text_obj.textLine(_pdf_text(line))
-        c.drawText(text_obj)
-        return self._finish_canvas(c)
-
     @staticmethod
     def _styles() -> dict[str, ParagraphStyle]:
         return {
             "eyebrow": ParagraphStyle(
                 "MddsEyebrow",
                 fontName="Helvetica-Bold",
-                fontSize=8,
+                fontSize=8.0,
                 leading=10.5,
                 textColor=_DEEP_RED,
-                spaceAfter=2,
+                spaceAfter=3,
             ),
             "title": ParagraphStyle(
                 "MddsTitle",
@@ -954,7 +593,7 @@ class ReportService:
                 fontSize=19,
                 leading=23,
                 textColor=_MIDNIGHT,
-                spaceAfter=2,
+                spaceAfter=3,
             ),
             "subtitle": ParagraphStyle(
                 "MddsSubtitle",
@@ -967,16 +606,17 @@ class ReportService:
                 "MddsFinding",
                 fontName="Helvetica-Bold",
                 fontSize=15.5,
-                leading=19,
+                leading=19.5,
                 textColor=_MIDNIGHT,
-                spaceAfter=4,
+                spaceAfter=6,
             ),
-            "score_big": ParagraphStyle(
-                "MddsScoreBig",
+            "subhead": ParagraphStyle(
+                "MddsSubhead",
                 fontName="Helvetica-Bold",
-                fontSize=23,
-                leading=27,
+                fontSize=9.5,
+                leading=13,
                 textColor=_MIDNIGHT,
+                spaceAfter=2,
             ),
             "section_head": ParagraphStyle(
                 "MddsSectionHead",
@@ -989,29 +629,39 @@ class ReportService:
             "body": ParagraphStyle(
                 "MddsBody",
                 fontName="Helvetica",
-                fontSize=9.5,
-                leading=13.5,
+                fontSize=9.8,
+                leading=14.2,
                 textColor=_MIDNIGHT,
+            ),
+            "bullet": ParagraphStyle(
+                "MddsBullet",
+                fontName="Helvetica",
+                fontSize=9.8,
+                leading=14.0,
+                leftIndent=10,
+                firstLineIndent=-8,
+                textColor=_MIDNIGHT,
+                spaceAfter=3,
             ),
             "muted": ParagraphStyle(
                 "MddsMuted",
                 fontName="Helvetica",
-                fontSize=8.8,
-                leading=12,
+                fontSize=9.0,
+                leading=13.0,
                 textColor=_TEXT_MUTED,
             ),
             "kv_label": ParagraphStyle(
                 "MddsKvLabel",
                 fontName="Helvetica",
-                fontSize=9,
-                leading=11.5,
+                fontSize=9.2,
+                leading=12.0,
                 textColor=_TEXT_MUTED,
             ),
             "kv_val": ParagraphStyle(
                 "MddsKvVal",
                 fontName="Helvetica-Bold",
-                fontSize=9,
-                leading=11.5,
+                fontSize=9.2,
+                leading=12.0,
                 textColor=_MIDNIGHT,
                 alignment=2,
             ),
@@ -1058,47 +708,105 @@ class ReportService:
         return rows[:12], None
 
     @staticmethod
-    def _finding_summary(module: str, assessment: Dict[str, Any]) -> tuple[str, str, bool]:
+    def _legacy_patient_interpretation(module: str, assessment: Dict[str, Any]) -> dict[str, Any]:
         status = str(assessment.get("status") or "complete").lower()
         result = assessment.get("result") or {}
         classification = str(result.get("classification") or "")
-        is_failed = status == "failed" or classification == "failed"
-        is_indeterminate = not is_failed and (
-            status == "indeterminate"
-            or classification == "indeterminate"
-        )
-        if is_failed:
-            return (
-                "Assessment could not be completed",
-                str(result.get("reason") or "No screening score was produced for this run."),
-                False,
-            )
-        if is_indeterminate:
-            return (
-                "Indeterminate - output withheld",
-                str(result.get("reason") or "This output did not meet reliability requirements for scoring."),
-                False,
-            )
+        provided_steps = _clean_next_steps(result.get("next_steps") or assessment.get("next_steps"))
+        raw_reason = _clean_text(result.get("reason") or result.get("message"))
+        safe_reason = raw_reason if raw_reason and not _has_technical_jargon(raw_reason) else ""
+
+        if status == "failed" or classification == "failed":
+            return {
+                "state": "uncertain",
+                "main_finding": "Screening could not be completed",
+                "what_it_means": safe_reason or "This screening check did not finish, so no result summary is available.",
+                "what_to_do_next": provided_steps or [
+                    "Review your entered information or scan and try again.",
+                    "Contact a healthcare professional if you have health concerns or symptoms.",
+                ],
+                "important_note": "This screening tool does not provide a medical diagnosis.",
+            }
+
+        if status == "indeterminate" or classification == "indeterminate":
+            return {
+                "state": "uncertain",
+                "main_finding": "Screening result is uncertain",
+                "what_it_means": safe_reason or "The submitted information fell outside the range this screening check can summarize reliably.",
+                "what_to_do_next": provided_steps or [
+                    "Review your recorded information with a qualified healthcare professional."
+                ],
+                "important_note": "An uncertain screening result does not rule a condition in or out.",
+            }
+
         if module == "brain":
             predicted = str(result.get("predicted_class") or "")
             score = _unit_score(result.get("model_score"))
             has_invalid_score = result.get("model_score") is not None and score is None
             has_invalid_class_scores = result.get("class_scores") is not None and _validated_brain_scores(result) is None
             if predicted not in _BRAIN_CLASS_LABELS or has_invalid_score or has_invalid_class_scores:
-                return (
-                    "Indeterminate - output withheld",
-                    "The stored class or score fields did not pass output consistency checks.",
-                    False,
-                )
-            if predicted == "no_tumor":
-                heading = "No tumor pattern predicted"
-            else:
-                heading = f"{_BRAIN_CLASS_LABELS[predicted]} pattern predicted"
-            scope = (
-                "Classifier score across four BRISC-style 2D MRI patterns only. "
-                "Raw softmax outputs are uncalibrated and do not rule out other findings."
+                return {
+                    "state": "uncertain",
+                    "main_finding": "MRI screening result is uncertain",
+                    "what_it_means": "This MRI record could not be summarized consistently. Please have the original scan reviewed directly by a specialist.",
+                    "what_to_do_next": provided_steps or [
+                        "Share the original MRI scan with a qualified radiologist or neurologist.",
+                        "Seek medical attention promptly if you have new or worsening symptoms.",
+                    ],
+                    "important_note": "Only a radiologist and your doctor can interpret a brain MRI scan.",
+                }
+
+            seg = assessment.get("segmentation") or result.get("segmentation") or {}
+            seg_status = str(seg.get("status") or "").lower()
+            seg_pixels = seg.get("mask_pixel_count")
+            has_seg_asset = any(
+                isinstance(asset, dict) and asset.get("asset_type") in {"segmentation_overlay", "mask"}
+                for asset in (assessment.get("assets") or [])
             )
-            return heading, scope, predicted != "no_tumor"
+            has_seg_evidence = seg_status == "available" or has_seg_asset or (seg_pixels is not None and int(seg_pixels) > 0)
+
+            if predicted == "no_tumor":
+                if has_seg_evidence:
+                    return {
+                        "state": "disagreement",
+                        "main_finding": "Automated MRI checks did not agree",
+                        "what_it_means": "Different automated checks on this MRI slice produced mixed signals, so a clear result cannot be stated.",
+                        "what_to_do_next": [
+                            "Have the original MRI scan reviewed directly by a qualified radiologist or neurologist.",
+                            "Do not rely on automated highlights or summaries to rule out a finding.",
+                        ],
+                        "important_note": "Only a specialist reviewing your full MRI study can resolve conflicting automated checks.",
+                    }
+                return {
+                    "state": "no_pattern_detected",
+                    "main_finding": _BRAIN_LEGACY_FINDINGS["no_tumor"],
+                    "what_it_means": "The automated check did not see one of the three specific tumor patterns it looks for in this single 2D slice. It cannot evaluate every brain condition.",
+                    "what_to_do_next": provided_steps or [
+                        "Have a qualified radiologist or neurologist review your complete MRI scan.",
+                        "Contact a doctor promptly if you have headaches, vision changes, seizures, or other symptoms.",
+                    ],
+                    "important_note": "No tumor pattern detected on this screening slice does not rule out a tumor or other medical conditions.",
+                }
+
+            empty_mask = seg_status == "empty_mask" or (seg_status == "available" and seg_pixels is not None and int(seg_pixels) == 0)
+            pattern_phrase = _BRAIN_PATTERN_PHRASE.get(predicted, "a tumor-like")
+            meaning = (
+                f"The automated image check saw features resembling {pattern_phrase} pattern on this 2D slice. "
+                "The overlay did not highlight a specific region, which does not rule out a finding."
+                if empty_mask
+                else f"The automated image check saw visual features resembling {pattern_phrase} pattern on this 2D slice. "
+                "Automated MRI checks are visual screening aids and cannot confirm a diagnosis."
+            )
+            return {
+                "state": "screening_finding",
+                "main_finding": _BRAIN_LEGACY_FINDINGS.get(predicted, "MRI screening finding noted"),
+                "what_it_means": meaning,
+                "what_to_do_next": provided_steps or [
+                    "Have this MRI scan reviewed by a qualified radiologist and your doctor.",
+                    "Share the original imaging study from your scan center rather than relying only on an automated view.",
+                ],
+                "important_note": "This automated check is not a diagnosis. Any highlighted area or absence of highlighting does not confirm or exclude a tumor.",
+            }
 
         score = _unit_score(result.get("model_score"))
         threshold_raw = result.get("decision_threshold")
@@ -1110,33 +818,179 @@ class ReportService:
             or (threshold_raw is not None and threshold is None)
             or (threshold is not None and (score >= threshold) != positive)
         ):
-            return (
-                "Indeterminate - output withheld",
-                "The stored class, score, or threshold fields did not pass output consistency checks.",
-                False,
-            )
+            return {
+                "state": "uncertain",
+                "main_finding": "Screening result is uncertain",
+                "what_it_means": "This stored record could not be verified for a reliable summary.",
+                "what_to_do_next": provided_steps or [
+                    "Review your recorded health details with a qualified healthcare professional."
+                ],
+                "important_note": "An uncertain screening result does not rule a condition in or out.",
+            }
 
-        headings = {
+        tabular_copy = {
             "cardiovascular": (
-                "Cardiovascular disease label predicted" if positive else "No cardiovascular disease label predicted",
-                "Screens for the cross-sectional cardiovascular disease label in training data; not a calibrated 5- or 10-year risk score.",
+                {
+                    "main_finding": "Cardiovascular screening finding noted",
+                    "what_it_means": "Based on the health details entered, this screening flagged a pattern that deserves review with a clinician. It does not measure 10-year heart event risk or confirm heart disease.",
+                    "what_to_do_next": [
+                        "Share this summary and your blood pressure or cholesterol readings with a doctor.",
+                        "Seek urgent medical care right away for chest pain, shortness of breath, dizziness, or fainting.",
+                    ],
+                    "important_note": "This screening summary is not a diagnosis and does not replace a clinical evaluation.",
+                }
+                if positive
+                else {
+                    "main_finding": "No cardiovascular screening pattern noted",
+                    "what_it_means": "The details entered did not trigger this cardiovascular screening flag. A screening check cannot rule out cardiovascular disease or estimate long-term risk.",
+                    "what_to_do_next": [
+                        "Keep up with routine check-ups and discuss blood pressure and lab targets with your doctor.",
+                        "Seek prompt medical care if you notice chest discomfort, breathlessness, or other symptoms.",
+                    ],
+                    "important_note": "A clear screening result does not rule out cardiovascular conditions.",
+                }
             ),
             "diabetes": (
-                "Diabetes/prediabetes survey label predicted" if positive else "No diabetes/prediabetes survey label predicted",
-                "Reflects a cross-sectional self-reported survey screening pattern; not a blood glucose/HbA1c test or confirmed diagnosis.",
+                {
+                    "main_finding": "Diabetes or prediabetes screening finding noted",
+                    "what_it_means": "Your survey answers matched a screening pattern linked with diabetes or prediabetes. Because this is based on survey answers rather than a blood test, it cannot tell whether you have diabetes.",
+                    "what_to_do_next": [
+                        "Ask a healthcare professional whether blood sugar testing (such as fasting glucose or HbA1c) is right for you.",
+                        "Bring this summary to your next medical appointment.",
+                    ],
+                    "important_note": "This survey screening is not a blood glucose or HbA1c test and is not a diagnosis.",
+                }
+                if positive
+                else {
+                    "main_finding": "No diabetes or prediabetes survey pattern noted",
+                    "what_it_means": "Your survey answers did not trigger this diabetes or prediabetes screening flag. Survey screening cannot replace blood sugar tests.",
+                    "what_to_do_next": [
+                        "Discuss routine blood sugar screening with a healthcare professional at your regular visits.",
+                        "Consult a clinician if you notice unusual thirst, frequent urination, or unexplained fatigue.",
+                    ],
+                    "important_note": "This survey check does not measure blood sugar and cannot rule out diabetes.",
+                }
             ),
             "kidney": (
-                "CKD dataset label predicted" if positive else "No CKD dataset label predicted",
-                "Screens for the UCI CKD dataset indicator without staging CKD, estimating eGFR, or establishing severity.",
+                {
+                    "main_finding": "Kidney health screening finding noted",
+                    "what_it_means": "The lab and health details entered matched a pattern flagged by this kidney screening tool. It does not estimate kidney function (eGFR) or determine kidney disease stage.",
+                    "what_to_do_next": [
+                        "Review this summary and your recent blood or urine lab values with a doctor.",
+                        "Seek medical advice promptly if you notice swelling, changes in urination, or persistent fatigue.",
+                    ],
+                    "important_note": "This screening result does not diagnose kidney disease, stage CKD, or calculate eGFR.",
+                }
+                if positive
+                else {
+                    "main_finding": "No kidney screening pattern noted",
+                    "what_it_means": "The values entered did not trigger this kidney screening flag. Only clinical laboratory testing and a physician review can evaluate kidney function.",
+                    "what_to_do_next": [
+                        "Review your routine lab results with a clinician if you are monitoring kidney health.",
+                        "Consult a healthcare professional promptly if you have new symptoms or abnormal lab results.",
+                    ],
+                    "important_note": "A clear screening result does not rule out kidney disease or replace laboratory eGFR testing.",
+                }
             ),
         }
-        heading, scope = headings.get(
+        chosen = tabular_copy.get(
             module,
-            ("Screening signal detected" if positive else "No screening signal detected", "Model screening output derived from supplied inputs."),
+            {
+                "main_finding": "Screening finding noted" if positive else "No screening pattern noted",
+                "what_it_means": (
+                    "This screening flagged a pattern based on the entered information."
+                    if positive
+                    else "The entered information did not trigger this screening flag."
+                ),
+                "what_to_do_next": ["Discuss these results with a qualified healthcare professional."],
+                "important_note": "This screening output is not a medical diagnosis.",
+            },
         )
-        return heading, scope, positive
+        return {
+            "state": "screening_finding" if positive else "no_pattern_detected",
+            "main_finding": chosen["main_finding"],
+            "what_it_means": chosen["what_it_means"],
+            "what_to_do_next": provided_steps or chosen["what_to_do_next"],
+            "important_note": chosen["important_note"],
+        }
 
-    def _build_card(self, content_flowables: list[Any], width: float, bg=_SURFACE, border=_BORDER, pad_v: float = 10, pad_h: float = 12) -> Table:
+    @classmethod
+    def _resolve_patient_interpretation(cls, assessment: Dict[str, Any]) -> dict[str, Any]:
+        module = str(assessment.get("module") or "").lower()
+        raw = assessment.get("patient_interpretation")
+        if isinstance(raw, dict):
+            raw_state = _clean_text(raw.get("state"))
+            raw_finding = _clean_text(raw.get("main_finding"))
+            if raw_state in _INTERPRETATION_STATES or raw_finding:
+                state = raw_state if raw_state in _INTERPRETATION_STATES else "uncertain"
+                main_finding = raw_finding
+                if not main_finding:
+                    if module == "brain" and state in _RESTRICTED_BRAIN_STATES:
+                        main_finding = {
+                            "disagreement": "Automated MRI checks did not agree",
+                            "unsupported": "Unsupported MRI input",
+                            "poor_quality": "MRI image quality is too limited to interpret",
+                        }.get(state, "MRI screening result is uncertain")
+                    elif state == "no_pattern_detected":
+                        main_finding = "No screening pattern noted"
+                    elif state == "unsupported":
+                        main_finding = "Unsupported screening input"
+                    elif state == "poor_quality":
+                        main_finding = "Input quality issue"
+                    else:
+                        main_finding = "Screening result summary"
+
+                what_it_means = (
+                    _clean_text(raw.get("what_it_means"))
+                    or "Review this screening summary with a qualified healthcare professional."
+                )
+                raw_steps = raw.get("what_to_do_next")
+                if isinstance(raw_steps, (list, tuple)):
+                    what_to_do_next = [
+                        _clean_text(step)
+                        for step in raw_steps
+                        if isinstance(step, str) and _clean_text(step)
+                    ]
+                else:
+                    what_to_do_next = ["Discuss this screening summary with a qualified healthcare professional."]
+
+                note_val = raw.get("important_note")
+                important_note = _clean_text(note_val) or None if isinstance(note_val, str) else None
+
+                return {
+                    "state": state,
+                    "main_finding": main_finding,
+                    "what_it_means": what_it_means,
+                    "what_to_do_next": what_to_do_next,
+                    "important_note": important_note,
+                    "has_canonical_interpretation": True,
+                }
+
+        fallback = cls._legacy_patient_interpretation(module, assessment)
+        fallback["has_canonical_interpretation"] = False
+        return fallback
+
+    @classmethod
+    def _finding_summary(cls, module: str, assessment: Dict[str, Any]) -> tuple[str, str, bool]:
+        enriched = dict(assessment)
+        if module and not enriched.get("module"):
+            enriched["module"] = module
+        interpretation = cls._resolve_patient_interpretation(enriched)
+        return (
+            interpretation["main_finding"],
+            interpretation["what_it_means"],
+            interpretation["state"] == "screening_finding",
+        )
+
+    def _build_card(
+        self,
+        content_flowables: list[Any],
+        width: float,
+        bg=_SURFACE,
+        border=_BORDER,
+        pad_v: float = 10,
+        pad_h: float = 12,
+    ) -> Table:
         table = Table([[content_flowables]], colWidths=[width])
         table.setStyle(
             TableStyle([
@@ -1184,39 +1038,54 @@ class ReportService:
         table.setStyle(TableStyle(style_cmds))
         return table
 
+    def _build_summary_and_steps(
+        self,
+        interpretation: dict[str, Any],
+        usable_width: float,
+        styles: dict[str, ParagraphStyle],
+    ) -> list[Any]:
+        state = interpretation["state"]
+        state_label, card_bg, card_border, eyebrow_color = _STATE_META.get(state, _STATE_META["uncertain"])
+        eyebrow_style = ParagraphStyle(
+            "MddsStateEyebrow",
+            parent=styles["eyebrow"],
+            textColor=eyebrow_color,
+        )
+
+        finding_inner: list[Any] = [
+            Paragraph(_xml_text(state_label), eyebrow_style),
+            Paragraph(_xml_text(interpretation["main_finding"]), styles["finding"]),
+            Paragraph("What this means", styles["subhead"]),
+            Paragraph(_xml_text(interpretation["what_it_means"]), styles["body"]),
+        ]
+        story: list[Any] = [
+            KeepTogether([self._build_card(finding_inner, usable_width, bg=card_bg, border=card_border, pad_v=11, pad_h=13)]),
+            Spacer(1, 10),
+        ]
+
+        if interpretation.get("what_to_do_next"):
+            steps_inner: list[Any] = [
+                Paragraph("WHAT TO DO NEXT", styles["eyebrow"]),
+                Paragraph("Practical next steps", styles["section_head"]),
+            ]
+            for step in interpretation["what_to_do_next"]:
+                steps_inner.append(Paragraph(f"-  {_xml_text(step)}", styles["bullet"]))
+            story.append(KeepTogether([self._build_card(steps_inner, usable_width, bg=_SURFACE, border=_BORDER, pad_v=10, pad_h=13)]))
+            story.append(Spacer(1, 10))
+        return story
+
     def _build_brain_story(
         self,
         assessment: Dict[str, Any],
         asset_paths: Dict[str, Any],
         usable_width: float,
         styles: dict[str, ParagraphStyle],
+        interpretation: dict[str, Any] | None = None,
     ) -> list[Any]:
+        interpretation = interpretation or self._resolve_patient_interpretation(assessment)
         story: list[Any] = []
         result = assessment.get("result") or {}
         predicted_class = str(result.get("predicted_class") or "")
-        heading, scope, is_pattern = self._finding_summary("brain", assessment)
-        score = result.get("model_score")
-        is_failed = str(assessment.get("status") or "").lower() == "failed" or result.get("classification") == "failed"
-        output_withheld = heading.startswith("Indeterminate")
-        has_score = not is_failed and not output_withheld and _unit_score(score) is not None
-
-        finding_bg = _INDIGO_SOFT if is_pattern else _SURFACE_RAISED
-        finding_border = _INDIGO_BORDER if is_pattern else _BORDER
-        finding_inner: list[Any] = [
-            Paragraph("MODEL FINDING", styles["eyebrow"]),
-            Paragraph(_xml_text(heading), styles["finding"]),
-        ]
-        if has_score:
-            finding_inner.append(
-                Paragraph(
-                    f"<b>{float(score):.3f}</b>  <font size='8.5' color='#59647B'>Predicted class score (uncalibrated softmax)</font>",
-                    styles["score_big"],
-                )
-            )
-            finding_inner.append(Spacer(1, 3))
-        finding_inner.append(Paragraph(_xml_text(scope), styles["body"]))
-        story.append(KeepTogether([self._build_card(finding_inner, usable_width, bg=finding_bg, border=finding_border, pad_v=10, pad_h=12)]))
-        story.append(Spacer(1, 10))
 
         gap = 8 * mm
         col_w = (usable_width - gap) / 2.0
@@ -1231,126 +1100,40 @@ class ReportService:
                 _MriPanelFlowable(
                     str(orig_path),
                     "Original 2D MRI slice",
-                    f"Submitted slice as analyzed{dim_label}; unannotated.",
+                    f"Submitted slice as uploaded{dim_label}; unannotated.",
                     col_w - 16,
-                    frame_height=138,
+                    frame_height=124,
                 )
             ]
         else:
             left_panel = [
+                Paragraph("MRI SLICE", styles["eyebrow"]),
                 Paragraph("Original 2D MRI slice", styles["section_head"]),
-                Paragraph("Original image asset is not attached to this report.", styles["muted"]),
+                Paragraph("The original image is not attached to this report.", styles["muted"]),
             ]
-
-        class_scores = _validated_brain_scores(result)
-        if class_scores:
-            right_panel: list[Any] = [
-                Paragraph("CLASS SCORE BREAKDOWN", styles["eyebrow"]),
-                Paragraph("Four-class softmax outputs", styles["section_head"]),
-                Spacer(1, 4),
-                _ClassScoresChartFlowable(class_scores, predicted_class, col_w - 20),
-            ]
-        else:
-            right_panel = [
-                Paragraph("CLASS SCORE BREAKDOWN", styles["eyebrow"]),
-                Paragraph("Class score distribution is unavailable for this assessment.", styles["muted"]),
-            ]
-
-        row1 = Table(
-            [[left_panel, "", right_panel]],
-            colWidths=[col_w, gap, col_w],
-        )
-        row1.setStyle(
-            TableStyle([
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-                ("BACKGROUND", (0, 0), (0, 0), _SURFACE),
-                ("BOX", (0, 0), (0, 0), 0.75, _BORDER),
-                ("LEFTPADDING", (0, 0), (0, 0), 8),
-                ("RIGHTPADDING", (0, 0), (0, 0), 8),
-                ("TOPPADDING", (0, 0), (0, 0), 8),
-                ("BOTTOMPADDING", (0, 0), (0, 0), 8),
-                ("BACKGROUND", (2, 0), (2, 0), _SURFACE),
-                ("BOX", (2, 0), (2, 0), 0.75, _BORDER),
-                ("LEFTPADDING", (2, 0), (2, 0), 10),
-                ("RIGHTPADDING", (2, 0), (2, 0), 10),
-                ("TOPPADDING", (2, 0), (2, 0), 10),
-                ("BOTTOMPADDING", (2, 0), (2, 0), 10),
-                ("LEFTPADDING", (1, 0), (1, 0), 0),
-                ("RIGHTPADDING", (1, 0), (1, 0), 0),
-                ("TOPPADDING", (1, 0), (1, 0), 0),
-                ("BOTTOMPADDING", (1, 0), (1, 0), 0),
-            ])
-        )
-        story.append(KeepTogether([row1]))
-        story.append(Spacer(1, 10))
 
         explanation = assessment.get("explanation") or {}
         cam_status = str(explanation.get("status") or "").lower()
         cam_path = asset_paths.get("gradcam_overlay") or asset_paths.get("gradcam")
         if cam_status == "available" and cam_path:
-            cam_panel: list[Any] = [
+            right_panel: list[Any] = [
                 _MriPanelFlowable(
                     str(cam_path),
-                    "Grad-CAM classifier attention",
-                    "Regions influencing the EfficientNet-B2 classifier; not a tumor boundary.",
+                    "Attention view (Grad-CAM)",
+                    "Areas that drew model attention; does not outline a lesion.",
                     col_w - 16,
-                    frame_height=134,
+                    frame_height=124,
                 )
             ]
         else:
-            cam_panel = [
-                Paragraph("EXPLAINABILITY", styles["eyebrow"]),
-                Paragraph("Grad-CAM classifier attention", styles["section_head"]),
-                Paragraph("Grad-CAM attention visualization is unavailable for this assessment.", styles["muted"]),
+            right_panel = [
+                Paragraph("VISUAL ATTENTION", styles["eyebrow"]),
+                Paragraph("Attention view (Grad-CAM)", styles["section_head"]),
+                Paragraph("The attention view is not available for this report.", styles["muted"]),
             ]
 
-        seg = assessment.get("segmentation") or result.get("segmentation") or {}
-        seg_status = str(seg.get("status") or "").lower()
-        seg_pixels = seg.get("mask_pixel_count")
-        seg_thresh = seg.get("threshold")
-        seg_frac = seg.get("image_pixel_fraction")
-        seg_path = asset_paths.get("segmentation_overlay") or asset_paths.get("mask")
-        valid_threshold = _unit_score(seg_thresh)
-        thresh_txt = f"{valid_threshold:.2f}" if valid_threshold is not None else "configured threshold"
-
-        if predicted_class == "no_tumor" or seg_status == "not_run_no_tumor_class":
-            seg_panel: list[Any] = [
-                Paragraph("SEGMENTATION POLICY", styles["eyebrow"]),
-                Paragraph("Segmentation not run", styles["section_head"]),
-                Paragraph("Not run for a no-tumor class prediction.", styles["body"]),
-            ]
-        elif seg_status == "empty_mask" or (seg_pixels is not None and int(seg_pixels) == 0):
-            seg_panel = [
-                Paragraph("SEGMENTATION OUTPUT", styles["eyebrow"]),
-                Paragraph("Empty mask (no region highlighted)", styles["section_head"]),
-                Paragraph(
-                    f"U-Net ran at threshold {thresh_txt}, and 0 pixels (0.0%) exceeded the threshold. No tumor region was highlighted.",
-                    styles["body"],
-                ),
-            ]
-        elif seg_status == "available" and seg_path and (seg_pixels is None or int(seg_pixels) > 0):
-            area_note = f" ({float(seg_frac) * 100:.1f}% of image pixels)" if seg_frac is not None else ""
-            seg_panel = [
-                _MriPanelFlowable(
-                    str(seg_path),
-                    "U-Net segmentation overlay",
-                    f"Threshold {thresh_txt}{area_note} - research mask only, not tumor size.",
-                    col_w - 16,
-                    frame_height=134,
-                )
-            ]
-        else:
-            seg_panel = [
-                Paragraph("SEGMENTATION OUTPUT", styles["eyebrow"]),
-                Paragraph("Segmentation unavailable", styles["section_head"]),
-                Paragraph("The U-Net segmentation overlay is unavailable for this assessment.", styles["muted"]),
-            ]
-
-        row2 = Table(
-            [[cam_panel, "", seg_panel]],
-            colWidths=[col_w, gap, col_w],
-        )
-        row2.setStyle(
+        row1 = Table([[left_panel, "", right_panel]], colWidths=[col_w, gap, col_w])
+        row1.setStyle(
             TableStyle([
                 ("VALIGN", (0, 0), (-1, -1), "TOP"),
                 ("BACKGROUND", (0, 0), (0, 0), _SURFACE),
@@ -1371,7 +1154,67 @@ class ReportService:
                 ("BOTTOMPADDING", (1, 0), (1, 0), 0),
             ])
         )
-        story.append(KeepTogether([row2]))
+        story.append(KeepTogether([row1]))
+        story.append(Spacer(1, 10))
+
+        seg = assessment.get("segmentation") or result.get("segmentation") or {}
+        seg_status = str(seg.get("status") or "").lower()
+        seg_pixels = seg.get("mask_pixel_count")
+        seg_path = asset_paths.get("segmentation_overlay") or asset_paths.get("mask")
+
+        has_canonical = bool(interpretation.get("has_canonical_interpretation"))
+        is_restricted = interpretation["state"] in _RESTRICTED_BRAIN_STATES
+        is_no_pattern = (
+            interpretation["state"] == "no_pattern_detected"
+            if has_canonical
+            else predicted_class == "no_tumor"
+        )
+
+        if is_restricted and (predicted_class == "no_tumor" or seg_status in {"not_run_no_tumor_class", "hidden_on_disagreement"}):
+            seg_inner: list[Any] = [
+                Paragraph("HIGHLIGHTED REGION OVERLAY", styles["eyebrow"]),
+                Paragraph("Overlay not shown", styles["section_head"]),
+                Paragraph(
+                    "Region highlighting is not shown because automated checks did not produce a consistent summary. Have a specialist review the original scan.",
+                    styles["body"],
+                ),
+            ]
+        elif is_no_pattern or seg_status == "not_run_no_tumor_class":
+            seg_inner = [
+                Paragraph("HIGHLIGHTED REGION OVERLAY", styles["eyebrow"]),
+                Paragraph("Overlay not shown", styles["section_head"]),
+                Paragraph(
+                    "Region highlighting was not generated because no tumor pattern was detected on this slice. An unhighlighted scan does not rule out disease.",
+                    styles["body"],
+                ),
+            ]
+        elif seg_status == "empty_mask" or (seg_pixels is not None and int(seg_pixels) == 0):
+            seg_inner = [
+                Paragraph("HIGHLIGHTED REGION OVERLAY", styles["eyebrow"]),
+                Paragraph("No region highlighted", styles["section_head"]),
+                Paragraph(
+                    "No area was highlighted by the automated overlay tool. An empty highlight does not rule out disease or replace radiologist review.",
+                    styles["body"],
+                ),
+            ]
+        elif seg_status == "available" and seg_path and (seg_pixels is None or int(seg_pixels) > 0):
+            seg_inner = [
+                _MriPanelFlowable(
+                    str(seg_path),
+                    "Highlighted region overlay",
+                    "Automated visual aid only; does not confirm a tumor or measure its size.",
+                    usable_width - 26,
+                    frame_height=124,
+                )
+            ]
+        else:
+            seg_inner = [
+                Paragraph("HIGHLIGHTED REGION OVERLAY", styles["eyebrow"]),
+                Paragraph("Highlighted overlay unavailable", styles["section_head"]),
+                Paragraph("No region overlay image is attached to this report.", styles["muted"]),
+            ]
+
+        story.append(KeepTogether([self._build_card(seg_inner, usable_width, bg=_SURFACE, border=_BORDER, pad_v=9, pad_h=13)]))
         return story
 
     def _build_tabular_story(
@@ -1381,117 +1224,130 @@ class ReportService:
         usable_width: float,
         styles: dict[str, ParagraphStyle],
     ) -> list[Any]:
-        story: list[Any] = []
-        status = str(assessment.get("status") or "complete").lower()
-        result = assessment.get("result") or {}
-        classification = str(result.get("classification") or "")
-        is_failed = status == "failed" or classification == "failed"
-        heading, scope, positive = self._finding_summary(module, assessment)
-        is_indeterminate = not is_failed and heading.startswith("Indeterminate")
-
-        score_val = result.get("model_score")
-        score_num = _unit_score(score_val)
-        has_score = not is_failed and not is_indeterminate and score_num is not None
-        threshold_raw = result.get("decision_threshold")
-        threshold = _unit_score(threshold_raw)
-
-        finding_bg = _ACCENT_SOFT if positive else _SURFACE_RAISED
-        finding_border = _ACCENT_BORDER if positive else _BORDER
-        finding_inner: list[Any] = [
-            Paragraph("MODEL FINDING", styles["eyebrow"]),
-            Paragraph(_xml_text(heading), styles["finding"]),
-        ]
-        if has_score:
-            score_badge = "Model score (calibrated)" if result.get("calibrated") else "Model score (uncalibrated)"
-            thresh_note = f"  |  Operating threshold: {threshold:.3f}" if threshold is not None else ""
-            finding_inner.append(
-                Paragraph(
-                    f"<b>{score_num:.3f}</b>  <font size='8.5' color='#59647B'>{_xml_text(score_badge)}{_xml_text(thresh_note)}</font>",
-                    styles["score_big"],
-                )
-            )
-            finding_inner.append(Spacer(1, 2))
-            finding_inner.append(_ScoreScaleFlowable(score_num, threshold, positive, usable_width - 28))
-            finding_inner.append(Spacer(1, 3))
-        else:
-            finding_inner.append(
-                Paragraph("<b>No score produced.</b> Model threshold scoring did not run for this record.", styles["body"])
-            )
-            finding_inner.append(Spacer(1, 3))
-
-        finding_inner.append(Paragraph(_xml_text(scope), styles["body"]))
-        story.append(KeepTogether([self._build_card(finding_inner, usable_width, bg=finding_bg, border=finding_border, pad_v=10, pad_h=12)]))
-        story.append(Spacer(1, 10))
-
-        explanation = assessment.get("explanation") or {}
-        raw_features = explanation.get("features", []) if isinstance(explanation, dict) else []
-        shap_rows = sorted(
-            [
-                row
-                for row in raw_features
-                if isinstance(row, dict) and _finite_number(row.get("contribution")) is not None
-                and not (
-                    module == "diabetes"
-                    and str(row.get("name") or "").strip().lower() in _DIABETES_HIDDEN_EXPLANATION_FIELDS
-                )
-            ],
-            key=lambda item: abs(float(item["contribution"])),
-            reverse=True,
-        )[:5]
-
-        shap_inner: list[Any] = [
-            Paragraph("LOCAL MODEL EXPLANATION (SHAP)", styles["eyebrow"]),
-            Paragraph("What moved the model score", styles["section_head"]),
-        ]
-        if shap_rows and not is_failed and not is_indeterminate:
-            shap_inner.append(Spacer(1, 2))
-            shap_inner.append(_ShapChartFlowable(shap_rows, module, usable_width - 24))
-        else:
-            shap_inner.append(
-                Paragraph("Feature contributions were not generated for this output.", styles["muted"])
-            )
-        story.append(KeepTogether([self._build_card(shap_inner, usable_width, pad_v=9, pad_h=12)]))
-        story.append(Spacer(1, 10))
-
         input_rows, _ = self._relevant_inputs(module, assessment)
         inputs_inner: list[Any] = [
-            Paragraph("KEY INPUTS", styles["eyebrow"]),
-            Paragraph(
-                "Key inputs",
-                styles["section_head"],
-            ),
+            Paragraph("RECORDED INFORMATION", styles["eyebrow"]),
+            Paragraph("Key recorded health details", styles["section_head"]),
         ]
         if input_rows:
-            inputs_inner.append(self._build_kv_grid(input_rows, usable_width - 24, styles))
+            inputs_inner.append(self._build_kv_grid(input_rows, usable_width - 26, styles))
         else:
-            inputs_inner.append(Paragraph("No individual input values were stored for this assessment.", styles["muted"]))
-        story.append(KeepTogether([self._build_card(inputs_inner, usable_width, pad_v=9, pad_h=12)]))
-        return story
+            inputs_inner.append(Paragraph("No individual recorded values were attached to this summary.", styles["muted"]))
+        return [KeepTogether([self._build_card(inputs_inner, usable_width, bg=_SURFACE, border=_BORDER, pad_v=9, pad_h=13)])]
+
+    def _build_limitations_card(
+        self,
+        module: str,
+        assessment: Dict[str, Any],
+        interpretation: dict[str, Any],
+        usable_width: float,
+        styles: dict[str, ParagraphStyle],
+    ) -> Table | None:
+        state = interpretation["state"]
+        has_canonical = bool(interpretation.get("has_canonical_interpretation"))
+        important_note = _clean_text(interpretation.get("important_note"))
+        is_restricted = state in _RESTRICTED_BRAIN_STATES
+
+        seg = assessment.get("segmentation") or (assessment.get("result") or {}).get("segmentation") or {}
+        seg_status = str(seg.get("status") or "").lower()
+        seg_pixels = seg.get("mask_pixel_count")
+        is_empty_mask = module == "brain" and (
+            seg_status == "empty_mask"
+            or (seg_status == "available" and seg_pixels is not None and int(seg_pixels) == 0)
+        )
+        is_brain_disagreement = module == "brain" and state == "disagreement"
+
+        notes: list[str] = []
+        if has_canonical:
+            if important_note:
+                notes.append(important_note)
+        elif (module == "brain" or is_restricted) and important_note:
+            notes.append(important_note)
+
+        if is_restricted and not notes:
+            if state == "disagreement":
+                notes.append(
+                    "Automated MRI checks disagreed on this slice, so neither the summary nor image overlays can confirm or exclude a finding."
+                    if module == "brain"
+                    else "Automated checks did not agree clearly on the entered record; review your actual values with a clinician."
+                )
+            elif state == "unsupported":
+                notes.append(
+                    "This input falls outside what this screening tool supports and could not be evaluated reliably."
+                )
+            elif state == "poor_quality":
+                notes.append(
+                    "Input quality was too limited for a reliable automated check; submit a clearer input or ask a clinician to review the original scan."
+                )
+            else:
+                notes.append(
+                    "Automated checks on this 2D MRI slice were uncertain; only a specialist can interpret your complete scan."
+                    if module == "brain"
+                    else "The submitted values could not be summarized with certainty; a clinician should review your measurements directly."
+                )
+
+        if is_brain_disagreement and not any(
+            term in text.lower() for text in notes for term in ("disagree", "mixed", "conflict")
+        ):
+            notes.append(
+                "Automated MRI checks disagreed on this slice; rely on a radiologist's review rather than automated highlights or labels."
+            )
+
+        if is_empty_mask and not any(
+            term in text.lower() for text in notes for term in ("empty", "no region", "no area", "unhighlighted")
+        ):
+            notes.append(
+                "No region was highlighted by the automated overlay; an empty highlight does not rule out a tumor or other disease."
+            )
+
+        if not notes:
+            return None
+
+        eyebrow = "IMPORTANT NOTE" if not is_restricted and not is_empty_mask else "IMPORTANT LIMITATIONS"
+        inner: list[Any] = [Paragraph(eyebrow, styles["eyebrow"])]
+        for text in notes:
+            inner.append(Paragraph(_xml_text(text), styles["body"]))
+        return self._build_card(inner, usable_width, bg=_SURFACE_RAISED, border=_BORDER, pad_v=9, pad_h=13)
 
     def generate_assessment_report(
         self,
         assessment: Dict[str, Any],
         asset_paths: Dict[str, Any] | None = None,
     ) -> BytesIO:
-        """Create a factual, layout-structured MDDS 2.0 PDF report from a stored assessment."""
+        """Create a patient-friendly MDDS 2.0 PDF summary from a stored assessment."""
         asset_paths = asset_paths or {}
         module = str(assessment.get("module") or "")
         module_titles = {
-            "cardiovascular": "Cardiovascular Screening Report",
-            "diabetes": "Diabetes & Prediabetes Screening Report",
-            "kidney": "Chronic Kidney Disease Screening Report",
-            "brain": "Brain MRI Model Assessment Report",
+            "cardiovascular": "Cardiovascular Screening Summary",
+            "diabetes": "Diabetes & Prediabetes Screening Summary",
+            "kidney": "Kidney Health Screening Summary",
+            "brain": "Brain MRI Screening Summary",
         }
-        title = module_titles.get(module, "MDDS 2.0 Assessment Report")
+        title = module_titles.get(module, "MDDS 2.0 Health Screening Summary")
         short_titles = {
-            "cardiovascular": "Cardiovascular screening",
-            "diabetes": "Diabetes screening",
-            "kidney": "Kidney screening",
-            "brain": "Brain MRI",
+            "cardiovascular": "Cardiovascular summary",
+            "diabetes": "Diabetes summary",
+            "kidney": "Kidney summary",
+            "brain": "Brain MRI summary",
         }
         created_text = self._format_datetime(assessment.get("created_at"))
         raw_id = str(assessment.get("id") or "")
         short_id = (raw_id[:8] if len(raw_id) > 8 else raw_id).rstrip("-")
+        patient_name = _clean_text(
+            assessment.get("patient_name")
+            or assessment.get("username")
+            or (assessment.get("patient") or {}).get("username")
+        )
+
+        interpretation = self._resolve_patient_interpretation(assessment)
+        state_label = _STATE_META.get(interpretation["state"], _STATE_META["uncertain"])[0].title()
+
+        meta_parts = [f"Recorded {created_text}"]
+        if patient_name:
+            meta_parts.append(f"Patient: {patient_name}")
+        if short_id:
+            meta_parts.append(f"Record {short_id}")
+        meta_parts.append(state_label)
 
         buffer = BytesIO()
         usable_width = A4[0] - 30 * mm
@@ -1509,15 +1365,11 @@ class ReportService:
         styles = self._styles()
         story: list[Any] = []
 
-        status_label = str(assessment.get("status") or "complete").replace("_", " ").title()
         header_table = Table(
             [[
                 [
                     Paragraph(_xml_text(title), styles["title"]),
-                    Paragraph(
-                        _xml_text(f"Recorded {created_text}  |  Status: {status_label}"),
-                        styles["subtitle"],
-                    ),
+                    Paragraph(_xml_text("  |  ".join(meta_parts)), styles["subtitle"]),
                 ]
             ]],
             colWidths=[usable_width],
@@ -1534,34 +1386,22 @@ class ReportService:
         story.append(header_table)
         story.append(Spacer(1, 10))
 
+        story.extend(self._build_summary_and_steps(interpretation, usable_width, styles))
+
         if module == "brain":
-            story.extend(self._build_brain_story(assessment, asset_paths, usable_width, styles))
+            story.extend(self._build_brain_story(assessment, asset_paths, usable_width, styles, interpretation=interpretation))
         else:
             story.extend(self._build_tabular_story(module, assessment, usable_width, styles))
 
-        story.append(Spacer(1, 10))
-        result = assessment.get("result") or {}
-        raw_steps = result.get("next_steps") or assessment.get("next_steps") or []
-        if not isinstance(raw_steps, (list, tuple)):
-            raw_steps = []
-        next_step = next((str(step).strip() for step in raw_steps if isinstance(step, str) and step.strip()), "")
-        if not next_step:
-            next_step = (
-                "Have the MRI interpreted by a qualified radiologist."
-                if module == "brain"
-                else "Discuss this output with a qualified healthcare professional."
-            )
-
-        notes_inner: list[Any] = [
-            Paragraph("NEXT STEP", styles["eyebrow"]),
-            Paragraph(_xml_text(next_step), styles["body"]),
-        ]
-        story.append(KeepTogether([self._build_card(notes_inner, usable_width, bg=_SURFACE_RAISED, border=_BORDER, pad_v=8, pad_h=12)]))
+        limitations_card = self._build_limitations_card(module, assessment, interpretation, usable_width, styles)
+        if limitations_card is not None:
+            story.append(Spacer(1, 10))
+            story.append(KeepTogether([limitations_card]))
 
         def _make_canvas(*args, **kwargs):
             return _MddsNumberedCanvas(
                 *args,
-                header_title=short_titles.get(module, "Assessment report"),
+                header_title=short_titles.get(module, "Screening summary"),
                 meta_text=created_text,
                 short_id=short_id,
                 **kwargs,
@@ -1571,20 +1411,54 @@ class ReportService:
         buffer.seek(0)
         return buffer
 
-    def _wrap_text(self, text: str, max_chars: int = 90) -> list[str]:
-        words = text.split()
-        lines: list[str] = []
-        current_line: list[str] = []
-        for w in words:
-            test_line = " ".join(current_line + [w])
-            if len(test_line) <= max_chars:
-                current_line.append(w)
-            else:
-                lines.append(" ".join(current_line))
-                current_line = [w]
-        if current_line:
-            lines.append(" ".join(current_line))
-        return lines
+    def generate_heart_report(self, user: User, log: Dict[str, Any]) -> BytesIO:
+        """Generate a patient-friendly summary PDF for a legacy heart prediction log."""
+        raw_band = str(log.get("prediction_result") or "").strip().lower()
+        positive = raw_band in {"high", "medium", "positive", "screen_positive"}
+        assessment = {
+            "id": str(log.get("id") or ""),
+            "module": "cardiovascular",
+            "created_at": log.get("created_at"),
+            "patient_name": getattr(user, "username", None),
+            "status": "complete",
+            "patient_interpretation": {
+                "state": "screening_finding" if positive else "no_pattern_detected",
+                "main_finding": (
+                    "Cardiovascular screening finding noted"
+                    if positive
+                    else "No cardiovascular screening pattern noted"
+                ),
+                "what_it_means": (
+                    "Based on this saved screening record, a pattern was flagged for clinical follow-up. It is not a medical diagnosis."
+                    if positive
+                    else "This saved screening record did not trigger a cardiovascular flag. It does not rule out heart disease."
+                ),
+                "what_to_do_next": [
+                    "Share this summary and your blood pressure or health readings with a doctor.",
+                    "Seek prompt medical care for chest discomfort, shortness of breath, or dizziness.",
+                ],
+                "important_note": None,
+            },
+            "inputs": (
+                {"Recorded summary": str(log.get("input_summary"))}
+                if _clean_text(log.get("input_summary"))
+                else {}
+            ),
+        }
+        return self.generate_assessment_report(assessment)
+
+    def generate_brain_report(self, user: User, log: Dict[str, Any]) -> BytesIO:
+        """Generate a patient-friendly summary PDF for a legacy brain MRI log."""
+        predicted = str(log.get("prediction_result") or "").strip().lower()
+        assessment = {
+            "id": str(log.get("id") or ""),
+            "module": "brain",
+            "created_at": log.get("created_at"),
+            "patient_name": getattr(user, "username", None),
+            "status": "complete",
+            "result": {"predicted_class": predicted},
+        }
+        return self.generate_assessment_report(assessment)
 
 
 report_service = ReportService()
