@@ -311,10 +311,49 @@ describe('Milestone 2 workspace views and components', () => {
 
     await waitFor(() => expect(screen.getByText('132/84')).toBeInTheDocument())
     expect(screen.getByText('MRI result available')).toBeInTheDocument()
+    expect(screen.getAllByText(/Cardiovascular screening finding noted/)).toHaveLength(2)
     expect(screen.queryByText(/Pattern suggestive pattern predicted/i)).toBeNull()
     expect(screen.queryByText(/0\.94/)).toBeNull()
+    expect(screen.queryByText(/0\.71/)).toBeNull()
     expect(screen.getByRole('link', { name: 'Open last result' })).toHaveAttribute('href', '/results/heart-1')
     expect(screen.getByText('50%')).toBeInTheDocument()
+
+    unmount()
+    getSpy.mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
+      if (path === '/patient/dashboard') {
+        return Promise.resolve({
+          dashboard: {
+            profile: {},
+            profile_completion: 0,
+            assessment_count: 1,
+            counts_by_module: { cardiovascular: 0, diabetes: 0, kidney: 0, brain: 1 },
+            recent_assessments: [
+              {
+                id: 'brain-pi',
+                module: 'brain',
+                created_at: '2026-11-28T10:00:00+00:00',
+                status: 'complete',
+                result: { predicted_class: 'glioma', model_score: 0.62 },
+                patient_interpretation: {
+                  state: 'uncertain',
+                  main_finding: 'MRI check needs radiologist review',
+                  what_it_means: 'Automated output was inconclusive.',
+                  what_to_do_next: ['Share original scan with a specialist.'],
+                  important_note: null,
+                },
+              },
+            ],
+            latest_measurements: {},
+          },
+        })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    renderWithProviders(<DashboardPage />)
+    await waitFor(() => expect(screen.getByText('MRI check needs radiologist review')).toBeInTheDocument())
+    expect(screen.queryByText(/glioma/i)).toBeNull()
+    expect(screen.queryByText(/0\.62/)).toBeNull()
   })
 
   it('honors prefers-reduced-motion inside MotionPage', () => {

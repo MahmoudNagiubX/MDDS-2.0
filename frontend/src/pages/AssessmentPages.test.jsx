@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { ThemeProvider } from '../context/ThemeContext'
 import { Field } from '../components/common'
 import AssessmentPages from './AssessmentPages'
@@ -133,6 +133,19 @@ function stubMedia({ reducedMotion = false, finePointer = false } = {}) {
   )
 }
 
+function AssistantStateProbe() {
+  const location = useLocation()
+  return (
+    <div
+      data-testid="assistant-route-probe"
+      data-search={location.search}
+      data-state={JSON.stringify(location.state || null)}
+    >
+      Assistant Route
+    </div>
+  )
+}
+
 function renderAssessment(route, element) {
   return render(
     <ThemeProvider>
@@ -144,7 +157,7 @@ function renderAssessment(route, element) {
           <Route path="/results/:assessmentId" element={<AssessmentPages result />} />
           <Route path="/assessments/brain/:assessmentId/viewer" element={<div>MRI Viewer Route</div>} />
           <Route path="/history" element={<div>History Route</div>} />
-          <Route path="/assistant" element={<div>Assistant Route</div>} />
+          <Route path="/assistant" element={<AssistantStateProbe />} />
           {element}
         </Routes>
       </MemoryRouter>
@@ -325,34 +338,121 @@ describe('AssessmentPages (Milestone 3)', () => {
       })
     )
 
-    // Navigated to result page
+    // Navigated to result page — patient-friendly summary without raw numeric scores/SHAP in primary view
     await screen.findByRole('heading', { name: 'Assessment result' })
-    expect(screen.getByText('Cardiovascular disease label predicted')).toBeInTheDocument()
-    expect(screen.getByText('0.710')).toBeInTheDocument()
-    expect(screen.getByText('Model score (uncalibrated)')).toBeInTheDocument()
-    expect(screen.getByText('Reflects the dataset cardiovascular label rather than 10-year event risk.')).toBeInTheDocument()
-    expect(screen.queryByText(/not a diagnosis/i)).toBeNull()
-    expect(screen.queryByText(/similar your inputs/i)).toBeNull()
-    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '0.71')
-
-    // SHAP titles use clean display overrides instead of raw Ap Hi / Ap Lo / Age Years
-    expect(screen.queryByText('Ap Hi')).toBeNull()
-    expect(screen.queryByText('Ap Lo')).toBeNull()
-    expect(screen.queryByText('Age Years')).toBeNull()
-    expect(screen.getAllByText('Systolic blood pressure').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getAllByText('Diastolic blood pressure').length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText('Body mass index (derived)')).toBeInTheDocument()
-    expect(screen.queryByText('Pulse pressure (derived)')).toBeNull()
-
-    // Derived values formatted sensibly (26.9 kg/m², not 26.92743764172336) and separated from entered values
-    expect(screen.queryByText(/26\.9274/)).toBeNull()
-    expect(screen.getAllByText('26.9 kg/m²').length).toBeGreaterThanOrEqual(2)
-    expect(screen.queryByText('Derived on server')).toBeNull()
-
-    // Concise clinician next step kept; raw limitations and provenance disclosure removed
+    expect(screen.getByRole('heading', { name: 'Cardiovascular screening finding noted' })).toBeInTheDocument()
+    expect(screen.getByText('Screening finding')).toBeInTheDocument()
+    expect(screen.getByText('What this means')).toBeInTheDocument()
+    expect(screen.getByText('What to do next')).toBeInTheDocument()
+    expect(screen.getByText(/flagged a pattern that deserves review with a clinician/i)).toBeInTheDocument()
     expect(screen.getByText('Share this output with a clinician.')).toBeInTheDocument()
+
+    // Raw numeric model outputs, thresholds, SHAP numbers, model identifiers, and technical details are completely absent
+    expect(screen.queryByRole('button', { name: /Technical details/i })).toBeNull()
+    expect(screen.queryByText('0.710')).toBeNull()
+    expect(screen.queryByText('0.500')).toBeNull()
+    expect(screen.queryByText('Model score (uncalibrated)')).toBeNull()
+    expect(screen.queryByRole('meter')).toBeNull()
+    expect(screen.queryByText('SHAP')).toBeNull()
+    expect(screen.queryByText(/\+0\.180/)).toBeNull()
+    expect(screen.queryByText('cardio-catboost')).toBeNull()
+    expect(screen.queryByText('v1.0')).toBeNull()
+    expect(screen.queryByText('cardio_train.csv')).toBeNull()
     expect(screen.queryByText('Model details & provenance')).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Limitations' })).toBeNull()
+
+    // Recorded details show clean human labels and sensible rounding
+    expect(screen.getByText('Recorded details')).toBeInTheDocument()
+    expect(screen.getByText('Systolic blood pressure')).toBeInTheDocument()
+    expect(screen.getByText('Diastolic blood pressure')).toBeInTheDocument()
+    expect(screen.getByText('Body mass index')).toBeInTheDocument()
+    expect(screen.queryByText(/26\.9274/)).toBeNull()
+    expect(screen.getByText('26.9 kg/m²')).toBeInTheDocument()
+    expect(screen.queryByText('Pulse pressure')).toBeNull()
+    expect(screen.queryByText('Derived on server')).toBeNull()
+  })
+
+  it('excludes metrics/version/SHAP/thresholds/class scores everywhere on result UI and passes assessment ID only in router state', async () => {
+    const assessmentId = '44444444-4444-4444-8444-444444444444'
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === `/assessments/${assessmentId}`) {
+        return Promise.resolve({
+          assessment: {
+            id: assessmentId,
+            module: 'cardiovascular',
+            status: 'completed',
+            created_at: '2026-11-30T11:30:00+00:00',
+            model: {
+              id: 'cardio-catboost',
+              version: 'v2.4.1',
+              metrics: { accuracy: 0.734, f1: 0.728, roc_auc: 0.801 },
+            },
+            inputs: { age_years: 58, ap_hi: 146, ap_lo: 92 },
+            result: {
+              classification: 'screen_positive',
+              model_score: 0.742,
+              decision_threshold: 0.48,
+              accuracy: 0.734,
+              f1: 0.728,
+              roc_auc: 0.801,
+              class_scores: { positive: 0.742, negative: 0.258 },
+            },
+            explanation: {
+              features: [{ name: 'ap_hi', display_name: 'Ap Hi', contribution: 0.185 }],
+            },
+            patient_interpretation: {
+              state: 'screening_finding',
+              main_finding: 'Cardiovascular screening finding noted',
+              what_it_means: 'Entered values matched a pattern to review with your clinician.',
+              what_to_do_next: ['Discuss blood pressure follow-up at your next visit.'],
+              important_note: 'Screening summaries are not a diagnosis.',
+            },
+          },
+        })
+      }
+      if (path === '/assessment-schemas') return Promise.resolve({ schemas: mockSchemas })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const downloadSpy = vi.spyOn(clientModule.api, 'downloadReport').mockResolvedValue(new Blob(['%PDF-1.4']))
+    const saveBlobSpy = vi.spyOn(clientModule, 'saveBlob').mockImplementation(() => {})
+
+    const { container } = renderAssessment(`/results/${assessmentId}`)
+
+    await screen.findByRole('heading', { name: 'Cardiovascular screening finding noted' })
+    expect(screen.queryByRole('button', { name: /Technical details/i })).toBeNull()
+    const bodyText = container.textContent || ''
+    for (const forbidden of [
+      '0.742',
+      '0.480',
+      '0.48',
+      '0.185',
+      '0.734',
+      '0.728',
+      '0.801',
+      'cardio-catboost',
+      'v2.4.1',
+      'ROC-AUC',
+      'SHAP',
+      'Operating threshold',
+      'Model identifier',
+    ]) {
+      expect(bodyText).not.toContain(forbidden)
+    }
+    expect(bodyText).not.toMatch(/\b(accuracy|F1)\b/i)
+
+    fireEvent.click(screen.getByRole('button', { name: /Download report/i }))
+    await waitFor(() => expect(downloadSpy).toHaveBeenCalledWith(assessmentId))
+    expect(saveBlobSpy).toHaveBeenCalled()
+
+    const discussLink = screen.getByRole('link', { name: /Discuss with assistant/i })
+    expect(discussLink).toHaveAttribute('href', '/assistant')
+    fireEvent.click(discussLink)
+
+    const probe = await screen.findByTestId('assistant-route-probe')
+    expect(probe).toHaveAttribute('data-search', '')
+    expect(JSON.parse(probe.getAttribute('data-state'))).toEqual({ assessmentId })
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
   })
 
   it('navigates diabetes three-step form, retains values across steps, validates step fields, and sends exact 21 schema features', async () => {
@@ -593,11 +693,11 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     renderAssessment('/results/kid-ind')
 
-    await screen.findByText(/Indeterminate.*output withheld/)
-    expect(screen.getByText('No score shown')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Screening result is uncertain' })
+    expect(screen.getByText('Uncertain result')).toBeInTheDocument()
     expect(screen.queryByText('0.000')).toBeNull()
-    expect(screen.getByText('No explanation for this output')).toBeInTheDocument()
-    expect(screen.getByText('Key inputs')).toBeInTheDocument()
+    expect(screen.queryByText('SHAP')).toBeNull()
+    expect(screen.getByText('Recorded details')).toBeInTheDocument()
     expect(screen.queryByText('Not provided')).toBeNull()
     expect(screen.getByText('Ask whether an eGFR test is needed.')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Limitations' })).toBeNull()
@@ -633,11 +733,10 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     renderAssessment('/results/cardio-mismatch')
 
-    await screen.findByText('Indeterminate — output withheld')
-    expect(screen.getByText('No score shown')).toBeInTheDocument()
-    expect(screen.queryByText('Cardiovascular disease label predicted')).toBeNull()
+    await screen.findByRole('heading', { name: 'Screening result is uncertain' })
+    expect(screen.queryByText('Cardiovascular screening finding noted')).toBeNull()
+    expect(screen.queryByText('0.240')).toBeNull()
     expect(screen.queryByText('Model score (uncalibrated)')).toBeNull()
-    expect(screen.getByText('No explanation for this output')).toBeInTheDocument()
   })
 
   it('withholds an MRI finding when the class score map contradicts the predicted class', async () => {
@@ -658,13 +757,12 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     renderAssessment('/results/brain-mismatch')
 
-    await screen.findByText(/Indeterminate.*output withheld/)
-    expect(screen.getByText('No score shown')).toBeInTheDocument()
-    expect(screen.queryByText('No tumor pattern predicted')).toBeNull()
+    await screen.findByRole('heading', { name: 'MRI screening result is uncertain' })
+    expect(screen.queryByText(/No tumor pattern/i)).toBeNull()
     expect(screen.queryByText('0.800')).toBeNull()
   })
 
-  it('preserves BrainResultAssets on brain assessment results', async () => {
+  it('preserves BrainResultAssets on brain assessment results without overstating empty masks', async () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({
       assessment: {
         id: 'brain-1',
@@ -688,19 +786,19 @@ describe('AssessmentPages (Milestone 3)', () => {
     renderAssessment('/results/brain-1')
 
     await screen.findByRole('heading', { name: 'Assessment result' })
-    expect(screen.getByText('No tumor pattern predicted')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'No tumor pattern detected on this MRI slice' })).toBeInTheDocument()
     expect(screen.getByText('Available image views')).toBeInTheDocument()
     expect(screen.getAllByText('Available')).toHaveLength(2)
     expect(screen.getByText('No region highlighted')).toBeInTheDocument()
-    expect(screen.getByText('No region highlighted')).toBeInTheDocument()
-    expect(screen.queryByText(/Segmentation absence behavior has not been validated/)).toBeNull()
+    expect(screen.queryByText('0.910')).toBeNull()
+    expect(screen.getByText(/do not confirm a tumor, outline a lesion boundary, or rule out disease/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Open MRI viewer/i })).toHaveAttribute(
       'href',
       '/assessments/brain/brain-1/viewer'
     )
   })
 
-  it('keeps entered diabetes BMI labeled Body mass index (BMI) in entered inputs and SHAP rather than derived', async () => {
+  it('keeps entered diabetes BMI labeled Body mass index (BMI) and omits excluded demographics and raw scores', async () => {
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/assessments/diab-res-1') {
         return Promise.resolve({
@@ -733,18 +831,120 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     renderAssessment('/results/diab-res-1')
 
-    await screen.findByText('No diabetes/prediabetes survey label predicted')
-    expect(screen.getByText('Model score (uncalibrated)')).toBeInTheDocument()
-    expect(screen.getByText('Survey-based screening pattern rather than a blood glucose or HbA1c test.')).toBeInTheDocument()
-    expect(screen.queryByText(/clinical diagnosis/i)).toBeNull()
+    await screen.findByRole('heading', { name: 'No diabetes or prediabetes survey pattern noted' })
+    expect(screen.queryByText('Model score (uncalibrated)')).toBeNull()
+    expect(screen.queryByText('0.240')).toBeNull()
+    expect(screen.getByText(/Survey screening cannot replace blood sugar tests/i)).toBeInTheDocument()
     expect(screen.queryByText(/Body mass index \(derived\)/i)).toBeNull()
     expect(screen.queryByText('Derived on server')).toBeNull()
-    expect(screen.getAllByText('Body mass index (BMI)').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('Body mass index (BMI)')).toBeInTheDocument()
     expect(screen.queryByText('Age group')).toBeNull()
     expect(screen.queryByText('Sex category')).toBeNull()
     expect(screen.queryByText('Income bracket')).toBeNull()
     expect(screen.queryByText('Highest education level')).toBeNull()
-    expect(screen.getAllByText('29.4 kg/m²').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('29.4 kg/m²')).toBeInTheDocument()
+  })
+
+  it('renders server-supplied patient_interpretation across states without exposing raw scores or tumor classes on restricted MRI states', async () => {
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessments/pi-kidney') {
+        return Promise.resolve({
+          assessment: {
+            id: 'pi-kidney',
+            module: 'kidney',
+            status: 'complete',
+            created_at: '2026-11-30T10:00:00+00:00',
+            inputs: { sc: 1.5, bp: 85 },
+            result: { classification: 'screen_positive', model_score: 0.812, decision_threshold: 0.58 },
+            patient_interpretation: {
+              state: 'screening_finding',
+              main_finding: 'Kidney lab pattern worth checking with your doctor',
+              what_it_means: 'One or more values you entered look different from typical kidney screening readings.',
+              what_to_do_next: ['Ask your doctor about an eGFR and urine albumin check.'],
+              important_note: null,
+            },
+          },
+        })
+      }
+      if (path === '/assessments/pi-brain-disagree') {
+        return Promise.resolve({
+          assessment: {
+            id: 'pi-brain-disagree',
+            module: 'brain',
+            status: 'complete',
+            created_at: '2026-11-30T10:00:00+00:00',
+            result: {
+              predicted_class: 'glioma',
+              model_score: 0.55,
+              class_scores: { glioma: 0.55, no_tumor: 0.41, meningioma: 0.02, pituitary: 0.02 },
+            },
+            patient_interpretation: {
+              state: 'disagreement',
+              main_finding: 'Automated MRI checks gave mixed signals',
+              what_it_means: 'Different automated checks did not clearly agree on this slice.',
+              what_to_do_next: ['Have a radiologist review your original MRI study directly.'],
+              important_note: 'Mixed signals cannot rule a finding in or out.',
+            },
+          },
+        })
+      }
+      if (path === '/assessment-schemas') return Promise.resolve({ schemas: mockSchemas })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+
+    const { unmount } = renderAssessment('/results/pi-kidney')
+    await screen.findByRole('heading', { name: 'Kidney lab pattern worth checking with your doctor' })
+    expect(screen.getByText('One or more values you entered look different from typical kidney screening readings.')).toBeInTheDocument()
+    expect(screen.getByText('Ask your doctor about an eGFR and urine albumin check.')).toBeInTheDocument()
+    expect(screen.queryByText('0.812')).toBeNull()
+    expect(screen.queryByRole('note')).toBeNull()
+
+    unmount()
+    renderAssessment('/results/pi-brain-disagree')
+    await screen.findByRole('heading', { name: 'Automated MRI checks gave mixed signals' })
+    expect(screen.getByText('Mixed signals')).toBeInTheDocument()
+    expect(screen.getByText('Mixed signals cannot rule a finding in or out.')).toBeInTheDocument()
+    expect(screen.queryByText(/glioma/i)).toBeNull()
+    expect(screen.queryByText('0.550')).toBeNull()
+
+    // Canonical patient_interpretation overrides contradictory raw fields without leaking legacy notes
+    cleanup()
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessments/pi-override') {
+        return Promise.resolve({
+          assessment: {
+            id: 'pi-override',
+            module: 'brain',
+            status: 'complete',
+            created_at: '2026-11-30T10:00:00+00:00',
+            result: {
+              predicted_class: 'no_tumor',
+              model_score: 0.99,
+              class_scores: { no_tumor: 0.99, glioma: 0.01, meningioma: 0, pituitary: 0 },
+              next_steps: ['Legacy step that should not replace canonical steps'],
+            },
+            patient_interpretation: {
+              state: 'uncertain',
+              main_finding: 'Canonical server uncertainty finding',
+              what_it_means: 'Server interpretation controls this summary without using raw scores.',
+              what_to_do_next: ['Follow your doctor’s imaging guidance.'],
+              important_note: null,
+            },
+            assets: [{ asset_type: 'original' }],
+          },
+        })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+
+    renderAssessment('/results/pi-override')
+    await screen.findByRole('heading', { name: 'Canonical server uncertainty finding' })
+    expect(screen.getByText('Uncertain result')).toBeInTheDocument()
+    expect(screen.getByText('Follow your doctor’s imaging guidance.')).toBeInTheDocument()
+    expect(screen.queryByText(/No tumor pattern/i)).toBeNull()
+    expect(screen.queryByText('Not shown')).toBeNull()
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(screen.queryByText('Legacy step that should not replace canonical steps')).toBeNull()
   })
 
   it('attaches pointer listeners after cardiovascular schema loads and cleans up or disables under gating', async () => {

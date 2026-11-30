@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import {
   ArrowRight,
   BookOpen,
@@ -63,16 +63,73 @@ function formatSourceDate(iso) {
 }
 
 const VALIDATION_FAILURE_LIMITATION = 'The model response or its citations did not pass validation.'
+const MAX_HISTORY_TURNS = 6
+const MAX_TURN_CHARS = 1000
+
+function normalizeAssessmentId(value) {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  return trimmed || null
+}
+
+function isServiceUnavailableResponse(response) {
+  return response?.response_type === 'service_unavailable' || response?.status === 'service_unavailable'
+}
+
+function clipTurnContent(raw) {
+  if (typeof raw !== 'string') return ''
+  const trimmed = raw.trim()
+  if (!trimmed) return ''
+  return trimmed.length > MAX_TURN_CHARS ? trimmed.slice(0, MAX_TURN_CHARS).trimEnd() : trimmed
+}
+
+function stripTrailingFailedAttempt(items) {
+  if (!Array.isArray(items) || items.length === 0) return []
+  const last = items[items.length - 1]
+  if (last?.role === 'assistant' && isServiceUnavailableResponse(last.response)) {
+    const withoutAssistant = items.slice(0, -1)
+    if (withoutAssistant[withoutAssistant.length - 1]?.role === 'user') {
+      return withoutAssistant.slice(0, -1)
+    }
+    return withoutAssistant
+  }
+  if (last?.role === 'user') {
+    return items.slice(0, -1)
+  }
+  return items
+}
+
+function buildConversationHistory(items) {
+  if (!Array.isArray(items) || items.length === 0) return []
+  const turns = []
+  for (let idx = 0; idx < items.length; idx += 1) {
+    const item = items[idx]
+    if (item?.role === 'user') {
+      const next = items[idx + 1]
+      if (next?.role === 'assistant' && isServiceUnavailableResponse(next.response)) {
+        idx += 1
+        continue
+      }
+      if (!next) {
+        continue
+      }
+      const content = clipTurnContent(item.text)
+      if (content) turns.push({ role: 'user', content })
+    } else if (item?.role === 'assistant') {
+      if (isServiceUnavailableResponse(item.response)) continue
+      const content = clipTurnContent(item.response?.summary || item.response?.key_points?.[0] || '')
+      if (content) turns.push({ role: 'assistant', content })
+    }
+  }
+  return turns.slice(-MAX_HISTORY_TURNS)
+}
 
 function isUrgentResponse(response) {
   return response?.urgency === 'urgent' || response?.response_type === 'urgent_guidance'
 }
 
 function isValidationFailureResponse(response) {
-  if (!response) return false
-  const isServiceUnavailable =
-    response.response_type === 'service_unavailable' || response.status === 'service_unavailable'
-  if (!isServiceUnavailable) return false
+  if (!response || !isServiceUnavailableResponse(response)) return false
   return (response.limitations || []).some(
     (item) => typeof item === 'string' && item.trim().toLowerCase() === VALIDATION_FAILURE_LIMITATION.toLowerCase(),
   )
@@ -123,7 +180,7 @@ function resolveAvailability(availability) {
 function StructuredResponse({ response, onRetry, retryDisabled = false }) {
   const sources = safeHttpsSources(response.sources)
   const urgent = isUrgentResponse(response)
-  const unavailable = response.response_type === 'service_unavailable' || response.status === 'service_unavailable'
+  const unavailable = isServiceUnavailableResponse(response)
   const validationFailed = !urgent && isValidationFailureResponse(response)
   const insufficient = response.response_type === 'insufficient_evidence'
   const badgeTone = urgent ? 'danger' : unavailable ? 'indigo' : 'neutral'
@@ -358,12 +415,15 @@ function ContextPanel({ consentEnabled, useContext, onToggleUseContext }) {
 
 export default function AssistantPage() {
   const { user } = useAuth()
+  const location = useLocation()
   const reducedMotion = usePrefersReducedMotion()
   const [profile, setProfile] = useState(null)
   const [profileError, setProfileError] = useState('')
   const [messages, setMessages] = useState([])
   const [text, setText] = useState('')
   const [useContext, setUseContext] = useState(false)
+  const [navAssessmentId, setNavAssessmentId] = useState(() => normalizeAssessmentId(location.state?.assessmentId))
+  const [activeAssessmentId, setActiveAssessmentId] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [availability, setAvailability] = useState(null)
@@ -371,8 +431,98 @@ export default function AssistantPage() {
   const listRef = useRef(null)
   const lastQuestionRef = useRef('')
   const lastScrollKeyRef = useRef('')
+  const lastNavKeyRef = useRef(location.key)
+  const mountedRef = useRef(true)
+  const conversationGenRef = useRef(0)
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
+  const useContextRef = useRef(useContext)
+  useContextRef.current = useContext
+  const consentEnabledRef = useRef(false)
+  const navAssessmentIdRef = useRef(navAssessmentId)
+  navAssessmentIdRef.current = navAssessmentId
+  const activeAssessmentIdRef = useRef(activeAssessmentId)
+  activeAssessmentIdRef.current = activeAssessmentId
   const turnConsentId = useId()
   const turnConsentHintId = `${turnConsentId}-hint`
+
+  const consentEnabled = profile?.assistant_context_consent === true
+  consentEnabledRef.current = consentEnabled
+  const availabilityInfo = resolveAvailability(availability)
+
+  function clearAssessmentContext() {
+    navAssessmentIdRef.current = null
+    activeAssessmentIdRef.current = null
+    setNavAssessmentId(null)
+    setActiveAssessmentId(null)
+  }
+
+  function handleToggleUseContext(next) {
+    const resolved = typeof next === 'function' ? Boolean(next(useContextRef.current)) : Boolean(next)
+    useContextRef.current = resolved
+    setUseContext(resolved)
+    if (!resolved) {
+      clearAssessmentContext()
+      return
+    }
+    if (consentEnabledRef.current && !activeAssessmentIdRef.current && navAssessmentIdRef.current) {
+      const candidate = navAssessmentIdRef.current
+      navAssessmentIdRef.current = null
+      activeAssessmentIdRef.current = candidate
+      setNavAssessmentId(null)
+      setActiveAssessmentId(candidate)
+    }
+  }
+
+  function resetConversation() {
+    conversationGenRef.current += 1
+    messagesRef.current = []
+    lastQuestionRef.current = ''
+    lastScrollKeyRef.current = ''
+    clearAssessmentContext()
+    setMessages([])
+    setError('')
+    setBusy(false)
+  }
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      conversationGenRef.current += 1
+      lastQuestionRef.current = ''
+      navAssessmentIdRef.current = null
+      activeAssessmentIdRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    if (location.key === lastNavKeyRef.current) return
+    lastNavKeyRef.current = location.key
+    const incomingId = normalizeAssessmentId(location.state?.assessmentId)
+    if (!incomingId) return
+    if (profile !== null && profile?.assistant_context_consent !== true) {
+      clearAssessmentContext()
+      return
+    }
+    if (consentEnabledRef.current && useContextRef.current) {
+      navAssessmentIdRef.current = null
+      activeAssessmentIdRef.current = incomingId
+      setNavAssessmentId(null)
+      setActiveAssessmentId(incomingId)
+    } else {
+      navAssessmentIdRef.current = incomingId
+      setNavAssessmentId(incomingId)
+    }
+  }, [location.key, location.state, profile])
+
+  useEffect(() => {
+    if (profile !== null && profile?.assistant_context_consent !== true) {
+      useContextRef.current = false
+      setUseContext(false)
+      clearAssessmentContext()
+    }
+  }, [profile])
 
   useEffect(() => {
     let active = true
@@ -424,31 +574,85 @@ export default function AssistantPage() {
     })
   }, [messages, busy, reducedMotion])
 
-  const consentEnabled = profile?.assistant_context_consent === true
-  const availabilityInfo = resolveAvailability(availability)
-
-  async function sendMessage(message = text) {
+  async function sendMessage(message = text, { isRetry = false } = {}) {
     const clean = message.trim()
     if (!clean || busy) return
+
+    const canShareAtSend = Boolean(consentEnabledRef.current && useContextRef.current)
+    const requestGen = conversationGenRef.current
+    const baseMessages = isRetry ? stripTrailingFailedAttempt(messagesRef.current) : messagesRef.current
+    const history = canShareAtSend ? buildConversationHistory(baseMessages) : []
+
+    let outboundAssessmentId = null
+    if (canShareAtSend) {
+      outboundAssessmentId = activeAssessmentIdRef.current || navAssessmentIdRef.current || null
+      if (outboundAssessmentId && !activeAssessmentIdRef.current) {
+        activeAssessmentIdRef.current = outboundAssessmentId
+        navAssessmentIdRef.current = null
+        setActiveAssessmentId(outboundAssessmentId)
+        setNavAssessmentId(null)
+      }
+    } else {
+      clearAssessmentContext()
+    }
+
+    const payload = {
+      message: clean,
+      use_patient_context: canShareAtSend,
+    }
+    if (canShareAtSend && history.length > 0) {
+      payload.conversation_history = history
+    }
+    if (canShareAtSend && outboundAssessmentId) {
+      payload.assessment_id = outboundAssessmentId
+    }
+
+    const nextMessages = [...baseMessages, { role: 'user', text: clean }]
+    messagesRef.current = nextMessages
     lastQuestionRef.current = clean
     setError('')
     setText('')
     setBusy(true)
-    setMessages((items) => [...items, { role: 'user', text: clean }])
+    setMessages(nextMessages)
+
     try {
-      const response = await api.post('/assistant/chat', {
-        message: clean,
-        use_patient_context: Boolean(consentEnabled && useContext),
+      const response = await api.post('/assistant/chat', payload)
+      if (!mountedRef.current || requestGen !== conversationGenRef.current) return
+      const canRetainAfterReply = Boolean(
+        canShareAtSend &&
+          consentEnabledRef.current &&
+          useContextRef.current &&
+          !isServiceUnavailableResponse(response),
+      )
+      const returnedAssessmentId = normalizeAssessmentId(response?.assessment_reference?.id)
+      if (canRetainAfterReply && returnedAssessmentId) {
+        activeAssessmentIdRef.current = returnedAssessmentId
+        navAssessmentIdRef.current = null
+        setActiveAssessmentId(returnedAssessmentId)
+        setNavAssessmentId(null)
+      } else if (!canRetainAfterReply) {
+        clearAssessmentContext()
+      }
+      setMessages((items) => {
+        const updated = [...items, { role: 'assistant', response }]
+        messagesRef.current = updated
+        return updated
       })
-      setMessages((items) => [...items, { role: 'assistant', response }])
     } catch (failure) {
+      if (!mountedRef.current || requestGen !== conversationGenRef.current) return
       if (failure.details?.response_type) {
-        setMessages((items) => [...items, { role: 'assistant', response: failure.details }])
+        setMessages((items) => {
+          const updated = [...items, { role: 'assistant', response: failure.details }]
+          messagesRef.current = updated
+          return updated
+        })
       } else {
         setError(failure.message || 'Could not reach the medical assistant.')
       }
     } finally {
-      setBusy(false)
+      if (mountedRef.current && requestGen === conversationGenRef.current) {
+        setBusy(false)
+      }
     }
   }
 
@@ -471,6 +675,18 @@ export default function AssistantPage() {
                   <h1>MDDS Medical Assistant</h1>
                 </div>
                 <div className="assistant-chat-controls">
+                  {messages.length > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="button-small assistant-reset-btn"
+                      disabled={busy}
+                      onClick={resetConversation}
+                    >
+                      <RotateCcw size={14} aria-hidden="true" />
+                      <span>New chat</span>
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
@@ -544,7 +760,7 @@ export default function AssistantPage() {
                           index === messages.length - 1 &&
                           lastQuestionRef.current &&
                           availabilityInfo.state !== 'unavailable'
-                            ? () => sendMessage(lastQuestionRef.current)
+                            ? () => sendMessage(lastQuestionRef.current, { isRetry: true })
                             : undefined
                         }
                       />
@@ -586,7 +802,7 @@ export default function AssistantPage() {
                       type="checkbox"
                       checked={useContext}
                       aria-describedby={turnConsentHintId}
-                      onChange={(event) => setUseContext(event.target.checked)}
+                      onChange={(event) => handleToggleUseContext(event.target.checked)}
                     />
                     <span className="turn-consent-copy">
                       <label htmlFor={turnConsentId}>Allow saved profile and assessment context in this chat</label>
@@ -606,7 +822,7 @@ export default function AssistantPage() {
                         variant="secondary"
                         className="button-small"
                         disabled={busy}
-                        onClick={() => sendMessage(lastQuestionRef.current)}
+                        onClick={() => sendMessage(lastQuestionRef.current, { isRetry: true })}
                       >
                         <RotateCcw size={14} aria-hidden="true" /> Retry
                       </Button>
@@ -656,7 +872,7 @@ export default function AssistantPage() {
         <ContextPanel
           consentEnabled={consentEnabled}
           useContext={useContext}
-          onToggleUseContext={() => setUseContext((current) => !current)}
+          onToggleUseContext={() => handleToggleUseContext((current) => !current)}
         />
       </Dialog>
     </MotionPage>

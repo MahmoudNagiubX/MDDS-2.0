@@ -6,6 +6,11 @@ import { useAuth } from '../context/AuthContext'
 import { Button, Card, EmptyState, InlineError, LoadingState, MotionPage, StatusBadge } from '../components/common'
 import { BannerOrganMotion, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 import { HeartIllustration, organFor } from '../components/organs'
+import {
+  getAssessmentSummaryText,
+  getInterpretationStateMeta,
+  INTERPRETATION_STATES,
+} from '../utils/patientInterpretation'
 
 const PATHWAYS = [
   { key: 'cardiovascular', title: 'Cardiovascular', fullTitle: 'Cardiovascular assessment', path: '/assessments/heart', icon: HeartPulse },
@@ -15,15 +20,6 @@ const PATHWAYS = [
 ]
 
 const PATHWAY_MAP = Object.fromEntries(PATHWAYS.map((item) => [item.key, item]))
-
-const MRI_CLASS_LABELS = {
-  no_tumor: 'No tumor pattern predicted',
-  no_tumor_pattern_predicted: 'No tumor pattern predicted',
-  glioma: 'Glioma pattern predicted',
-  meningioma: 'Meningioma pattern predicted',
-  pituitary: 'Pituitary pattern predicted',
-  pattern_suggestive: 'MRI result available',
-}
 
 function timeGreeting() {
   const hour = new Date().getHours()
@@ -44,13 +40,19 @@ function formatDate(iso, withTime = false) {
   })
 }
 
-function friendlyResult(item) {
-  const raw = item?.result?.classification ?? item?.result?.predicted_class
-  if (raw === 'screen_positive') return 'Screening signal detected'
-  if (raw === 'screen_negative') return 'No screening signal detected'
-  if (typeof raw === 'string' && MRI_CLASS_LABELS[raw]) return MRI_CLASS_LABELS[raw]
-  if (item?.module === 'brain') return 'MRI result available'
-  return 'Assessment saved'
+function recentStatusBadge(item) {
+  const state = item?.patient_interpretation?.state
+  if (INTERPRETATION_STATES.has(state)) {
+    return getInterpretationStateMeta(state)
+  }
+  if (item?.status === 'indeterminate' || item?.result?.classification === 'indeterminate') {
+    return { label: 'Uncertain', tone: 'indigo' }
+  }
+  if (item?.status === 'partial') return { label: 'Partial', tone: 'indigo' }
+  if (item?.status === 'failed' || item?.result?.classification === 'failed') {
+    return { label: 'Incomplete', tone: 'danger' }
+  }
+  return { label: 'Completed', tone: 'success' }
 }
 
 export default function DashboardPage() {
@@ -176,7 +178,8 @@ export default function DashboardPage() {
               <p className="organ-stage-status">
                 {latestCardio ? (
                   <>
-                    Last assessed <strong>{formatDate(latestCardio.created_at)}</strong> · {friendlyResult(latestCardio)}
+                    Last assessed <strong>{formatDate(latestCardio.created_at)}</strong> ·{' '}
+                    {getAssessmentSummaryText(latestCardio)}
                   </>
                 ) : counts.cardiovascular > 0 ? (
                   `${counts.cardiovascular} saved assessment${counts.cardiovascular === 1 ? '' : 's'}`
@@ -283,7 +286,7 @@ export default function DashboardPage() {
               const Icon = info.icon
               const destination =
                 item.module === 'brain' ? `/assessments/brain/${item.id}/viewer` : `/results/${item.id}`
-              const isComplete = item.status === 'complete'
+              const badge = recentStatusBadge(item)
               return (
                 <li key={item.id}>
                   <Link to={destination} className="recent-row">
@@ -292,14 +295,12 @@ export default function DashboardPage() {
                     </span>
                     <span className="recent-copy">
                       <strong>{info.fullTitle}</strong>
-                      <small>{friendlyResult(item)}</small>
+                      <small>{getAssessmentSummaryText(item)}</small>
                     </span>
                     <time className="recent-date tnum" dateTime={item.created_at}>
                       {formatDate(item.created_at, true)}
                     </time>
-                    <StatusBadge tone={isComplete ? 'success' : 'indigo'}>
-                      {isComplete ? 'Completed' : 'Partial'}
-                    </StatusBadge>
+                    <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
                     <span className="recent-open">
                       Open <ArrowRight size={15} aria-hidden="true" />
                     </span>

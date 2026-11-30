@@ -6,11 +6,11 @@ import {
   ArrowRight,
   Brain,
   Check,
-  CircleHelp,
   Download,
   Expand,
   FileImage,
   Flame,
+  Info,
   Layers,
   MessageSquareText,
   Minimize2,
@@ -28,6 +28,12 @@ import { api, saveBlob } from '../api/client'
 import { Button, Card, EmptyState, IconButton, InlineError, LoadingState, MotionPage, Notice, StatusBadge } from '../components/common'
 import { BannerOrganMotion, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 import { BrainIllustration } from '../components/organs'
+import {
+  getInterpretationStateMeta,
+  hasCanonicalPatientInterpretation,
+  isUncertainOrConflictedState,
+  resolvePatientInterpretation,
+} from '../utils/patientInterpretation'
 
 const DEFAULT_MAX_BYTES = 7 * 1024 * 1024
 const DEFAULT_MIN_DIM = [32, 32]
@@ -50,13 +56,6 @@ const VIEW_TABS = [
   { key: 'gradcam_overlay', label: 'Grad-CAM', accessibleLabel: 'Grad-CAM overlay', icon: Flame, shortcut: '4' },
   { key: 'gradcam', label: 'Heatmap', accessibleLabel: 'Grad-CAM heatmap', icon: Flame, shortcut: '5' },
 ]
-
-const CLASS_INFO = {
-  glioma: { label: 'Glioma', heading: 'Glioma pattern' },
-  meningioma: { label: 'Meningioma', heading: 'Meningioma pattern' },
-  pituitary: { label: 'Pituitary tumor', heading: 'Pituitary pattern' },
-  no_tumor: { label: 'No tumor', heading: 'No tumor pattern' },
-}
 
 const ZOOM_MIN = 1
 const ZOOM_MAX = 4
@@ -111,15 +110,6 @@ function validateSelectedFile(selected, schema) {
     return `“${name || 'This file'}” isn’t a supported PNG, JPEG, or BMP image. DICOM, CT, X-ray, and multi-slice volumes aren’t supported.`
   }
   return ''
-}
-
-function formatClassificationHeading(predictedClass) {
-  if (!predictedClass) return 'Model classification'
-  return CLASS_INFO[predictedClass]?.heading || `${predictedClass.replaceAll('_', ' ')} pattern`
-}
-
-function formatClassLabel(key) {
-  return CLASS_INFO[key]?.label || key.replaceAll('_', ' ')
 }
 
 function dimensionsDiffer(a, b) {
@@ -578,8 +568,15 @@ function BrainViewer({ assessmentId }) {
     })
   }, [])
 
-  const isNoTumor = assessment?.result?.predicted_class === 'no_tumor'
-  const segmentation = assessment?.result?.segmentation || {}
+  const interpretation = useMemo(() => resolvePatientInterpretation(assessment), [assessment])
+  const hasCanonical = hasCanonicalPatientInterpretation(assessment)
+  const segmentation = useMemo(
+    () => ({
+      ...(assessment?.result?.segmentation || {}),
+      ...(assessment?.segmentation || {}),
+    }),
+    [assessment],
+  )
   const explanation = assessment?.explanation || {}
 
   const originalMetaDims = assetMap.original || assessment?.result?.image
@@ -601,6 +598,20 @@ function BrainViewer({ assessmentId }) {
   const gradcamAvailable = explanation.status === 'available' && Boolean(assetUrls.gradcam_overlay || assetUrls.gradcam)
   const segmentationAvailable =
     segmentation.status === 'available' && Boolean(assetUrls.segmentation_overlay || assetUrls.mask)
+  const isNoPatternState = interpretation.state === 'no_pattern_detected'
+  const isDisagreementState = interpretation.state === 'disagreement'
+  const isRestrictedState = isUncertainOrConflictedState(interpretation.state)
+  const hasAnySegEvidence =
+    segmentation.status === 'available' ||
+    Boolean(assetUrls.segmentation_overlay) ||
+    Boolean(assetUrls.mask) ||
+    (segmentation.mask_pixel_count ?? 0) > 0
+  const conflictOverlayHidden =
+    isDisagreementState && (assessment?.result?.predicted_class === 'no_tumor' || !hasCanonical) && hasAnySegEvidence
+  const overlayHiddenForState =
+    isNoPatternState ||
+    conflictOverlayHidden ||
+    (isRestrictedState && segmentation.status === 'not_run_no_tumor_class')
 
   const tabAvailability = useMemo(() => {
     const entries = {}
@@ -608,7 +619,7 @@ function BrainViewer({ assessmentId }) {
       const key = tab.key
       const hasUrl = Boolean(assetUrls[key])
       const mismatched = Boolean(mismatchByAsset[key])
-      const restricted = isNoTumor && (key === 'mask' || key === 'segmentation_overlay')
+      const restricted = overlayHiddenForState && (key === 'mask' || key === 'segmentation_overlay')
       let enabled = false
       let reason = ''
 
@@ -621,15 +632,26 @@ function BrainViewer({ assessmentId }) {
         else if (!gradcamAvailable || !hasUrl) reason = 'Grad-CAM visualization is not available for this assessment.'
       } else {
         enabled = segmentationAvailable && hasUrl && !restricted && !mismatched
-        if (restricted) reason = 'Segmentation is not displayed for a no-tumor class prediction.'
-        else if (mismatched) reason = 'Segmentation dimensions do not match the original image.'
+        if (conflictOverlayHidden) reason = 'Overlay views are hidden because automated checks did not agree.'
+        else if (isNoPatternState) reason = 'Region overlay is not shown when no tumor pattern is detected.'
+        else if (restricted) reason = 'Region overlay is not shown when automated checks are uncertain or limited.'
+        else if (mismatched) reason = 'Overlay dimensions do not match the original image.'
         else if (segmentation.status === 'empty_mask') reason = 'No region was highlighted for this scan.'
-        else if (!segmentationAvailable || !hasUrl) reason = 'Segmentation visualization is not available for this assessment.'
+        else if (!segmentationAvailable || !hasUrl) reason = 'Region overlay is not available for this assessment.'
       }
       entries[key] = { enabled, reason, restricted, mismatched }
     }
     return entries
-  }, [assetUrls, mismatchByAsset, isNoTumor, gradcamAvailable, segmentationAvailable, segmentation.status])
+  }, [
+    assetUrls,
+    mismatchByAsset,
+    overlayHiddenForState,
+    conflictOverlayHidden,
+    isNoPatternState,
+    gradcamAvailable,
+    segmentationAvailable,
+    segmentation.status,
+  ])
 
   useEffect(() => {
     if (activeView !== 'original' && !tabAvailability[activeView]?.enabled) {
@@ -736,33 +758,7 @@ function BrainViewer({ assessmentId }) {
     )
   }
 
-  const rawScores = assessment.result?.class_scores
-  const scoreEntries =
-    rawScores && typeof rawScores === 'object' && !Array.isArray(rawScores)
-      ? Object.entries(rawScores)
-      : []
-  const scoreValues = scoreEntries.map(([, value]) => Number(value))
-  const scoreTotal = scoreValues.reduce((sum, value) => sum + value, 0)
-  const scoreClass = assessment.result?.predicted_class
-  const scoreClassValue = Number(rawScores?.[scoreClass])
-  const hasValidClassScores =
-    scoreEntries.length === Object.keys(CLASS_INFO).length &&
-    scoreEntries.every(
-      ([name, value]) =>
-        Object.hasOwn(CLASS_INFO, name) &&
-        Number.isFinite(Number(value)) &&
-        Number(value) >= 0 &&
-        Number(value) <= 1,
-    ) &&
-    Math.abs(scoreTotal - 1) <= 1e-3 &&
-    Number.isFinite(scoreClassValue) &&
-    scoreValues.every((value) => scoreClassValue >= value) &&
-    (assessment.result?.model_score == null || Math.abs(scoreClassValue - Number(assessment.result.model_score)) <= 1e-6)
-  const sortedScores = hasValidClassScores
-    ? scoreEntries.sort((a, b) => Number(b[1]) - Number(a[1]))
-    : []
-  const hasKnownPrediction = Object.hasOwn(CLASS_INFO, assessment.result?.predicted_class)
-  const isCalibrated = Boolean(assessment.result?.calibrated)
+  const stateMeta = getInterpretationStateMeta(interpretation.state)
 
   const isOverlayView = activeView === 'segmentation_overlay' || activeView === 'gradcam_overlay'
   const currentOpacity = isOverlayView ? opacities[activeView] ?? 72 : 100
@@ -771,14 +767,8 @@ function BrainViewer({ assessmentId }) {
 
   const hasSegMismatch = mismatchByAsset.segmentation_overlay || mismatchByAsset.mask
   const hasCamMismatch = mismatchByAsset.gradcam_overlay || mismatchByAsset.gradcam
-  const hasAnySegEvidence =
-    segmentation.status === 'available' ||
-    Boolean(assetUrls.segmentation_overlay) ||
-    Boolean(assetUrls.mask) ||
-    (segmentation.mask_pixel_count ?? 0) > 0
-  const noTumorDisagrees = isNoTumor && hasAnySegEvidence
   const tumorEmptyMask =
-    !isNoTumor &&
+    !isNoPatternState &&
     (segmentation.status === 'empty_mask' || (segmentationAvailable && segmentation.mask_pixel_count === 0))
   const emptyMaskOverlay =
     (activeView === 'segmentation_overlay' || activeView === 'mask') &&
@@ -812,7 +802,7 @@ function BrainViewer({ assessmentId }) {
       {reportError && <InlineError>{reportError}</InlineError>}
       {assetErrors.length > 0 && (
         <Notice tone="warning">
-          Some private image assets could not be loaded. Available views and classification scores remain accessible.
+          Some private image assets could not be loaded. Your summary and available views remain accessible.
         </Notice>
       )}
       {(hasSegMismatch || hasCamMismatch) && (
@@ -907,7 +897,7 @@ function BrainViewer({ assessmentId }) {
                   </div>
                 ) : (
                   <EmptyState icon={<FileImage size={23} />} title="This image view is unavailable">
-                    The backend did not return this visual asset for the selected assessment.
+                    The system did not return this visual asset for the selected assessment.
                   </EmptyState>
                 )}
 
@@ -917,7 +907,9 @@ function BrainViewer({ assessmentId }) {
                   </span>
                 )}
                 {emptyMaskOverlay && (
-                  <span className="viewer-empty-mask-chip">No region highlighted by the segmentation model</span>
+                  <span className="viewer-empty-mask-chip">
+                    No region highlighted (does not rule out disease)
+                  </span>
                 )}
                 <span className="viewer-image-badge">{activeTabMeta.accessibleLabel}</span>
                 <span className="viewer-dimension-badge tnum">
@@ -928,7 +920,7 @@ function BrainViewer({ assessmentId }) {
 
             <div className="viewer-footer">
               {activeView === 'original' && (
-                <p className="viewer-footer-note">Original image as supplied — unannotated.</p>
+                <p className="viewer-footer-note">Original MRI slice as uploaded — unannotated.</p>
               )}
 
               {activeView === 'segmentation_overlay' && (
@@ -936,7 +928,7 @@ function BrainViewer({ assessmentId }) {
                   <div className="viewer-legend-row">
                     <span className="viewer-legend-item">
                       <i className="guide-chip guide-seg" aria-hidden="true" />
-                      Predicted tumor region (model mask)
+                      Highlighted model region (visual aid only)
                     </span>
                     <label className="opacity-control">
                       <span>Overlay opacity</span>
@@ -957,7 +949,9 @@ function BrainViewer({ assessmentId }) {
                       <strong className="tnum">{currentOpacity}%</strong>
                     </label>
                   </div>
-                  <p className="viewer-footer-note">Model-predicted region — not a verified clinical boundary.</p>
+                  <p className="viewer-footer-note">
+                    Automated highlight only — does not confirm a tumor or mark a verified boundary.
+                  </p>
                 </div>
               )}
 
@@ -966,13 +960,11 @@ function BrainViewer({ assessmentId }) {
                   <div className="viewer-legend-row">
                     <span className="viewer-legend-item">
                       <i className="guide-chip guide-mask" aria-hidden="true" />
-                      Binary segmentation mask (0 = background, 1 = predicted region)
+                      Binary mask view (white shows highlighted model pixels)
                     </span>
                   </div>
                   <p className="viewer-footer-note">
-                    Binary mask output
-                    {segmentation.threshold != null ? ` (${Number(segmentation.threshold).toFixed(2)})` : ''}, aligned
-                    to submitted dimensions.
+                    Aligned to submitted image dimensions. Visual aid only — does not confirm or rule out disease.
                   </p>
                 </div>
               )}
@@ -982,7 +974,7 @@ function BrainViewer({ assessmentId }) {
                   <div className="viewer-legend-row">
                     <span className="viewer-legend-item">
                       <Flame size={15} className="guide-cam-icon" aria-hidden="true" />
-                      Grad-CAM classifier attention (not segmentation)
+                      Model attention overlay (Grad-CAM — visual aid only)
                     </span>
                     <label className="opacity-control">
                       <span>Overlay opacity</span>
@@ -1003,7 +995,9 @@ function BrainViewer({ assessmentId }) {
                       <strong className="tnum">{currentOpacity}%</strong>
                     </label>
                   </div>
-                  <p className="viewer-footer-note">Classifier attention only — not a tumor boundary.</p>
+                  <p className="viewer-footer-note">
+                    Shows areas that influenced the model — does not outline a lesion or confirm a tumor.
+                  </p>
                 </div>
               )}
 
@@ -1012,10 +1006,12 @@ function BrainViewer({ assessmentId }) {
                   <div className="viewer-legend-row">
                     <span className="viewer-legend-item">
                       <Flame size={15} className="guide-cam-icon" aria-hidden="true" />
-                      Grad-CAM classifier attention heatmap (not segmentation)
+                      Model attention heatmap (Grad-CAM — visual aid only)
                     </span>
                   </div>
-                  <p className="viewer-footer-note">Classifier attention map — not a segmentation mask.</p>
+                  <p className="viewer-footer-note">
+                    Visualizes model focus areas only — not a tumor outline or lesion boundary.
+                  </p>
                 </div>
               )}
             </div>
@@ -1023,102 +1019,65 @@ function BrainViewer({ assessmentId }) {
         </section>
 
         <aside className="viewer-aside" aria-label="Result inspector">
-          <Card className="inspector-card">
+          <Card className={`inspector-card inspector-summary-card result-finding-${stateMeta.cardModifier}`}>
             <div className="inspector-head">
-              <div className="eyebrow">CLASSIFICATION</div>
-              {assessment.status === 'partial' && <StatusBadge tone="indigo">Partial analysis</StatusBadge>}
+              <div className="eyebrow">PATIENT SUMMARY</div>
+              <StatusBadge tone={stateMeta.tone}>{stateMeta.label}</StatusBadge>
             </div>
 
-            <h2 className="inspector-finding">
-              {hasKnownPrediction
-                ? formatClassificationHeading(assessment.result?.predicted_class)
-                : 'Classification unavailable'}
-            </h2>
+            <h2 className="inspector-finding">{interpretation.main_finding}</h2>
 
-            <span
-              className="score-kind-pill"
-              title={
-                isCalibrated
-                  ? 'Calibrated model probabilities across the four supported classes.'
-                  : 'Raw softmax scores from the classifier. They sum to 1 across these classes only and are not calibrated diagnostic probabilities.'
-              }
-            >
-              <span>{isCalibrated ? 'Model score (calibrated)' : 'Model score (uncalibrated)'}</span>
-              <CircleHelp size={14} aria-hidden="true" />
-            </span>
+            <div className="inspector-copy-block">
+              <h3 className="result-section-label">What this means</h3>
+              <p className="inspector-body">{interpretation.what_it_means}</p>
+            </div>
 
-            {sortedScores.length > 0 ? (
-              <figure className="score-dist-figure">
-                <ul className="score-dist-list">
-                  {sortedScores.map(([name, rawVal]) => {
-                    const value = Number(rawVal) || 0
-                    const pct = Math.max(value * 100, value > 0 ? 1.5 : 0)
-                    const isTop = name === assessment.result?.predicted_class
-                    return (
-                      <li key={name} className={`score-dist-row ${isTop ? 'is-top' : ''}`}>
-                        <span className="score-dist-name">{formatClassLabel(name)}</span>
-                        <span className="score-dist-track" aria-hidden="true">
-                          <span className="score-dist-fill" style={{ width: `${Math.min(100, pct)}%` }} />
-                        </span>
-                        <strong className="score-dist-val tnum">{value.toFixed(3)}</strong>
-                      </li>
-                    )
-                  })}
+            {interpretation.what_to_do_next.length > 0 && (
+              <div className="inspector-copy-block">
+                <h3 className="result-section-label">What to do next</h3>
+                <ul className="result-next-steps-list">
+                  {interpretation.what_to_do_next.map((step, idx) => (
+                    <li key={idx}>{step}</li>
+                  ))}
                 </ul>
-                <figcaption className="inspector-caption">Class scores sum to 1 across these four patterns.</figcaption>
-              </figure>
-            ) : (
-              <p className="inspector-caption">Class score breakdown is unavailable for this assessment.</p>
+              </div>
             )}
 
-            {isNoTumor && (
-              <p className="inspector-caption">
-                Covers these four patterns only; cannot rule out other conditions.
-              </p>
+            {interpretation.important_note && (
+              <div className={`result-important-note tone-${stateMeta.tone}`} role="note">
+                <Info size={16} aria-hidden="true" />
+                <p>{interpretation.important_note}</p>
+              </div>
             )}
           </Card>
 
           <Card className="inspector-card">
-            <div className="eyebrow">SEGMENTATION</div>
+            <div className="eyebrow">IMAGE VIEWS &amp; ACTIONS</div>
 
-            {isNoTumor ? (
-              noTumorDisagrees ? (
-                <div className="inspector-body">
-                  <strong>Segmentation hidden</strong>
-                  <p className="notice-subcopy">
-                    Classifier predicted “No tumor”, so segmentation overlays are disabled.
-                  </p>
-                </div>
-              ) : (
-                <p className="inspector-body">
-                  Segmentation is not displayed when the classifier predicts “No tumor”.
+            {conflictOverlayHidden ? (
+              <div className="inspector-body">
+                <strong>Overlay views hidden</strong>
+                <p className="notice-subcopy">
+                  Automated checks did not agree on this slice, so overlay views are disabled.
                 </p>
-              )
+              </div>
+            ) : isNoPatternState ? (
+              <p className="inspector-body">
+                Region highlighting is not shown when no tumor pattern is detected.
+              </p>
+            ) : isRestrictedState && segmentation.status === 'not_run_no_tumor_class' ? (
+              <p className="inspector-body">
+                Overlay views are not shown for this scan because the automated check could not produce a clear pattern.
+              </p>
             ) : tumorEmptyMask ? (
-              <p className="inspector-body">No region was highlighted by the segmentation model.</p>
+              <p className="inspector-body">
+                No region was highlighted by the automated overlay. An empty highlight does not rule out disease.
+              </p>
             ) : segmentationAvailable && !hasSegMismatch ? (
-              tumorEmptyMask ? (
-                <p className="inspector-body">
-                  The segmentation mask is empty — no region was highlighted
-                  {segmentation.image_pixel_fraction != null && (
-                    <span className="inspector-caption tnum">
-                      {' '}
-                      (0.0% of image pixels at threshold {Number(segmentation.threshold).toFixed(2)}).
-                    </span>
-                  )}
-                </p>
-              ) : (
-                <p className="inspector-body">
-                  A predicted region is available in the <strong>Segmentation</strong> and <strong>Mask</strong> views.
-                  {segmentation.image_pixel_fraction != null && (
-                    <span className="inspector-caption tnum">
-                      {' '}
-                      Highlighted area: {(Number(segmentation.image_pixel_fraction) * 100).toFixed(1)}% of image pixels
-                      (not of the brain, not a size).
-                    </span>
-                  )}
-                </p>
-              )
+              <p className="inspector-body">
+                A highlighted overlay is available in the <strong>Segmentation</strong> and <strong>Mask</strong> tabs.
+                Highlighted areas are visual aids only and do not confirm a tumor.
+              </p>
             ) : (
               <div className="unavailable-callout" role="status">
                 <AlertCircle size={17} aria-hidden="true" />
@@ -1127,13 +1086,13 @@ function BrainViewer({ assessmentId }) {
                   <p>
                     {hasSegMismatch
                       ? 'Overlay dimensions did not match the original image, so the segmentation views are disabled.'
-                      : 'The segmentation model didn’t return a mask for this image, so the view is disabled.'}
+                      : 'No region overlay was returned for this image, so the view is disabled.'}
                   </p>
                 </div>
               </div>
             )}
 
-            {(!gradcamAvailable || hasCamMismatch) && (
+            {!gradcamAvailable || hasCamMismatch ? (
               <div className="unavailable-callout" role="status">
                 <AlertCircle size={17} aria-hidden="true" />
                 <div>
@@ -1141,51 +1100,18 @@ function BrainViewer({ assessmentId }) {
                   <p>
                     {hasCamMismatch
                       ? 'Grad-CAM dimensions did not match the original image, so the heatmap views are disabled.'
-                      : 'The attention map was not returned for this image, so Grad-CAM views are disabled.'}
+                      : 'The attention view was not returned for this image, so Grad-CAM views are disabled.'}
                   </p>
                 </div>
               </div>
+            ) : (
+              <p className="inspector-caption">
+                Grad-CAM and Heatmap show where the image model focused — they do not outline a lesion.
+              </p>
             )}
 
-            <dl className="inspector-meta-list">
-              <div>
-                <dt>Grad-CAM</dt>
-                <dd>
-                  <StatusBadge tone={gradcamAvailable && !hasCamMismatch ? 'success' : 'neutral'}>
-                    {gradcamAvailable && !hasCamMismatch ? 'Available' : 'Unavailable'}
-                  </StatusBadge>
-                </dd>
-              </div>
-              <div>
-                <dt>Segmentation</dt>
-                <dd>
-                  <StatusBadge tone={segmentationAvailable && !isNoTumor && !hasSegMismatch ? 'success' : 'neutral'}>
-                    {isNoTumor
-                      ? 'Not run by policy'
-                      : tumorEmptyMask
-                        ? 'No region highlighted'
-                      : segmentationAvailable && !hasSegMismatch
-                        ? 'Available'
-                        : 'Unavailable'}
-                  </StatusBadge>
-                </dd>
-              </div>
-              {segmentation.threshold != null && !isNoTumor && (
-                <div>
-                  <dt>Mask threshold</dt>
-                  <dd className="tnum">{Number(segmentation.threshold).toFixed(2)}</dd>
-                </div>
-              )}
-            </dl>
+            <p className="inspector-caption">2D slice visual check only — cannot measure size, grade, or stage.</p>
 
-            <p className="inspector-caption">2D slice only — no volume, size, grade, or stage.</p>
-          </Card>
-
-          <Card className="inspector-card">
-            <div className="eyebrow">NEXT STEP</div>
-            <p className="inspector-body">
-              Review the original scan and report with a qualified clinician.
-            </p>
             <div className="inspector-actions">
               <Button variant="primary" loading={reportBusy} onClick={downloadReport}>
                 <Download size={16} aria-hidden="true" /> Download PDF
@@ -1193,7 +1119,11 @@ function BrainViewer({ assessmentId }) {
               <Link className="button button-secondary" to={`/results/${assessment.id}`}>
                 Result summary
               </Link>
-              <Link className="quiet-link inspector-assistant-link" to="/assistant">
+              <Link
+                className="quiet-link inspector-assistant-link"
+                to="/assistant"
+                state={assessment.id ? { assessmentId: assessment.id } : undefined}
+              >
                 <MessageSquareText size={15} aria-hidden="true" /> Ask the assistant (opt-in, no image shared)
               </Link>
             </div>

@@ -16,18 +16,12 @@ import {
   Trash2,
 } from 'lucide-react'
 import { api, saveBlob } from '../api/client'
+import { Button, Card, Dialog, EmptyState, IconButton, InlineError, LoadingState, MotionPage, PageHeading, StatusBadge } from '../components/common'
 import {
-  Button,
-  Card,
-  Dialog,
-  EmptyState,
-  IconButton,
-  InlineError,
-  LoadingState,
-  MotionPage,
-  PageHeading,
-  StatusBadge,
-} from '../components/common'
+  getAssessmentSummaryText,
+  getInterpretationStateMeta,
+  INTERPRETATION_STATES,
+} from '../utils/patientInterpretation'
 
 const MODULE_OPTIONS = [
   ['all', 'All types'],
@@ -59,35 +53,14 @@ function formatDateTime(iso) {
   })
 }
 
-function summaryFor(item) {
-  const result = item.result || {}
-  const scoreText =
-    result.model_score != null && Number.isFinite(Number(result.model_score))
-      ? ` · model score ${Number(result.model_score).toFixed(3)}`
-      : ''
-
-  if (item.module === 'brain') {
-    if (result.predicted_class === 'no_tumor') return `No tumor pattern predicted${scoreText}`
-    if (result.predicted_class) {
-      const name = result.predicted_class.replaceAll('_', ' ')
-      const titled = name.charAt(0).toUpperCase() + name.slice(1)
-      return `${titled} pattern${scoreText}`
-    }
-    return 'MRI analysis saved'
-  }
-
-  if (item.status === 'indeterminate' || result.classification === 'indeterminate' || result.model_score == null) {
-    return `No score — ${result.reason || 'input outside reliable range'}`
-  }
-  if (result.classification === 'screen_positive') return `Screening signal detected${scoreText}`
-  if (result.classification === 'screen_negative') return `No screening signal detected${scoreText}`
-  return `Assessment saved${scoreText}`
-}
-
 function statusMeta(item) {
+  const state = item?.patient_interpretation?.state
+  if (INTERPRETATION_STATES.has(state)) {
+    return getInterpretationStateMeta(state)
+  }
   const classification = item.result?.classification
   if (item.status === 'indeterminate' || classification === 'indeterminate') {
-    return { label: 'Indeterminate', tone: 'indigo' }
+    return { label: 'Uncertain', tone: 'indigo' }
   }
   if (item.status === 'partial') return { label: 'Partial', tone: 'indigo' }
   if (item.status === 'failed' || classification === 'failed') return { label: 'Failed', tone: 'danger' }
@@ -246,7 +219,7 @@ export default function HistoryPage() {
                     <Link to={detailLink} className="history-row-title">
                       {meta.title}
                     </Link>
-                    <p className="history-row-summary">{summaryFor(item)}</p>
+                    <p className="history-row-summary">{getAssessmentSummaryText(item)}</p>
                   </div>
                   <time className="history-row-date tnum" dateTime={item.created_at}>
                     {formatDateTime(item.created_at)}

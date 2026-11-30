@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { ThemeProvider } from '../context/ThemeContext'
 import BrainPages from './BrainPages'
 import * as clientModule from '../api/client'
@@ -34,6 +34,19 @@ function stubMedia({ reducedMotion = false } = {}) {
   )
 }
 
+function BrainAssistantProbe() {
+  const location = useLocation()
+  return (
+    <div
+      data-testid="brain-assistant-probe"
+      data-search={location.search}
+      data-state={JSON.stringify(location.state || null)}
+    >
+      Assistant route
+    </div>
+  )
+}
+
 function renderBrainRoute(route) {
   return render(
     <ThemeProvider>
@@ -43,7 +56,7 @@ function renderBrainRoute(route) {
           <Route path="/assessments/brain/:assessmentId/viewer" element={<BrainPages viewer />} />
           <Route path="/results/:assessmentId" element={<div>Result summary route</div>} />
           <Route path="/history" element={<div>History route</div>} />
-          <Route path="/assistant" element={<div>Assistant route</div>} />
+          <Route path="/assistant" element={<BrainAssistantProbe />} />
         </Routes>
       </MemoryRouter>
     </ThemeProvider>,
@@ -213,7 +226,7 @@ describe('BrainPages (Milestone 4)', () => {
     expect(createUrlSpy).toHaveBeenCalled()
   })
 
-  it('renders distinct Original/Segmentation/Grad-CAM tabs, zoom/pan/reset/download, real scores, and revokes private object URLs', async () => {
+  it('renders distinct Original/Segmentation/Grad-CAM tabs, zoom/pan/reset/download, patient-friendly summary without raw scores, and revokes private object URLs', async () => {
     const assessment = makeBrainAssessment()
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment })
     vi.spyOn(clientModule.api, 'getAssetUrl').mockImplementation((url) =>
@@ -228,10 +241,22 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.queryByTestId('heartbeat-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-background')).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Glioma pattern' })).toBeInTheDocument()
-    expect(screen.getByText('0.942')).toBeInTheDocument()
-    expect(screen.getByText(/3\.1% of image pixels/)).toBeInTheDocument()
-    expect(screen.getByText('Review the original scan and report with a qualified clinician.')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Possible glioma-like pattern noted on this MRI slice' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Technical details/i })).toBeNull()
+    expect(screen.queryByText('0.942')).toBeNull()
+    expect(screen.queryByText('0.031')).toBeNull()
+    expect(screen.queryByText('0.018')).toBeNull()
+    expect(screen.queryByText('0.009')).toBeNull()
+    expect(screen.queryByText('0.30')).toBeNull()
+    expect(screen.queryByText(/3\.1%/)).toBeNull()
+    expect(screen.queryByText('8120')).toBeNull()
+    expect(screen.queryByText('brain_efficientnet_b2')).toBeNull()
+    expect(screen.queryByText('phase05-run')).toBeNull()
+    expect(screen.queryByText(/Mask threshold/i)).toBeNull()
+    expect(screen.queryByText(/Model ID/i)).toBeNull()
+    expect(screen.getByText(/Highlighted areas are visual aids only and do not confirm a tumor/i)).toBeInTheDocument()
+    expect(screen.getByText(/do not outline a lesion/i)).toBeInTheDocument()
+    expect(screen.getByText('Have this MRI scan reviewed by a qualified radiologist and your doctor.')).toBeInTheDocument()
     expect(screen.queryByText(/Not a clinical diagnosis/i)).toBeNull()
     expect(screen.getAllByRole('link', { name: 'Result summary' })).toHaveLength(1)
     expect(screen.queryByRole('button', { name: /Download active view/i })).toBeNull()
@@ -269,7 +294,7 @@ describe('BrainPages (Milestone 4)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Grad-CAM overlay' }))
     expect(container.querySelector('.viewer-image-overlay')).toHaveAttribute('src', 'blob:private-gradcam_overlay')
     expect(container.querySelector('.cam-bar')).toBeNull()
-    expect(screen.getByText(/Grad-CAM classifier attention \(not segmentation\)/i)).toBeInTheDocument()
+    expect(screen.getByText(/Model attention overlay \(Grad-CAM — visual aid only\)/i)).toBeInTheDocument()
     fireEvent.change(screen.getByRole('slider', { name: 'Overlay opacity' }), { target: { value: '48' } })
     expect(container.querySelector('.viewer-image-overlay').style.opacity).toBe('0.48')
 
@@ -291,11 +316,22 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.getByText('150%')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Reset view' }))
     expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument()
 
     // PDF report download
     fireEvent.click(screen.getByRole('button', { name: 'Download PDF' }))
     await waitFor(() => expect(reportSpy).toHaveBeenCalledWith('brain-101'))
     expect(saveBlobSpy).toHaveBeenCalledWith(expect.any(Blob), 'mdds-brain-brain-101.pdf')
+
+    // Assistant navigation link carries assessment ID only in Router memory state
+    const askAssistant = screen.getByRole('link', { name: /Ask the assistant/i })
+    expect(askAssistant).toHaveAttribute('href', '/assistant')
+    fireEvent.click(askAssistant)
+    const assistantProbe = await screen.findByTestId('brain-assistant-probe')
+    expect(assistantProbe).toHaveAttribute('data-search', '')
+    expect(JSON.parse(assistantProbe.getAttribute('data-state'))).toEqual({ assessmentId: 'brain-101' })
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
 
     // Object URLs are revoked on unmount
     unmount()
@@ -306,7 +342,7 @@ describe('BrainPages (Milestone 4)', () => {
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:private-gradcam')
   })
 
-  it('handles no_tumor policy, empty mask, segmentation unavailable, and dimension mismatch states without UI margin cutoffs', async () => {
+  it('handles no_tumor disagreement, empty mask, unavailable, dimension mismatch, and server patient_interpretation restricted states', async () => {
     const disagreeAssessment = makeBrainAssessment({
       id: 'brain-disagree',
       status: 'partial',
@@ -339,19 +375,18 @@ describe('BrainPages (Milestone 4)', () => {
 
     const { unmount } = renderBrainRoute('/assessments/brain/brain-disagree/viewer')
 
-    await screen.findByRole('heading', { name: 'No tumor pattern' })
-    expect(screen.getByText('0.512')).toBeInTheDocument()
-    expect(screen.getByText('0.402')).toBeInTheDocument()
-    expect(screen.queryByText('Uncertain classification')).toBeNull()
-    expect(screen.queryByText(/Lower margin/i)).toBeNull()
-    expect(screen.getByText('Segmentation hidden')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Automated MRI checks did not agree' })
+    expect(screen.queryByText('0.512')).toBeNull()
+    expect(screen.queryByText('0.402')).toBeNull()
+    expect(screen.queryByText('No tumor pattern')).toBeNull()
+    expect(screen.getByText('Overlay views hidden')).toBeInTheDocument()
     expect(screen.getByText('Grad-CAM unavailable')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Segmentation overlay' })).toBeDisabled()
     expect(screen.getByRole('tab', { name: 'Grad-CAM overlay' })).toBeDisabled()
 
     unmount()
 
-    // Empty mask on tumor prediction states explicitly without inferring clinical uncertainty
+    // Empty mask on tumor prediction states explicitly without implying disease exclusion
     const emptyMaskAssessment = makeBrainAssessment({
       id: 'brain-empty-mask',
       result: {
@@ -374,12 +409,43 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: emptyMaskAssessment })
     const { unmount: unmountEmpty } = renderBrainRoute('/assessments/brain/brain-empty-mask/viewer')
 
-    await screen.findByRole('heading', { name: 'Pituitary pattern' })
-    expect(screen.getByText(/No region was highlighted by the segmentation model/i)).toBeInTheDocument()
-    expect(screen.queryByText(/Outputs disagree/i)).toBeNull()
-    expect(screen.queryByText(/Uncertain classification/i)).toBeNull()
+    await screen.findByRole('heading', { name: 'Possible pituitary-region pattern noted on this MRI slice' })
+    expect(screen.getByText(/An empty highlight does not rule out disease/i)).toBeInTheDocument()
+    expect(screen.queryByText('0.780')).toBeNull()
 
     unmountEmpty()
+
+    // Server patient_interpretation with poor_quality suppresses confident predicted tumor class
+    // and never asserts a conflicting "no tumor pattern" callout even when raw predicted_class is no_tumor
+    const poorQualityAssessment = makeBrainAssessment({
+      id: 'brain-poor-quality',
+      result: {
+        predicted_class: 'no_tumor',
+        classification: 'no_tumor_pattern_predicted',
+        model_score: 0.89,
+        class_scores: { no_tumor: 0.89, glioma: 0.06, meningioma: 0.03, pituitary: 0.02 },
+        segmentation: { status: 'not_run_no_tumor_class' },
+      },
+      patient_interpretation: {
+        state: 'poor_quality',
+        main_finding: 'Uploaded image quality is not suitable for reliable review',
+        what_it_means: 'Low clarity or cropping prevented a reliable automated summary.',
+        what_to_do_next: ['Upload a clear 2D brain MRI slice or ask your imaging center for the original scan.'],
+        important_note: 'Image quality issues can cause unreliable automated readings.',
+      },
+    })
+
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: poorQualityAssessment })
+    const { unmount: unmountPoor } = renderBrainRoute('/assessments/brain/brain-poor-quality/viewer')
+
+    await screen.findByRole('heading', { name: 'Uploaded image quality is not suitable for reliable review' })
+    expect(screen.getByText('Input quality issue')).toBeInTheDocument()
+    expect(screen.queryByText(/no tumor pattern/i)).toBeNull()
+    expect(screen.queryByText(/glioma/i)).toBeNull()
+    expect(screen.queryByText('0.890')).toBeNull()
+    expect(screen.getByText(/could not produce a clear pattern/i)).toBeInTheDocument()
+
+    unmountPoor()
 
     // Unavailable segmentation + dimension-mismatched Grad-CAM
     const mismatchAssessment = makeBrainAssessment({
@@ -403,7 +469,7 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: mismatchAssessment })
     renderBrainRoute('/assessments/brain/brain-mismatch/viewer')
 
-    await screen.findByRole('heading', { name: 'Meningioma pattern' })
+    await screen.findByRole('heading', { name: 'Possible meningioma-like pattern noted on this MRI slice' })
     expect(screen.getByText('Segmentation unavailable')).toBeInTheDocument()
     expect(screen.getByText(/overlay dimensions did not match the original scan/i)).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Grad-CAM overlay' })).toBeDisabled()

@@ -1,6 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Check, Activity, AlertCircle, ArrowLeft, ArrowRight, BookmarkCheck, Download, HeartPulse, Info, MessageSquareText, RefreshCw, RotateCcw, Stethoscope } from 'lucide-react'
+import {
+  Activity,
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  BookmarkCheck,
+  Check,
+  Download,
+  HeartPulse,
+  Info,
+  MessageSquareText,
+  RefreshCw,
+  RotateCcw,
+  Stethoscope,
+} from 'lucide-react'
 import { api, saveBlob } from '../api/client'
 import {
   Button,
@@ -14,6 +28,11 @@ import {
 } from '../components/common'
 import { BannerOrganMotion, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 import { organFor } from '../components/organs'
+import {
+  getInterpretationStateMeta,
+  hasCanonicalPatientInterpretation,
+  resolvePatientInterpretation,
+} from '../utils/patientInterpretation'
 
 const configs = {
   cardiovascular: {
@@ -85,35 +104,13 @@ const configs = {
 }
 
 const resultInputKeys = {
-  cardiovascular: new Set(['age_years', 'ap_hi', 'ap_lo', 'bmi', 'cholesterol', 'gluc']),
+  cardiovascular: new Set(['ageyears', 'aphi', 'aplo', 'bmi', 'cholesterol', 'gluc']),
   diabetes: new Set(['bmi', 'highbp', 'highchol', 'genhlth', 'heartdiseaseorattack', 'physactivity']),
   kidney: new Set(['sc', 'bu', 'hemo', 'pcv', 'bgr', 'bp', 'sg', 'al']),
 }
-const hiddenDiabetesExplanationKeys = new Set(['age', 'sex', 'education', 'income'])
-
-const brainClasses = new Set(['glioma', 'meningioma', 'pituitary', 'no_tumor'])
 
 function normalizeResultInputKey(key) {
   return String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '')
-}
-
-function hasValidBrainScores(result) {
-  const scores = result?.class_scores
-  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) return true
-  const entries = Object.entries(scores)
-  if (entries.length !== brainClasses.size || entries.some(([key, value]) => !brainClasses.has(key))) return false
-  const values = entries.map(([, value]) => Number(value))
-  if (values.some((value) => !Number.isFinite(value) || value < 0 || value > 1)) return false
-  if (Math.abs(values.reduce((sum, value) => sum + value, 0) - 1) > 1e-3) return false
-
-  const predictedClass = result.predicted_class
-  const predictedScore = Number(scores[predictedClass])
-  const modelScore = result.model_score == null ? null : Number(result.model_score)
-  return (
-    Number.isFinite(predictedScore) &&
-    entries.every(([, value]) => predictedScore >= Number(value)) &&
-    (modelScore == null || (Number.isFinite(modelScore) && Math.abs(predictedScore - modelScore) <= 1e-6))
-  )
 }
 
 const labelOverrides = {
@@ -894,13 +891,6 @@ function AssessmentForm({ module }) {
   )
 }
 
-function formatShapContribution(value) {
-  const num = Number(value) || 0
-  const abs = Math.abs(num)
-  const digits = abs > 0 && abs < 0.001 ? 4 : 3
-  return `${num >= 0 ? '+' : '−'}${abs.toFixed(digits)}`
-}
-
 function formatNumericDisplay(rawValue, key) {
   const num = Number(rawValue)
   if (!Number.isFinite(num)) return String(rawValue)
@@ -925,76 +915,6 @@ function isDerivedKey(key, module) {
   if (norm === 'bmi') return module === 'cardiovascular'
   if (norm.startsWith('derived_') || norm.endsWith('_derived')) return true
   return norm === 'pulse_pressure' || norm === 'pp'
-}
-
-function getReadableFeatureTitle(key, displayName, module, schemaFields) {
-  const normKey = String(key || '').toLowerCase()
-  if (isDerivedKey(key, module) && derivedFeatureLabels[normKey]) {
-    return derivedFeatureLabels[normKey]
-  }
-  if (labelOverrides[key]) return labelOverrides[key]
-
-  const schemaField = schemaFields?.find((item) => item.name === key)
-  if (schemaField?.label) return sentenceCase(schemaField.label)
-
-  if (displayName) {
-    const normDisplay = normalizeTextForComparison(displayName)
-    const normRawKey = normalizeTextForComparison(String(key).replaceAll('_', ' '))
-    if (normDisplay && normDisplay !== normRawKey) return sentenceCase(displayName)
-  }
-
-  const spaced = String(key || '').replaceAll('_', ' ').trim()
-  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : 'Feature'
-}
-
-function getFindingHeading({ brain, isFailed, isIndeterminate, positive, assessment }) {
-  if (isFailed) return 'Assessment could not be completed'
-  if (isIndeterminate) return 'Indeterminate — output withheld'
-  if (brain) {
-    const cls = assessment.result?.predicted_class
-    if (!cls) return 'Brain MRI classification'
-    return cls === 'no_tumor' ? 'No tumor pattern predicted' : `${cls.replaceAll('_', ' ')} pattern predicted`
-  }
-  const byModule = {
-    cardiovascular: positive
-      ? 'Cardiovascular disease label predicted'
-      : 'No cardiovascular disease label predicted',
-    diabetes: positive
-      ? 'Diabetes/prediabetes survey label predicted'
-      : 'No diabetes/prediabetes survey label predicted',
-    kidney: positive ? 'CKD dataset label predicted' : 'No CKD dataset label predicted',
-  }
-  return byModule[assessment.module] || (positive ? 'Screening signal detected' : 'No screening signal detected')
-}
-
-function getInterpretationText({ brain, isFailed, isIndeterminate, assessment }) {
-  if (isFailed) {
-    return (
-      assessment.result?.reason ||
-      assessment.result?.message ||
-      'No screening score was produced for this run. Review your inputs or try again.'
-    )
-  }
-  if (isIndeterminate) {
-    return (
-      assessment.result?.reason ||
-      'This output did not meet reliability requirements for scoring. Review the recorded measurements with a clinician.'
-    )
-  }
-  if (brain) {
-    return 'Classifier score across four MRI patterns only; does not exclude other findings.'
-  }
-  return (
-    {
-      cardiovascular:
-        'Reflects the dataset cardiovascular label rather than 10-year event risk.',
-      diabetes:
-        'Survey-based screening pattern rather than a blood glucose or HbA1c test.',
-      kidney:
-        'Screens for the dataset CKD indicator without staging CKD or estimating kidney function.',
-    }[assessment.module] ||
-    'Model screening output derived from the supplied inputs.'
-  )
 }
 
 function formatInputEntry(key, rawValue, module, schemaFields, { stripDerivedTag = false } = {}) {
@@ -1123,7 +1043,7 @@ function ResultsPage({ assessmentId }) {
       }
     }
 
-    // Include derived values only returned inside SHAP feature items (e.g., BMI / pulse pressure on cardiovascular).
+    // Include derived values only returned inside explanation feature items (e.g., BMI on cardiovascular).
     const shapItems = assessment.explanation?.features || []
     for (const item of shapItems) {
       if (!item?.name || item.value == null || item.value === '') continue
@@ -1152,76 +1072,19 @@ function ResultsPage({ assessmentId }) {
   if (!assessment) return null
 
   const brain = assessment.module === 'brain'
-  const status = assessment.status || 'completed'
-  const classification = assessment.result?.classification
-  const isFailed = status === 'failed' || classification === 'failed'
-  const positive = classification === 'screen_positive'
-  const rawScore = assessment.result?.model_score
-  const numericScore = rawScore == null || rawScore === '' ? Number.NaN : Number(rawScore)
-  const hasNumericScore = Number.isFinite(numericScore) && numericScore >= 0 && numericScore <= 1
-  const score = hasNumericScore ? numericScore : null
-  const clampedScore = score != null ? Math.min(1, Math.max(0, score)) : 0
-  const rawThreshold = assessment.result?.decision_threshold
-  const numericThreshold = rawThreshold == null || rawThreshold === '' ? Number.NaN : Number(rawThreshold)
-  const hasValidThreshold = Number.isFinite(numericThreshold) && numericThreshold >= 0 && numericThreshold <= 1
-  const threshold = hasValidThreshold ? numericThreshold : null
-  const knownTabularClass = classification === 'screen_positive' || classification === 'screen_negative'
-  const knownBrainClass = brainClasses.has(assessment.result?.predicted_class)
-  const hasClassScores = Boolean(assessment.result?.class_scores)
-  const thresholdMismatch =
-    !brain &&
-    knownTabularClass &&
-    hasNumericScore &&
-    hasValidThreshold &&
-    (numericScore >= numericThreshold) !== (classification === 'screen_positive')
-  const invalidTabularOutput =
-    !brain &&
-    (!knownTabularClass || !hasNumericScore || (rawThreshold != null && !hasValidThreshold) || thresholdMismatch)
-  const invalidBrainOutput =
-    brain &&
-    (!knownBrainClass ||
-      (rawScore != null && !hasNumericScore) ||
-      (hasClassScores && !hasValidBrainScores(assessment.result)))
-  const isIndeterminate =
-    !isFailed &&
-    (status === 'indeterminate' ||
-      classification === 'indeterminate' ||
-      invalidTabularOutput ||
-      invalidBrainOutput)
-
-  const shap = !isFailed && !isIndeterminate && Array.isArray(assessment.explanation?.features)
-    ? assessment.explanation.features
-        .filter((item) => item?.contribution != null && Number.isFinite(Number(item.contribution)))
-        .filter(
-          (item) =>
-            assessment.module !== 'diabetes' ||
-            !hiddenDiabetesExplanationKeys.has(normalizeResultInputKey(item.name)),
-        )
-        .sort((a, b) => Math.abs(Number(b.contribution)) - Math.abs(Number(a.contribution)))
-        .slice(0, 5)
-    : []
-  const maxAbsShap = Math.max(...shap.map((item) => Math.abs(Number(item.contribution) || 0)), 0.0001)
+  const interpretation = resolvePatientInterpretation(assessment)
+  const stateMeta = getInterpretationStateMeta(interpretation.state)
 
   const moduleConfig = configs[assessment.module]
   const backRoute = brain ? '/assessments/brain' : moduleConfig?.route || '/assessments/heart'
   const backLabel = brain ? 'Brain MRI' : moduleConfig?.title || moduleName(assessment.module)
   const OrganIllustration = organFor[assessment.module] || organFor.cardiovascular
 
-  const statusTone = isFailed ? 'danger' : isIndeterminate || status === 'partial' ? 'indigo' : 'neutral'
-  const findingTone = isFailed || isIndeterminate ? 'indeterminate' : brain ? 'brain' : positive ? 'positive' : 'negative'
-  const findingTitle = getFindingHeading({ brain, isFailed, isIndeterminate, positive, assessment })
-  const interpretation = getInterpretationText({ brain, isFailed, isIndeterminate, assessment })
-  const nextStepText = isFailed
-    ? null
-    : assessment.result?.next_steps?.find(Boolean) ||
-      (brain
-        ? 'Share this scan and summary with a neurologist or radiologist.'
-        : 'Share this output with a clinician.')
-
   const visibleInputKeys = resultInputKeys[assessment.module] || new Set()
   const relevantInputEntries = [...enteredEntries, ...derivedEntries].filter((item) =>
     visibleInputKeys.has(normalizeResultInputKey(item.key))
   )
+  const hasSecondarySideCard = brain || relevantInputEntries.length > 0
 
   return (
     <MotionPage className="result-page">
@@ -1234,219 +1097,111 @@ function ResultsPage({ assessmentId }) {
           </nav>
           <h1>Assessment result</h1>
           <p className="result-meta-line">
-            {moduleName(assessment.module)} · Completed {new Date(assessment.created_at).toLocaleString()}
+            {moduleName(assessment.module)} · Recorded{' '}
+            {assessment.created_at
+              ? new Date(assessment.created_at).toLocaleString('en-GB', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : 'recently'}
           </p>
         </div>
         <div className="result-header-actions">
-          <StatusBadge tone={statusTone}>{isIndeterminate && status === 'completed' ? 'Indeterminate' : status}</StatusBadge>
+          <StatusBadge tone={stateMeta.tone}>{stateMeta.label}</StatusBadge>
           <Button variant="secondary" loading={reportBusy} onClick={downloadReport}>
-            <Download size={16} /> Download report
+            <Download size={16} aria-hidden="true" /> Download report
           </Button>
         </div>
       </header>
 
       {error && <InlineError>{error}</InlineError>}
 
-      <div className="result-top-grid">
-        <Card className={`result-finding-card result-finding-${findingTone}`}>
+      <div className={`result-main-grid ${hasSecondarySideCard ? '' : 'is-single'}`.trim()}>
+        <Card className={`result-finding-card result-finding-${stateMeta.cardModifier}`}>
           <div className="result-finding-watermark" aria-hidden="true">
             <OrganIllustration decorative />
           </div>
 
           <div className="result-finding-head">
-            <div className="eyebrow">MODEL FINDING</div>
+            <div className="eyebrow">SCREENING SUMMARY</div>
           </div>
 
-          <h2 className="result-finding-title">{findingTitle}</h2>
+          <h2 className="result-finding-title">{interpretation.main_finding}</h2>
 
-          {!isFailed && !isIndeterminate && score != null ? (
-            <div className="result-score-block">
-              <div className="result-score-row">
-                <strong className="result-score-value tnum">{score.toFixed(3)}</strong>
-                <span className="result-score-badge">
-                  {brain
-                    ? 'Predicted class score (uncalibrated)'
-                    : assessment.result?.calibrated
-                      ? 'Model score (calibrated)'
-                      : 'Model score (uncalibrated)'}
-                </span>
-              </div>
-              {!brain && (
-                <div className="score-scale-wrap">
-                  <div
-                    className="score-scale-track"
-                    role="meter"
-                    aria-valuemin={0}
-                    aria-valuemax={1}
-                    aria-valuenow={clampedScore}
-                    aria-label={assessment.result?.calibrated ? 'Model score on a 0 to 1 scale' : 'Uncalibrated model score on a 0 to 1 scale'}
-                  >
-                    {threshold != null && threshold >= 0 && threshold <= 1 && (
-                      <span
-                        className="score-scale-threshold"
-                        style={{ left: `${threshold * 100}%` }}
-                        title={`Operating threshold ${threshold.toFixed(4)}`}
-                      />
-                    )}
-                    <span className="score-scale-marker" style={{ left: `${clampedScore * 100}%` }} />
-                  </div>
-                  <div className="score-scale-labels tnum">
-                    <span>0</span>
-                    {threshold != null && <span>Threshold {threshold.toFixed(2)}</span>}
-                    <span>1</span>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="no-score-callout" role="status">
-              <Info size={18} aria-hidden="true" />
-              <div>
-                <strong>No score shown</strong>
-                <p>
-                  {assessment.result?.reason ||
-                    (isFailed
-                      ? 'The assessment could not complete and no score was generated.'
-                      : 'The model could not produce a reliable score for these inputs.')}
-                </p>
-              </div>
-            </div>
-          )}
-
-          <p className="result-interpretation">{interpretation}</p>
-          {nextStepText && (
-            <p className="result-next-step">
-              <strong>Next step:</strong> {nextStepText}
-            </p>
-          )}
-        </Card>
-
-        <Card className="result-panel shap-panel">
-          <div className="panel-heading">
-            <div>
-              <div className="eyebrow">LOCAL MODEL EXPLANATION</div>
-              <h3>What moved the model score</h3>
-            </div>
-            <span className="explain-badge">SHAP</span>
+          <div className="result-copy-section">
+            <h3 className="result-section-label">What this means</h3>
+            <p className="result-interpretation">{interpretation.what_it_means}</p>
           </div>
 
-          {shap.length > 0 ? (
-            <>
-              <div className="shap-legend">
-                <span>
-                  <i className="legend-swatch positive" aria-hidden="true" /> Pushed the model score up
-                </span>
-                <span>
-                  <i className="legend-swatch negative" aria-hidden="true" /> Pushed the model score down
-                </span>
-              </div>
-
-              <ul className="shap-bars-list">
-                {shap.map((item) => {
-                  const val = Number(item.contribution) || 0
-                  const isPositive = val >= 0
-                  const barPct = val === 0 ? 0 : Math.max(4, Math.min(100, (Math.abs(val) / maxAbsShap) * 100))
-                  const featureLabel = getReadableFeatureTitle(
-                    item.name,
-                    item.display_name,
-                    assessment.module,
-                    schemaFields
-                  )
-                  const rawFeatureVal = item.value ?? rawInputs?.[item.name] ?? derivedSource?.[item.name]
-                  const formattedFeatureVal =
-                    rawFeatureVal != null && rawFeatureVal !== '' && !Number.isNaN(rawFeatureVal)
-                      ? formatInputEntry(item.name, rawFeatureVal, assessment.module, schemaFields, {
-                          stripDerivedTag: true,
-                        }).value
-                      : null
-
-                  return (
-                    <li className="shap-row" key={item.name}>
-                      <div className="shap-row-label">
-                        <strong>{featureLabel}</strong>
-                        {formattedFeatureVal && <small>{formattedFeatureVal}</small>}
-                      </div>
-                      <div
-                        className="shap-bar-track"
-                        aria-label={`${featureLabel}: ${formatShapContribution(val)} (${
-                          item.direction?.replaceAll('_', ' ') || (isPositive ? 'increases score' : 'decreases score')
-                        })`}
-                      >
-                        <div className="shap-half shap-half-neg">
-                          {!isPositive && (
-                            <span className="shap-bar shap-bar-neg" style={{ width: `${barPct}%` }} />
-                          )}
-                        </div>
-                        <span className="shap-zero-line" aria-hidden="true" />
-                        <div className="shap-half shap-half-pos">
-                          {isPositive && (
-                            <span className="shap-bar shap-bar-pos" style={{ width: `${barPct}%` }} />
-                          )}
-                        </div>
-                      </div>
-                      <span className={`shap-value tnum ${isPositive ? 'is-pos' : 'is-neg'}`}>
-                        {formatShapContribution(val)}
-                      </span>
-                    </li>
-                  )
-                })}
+          {interpretation.what_to_do_next.length > 0 && (
+            <div className="result-copy-section">
+              <h3 className="result-section-label">What to do next</h3>
+              <ul className="result-next-steps-list">
+                {interpretation.what_to_do_next.map((step, index) => (
+                  <li key={index}>{step}</li>
+                ))}
               </ul>
+            </div>
+          )}
 
-              <p className="shap-footnote">
-                Relative to the training baseline; shows feature weight in this model, not causation.
-              </p>
-            </>
-          ) : (
-            <div className="no-shap-callout">
-              <Info size={18} aria-hidden="true" />
-              <div>
-                <strong>No explanation for this output</strong>
-                <p>Feature contributions were not returned for this result.</p>
-              </div>
+          {interpretation.important_note && (
+            <div className={`result-important-note tone-${stateMeta.tone}`} role="note">
+              <Info size={17} aria-hidden="true" />
+              <p>{interpretation.important_note}</p>
             </div>
           )}
         </Card>
-      </div>
 
-      {brain && <BrainResultAssets assessment={assessment} />}
+        {brain && <BrainResultAssets assessment={assessment} interpretation={interpretation} />}
 
-      {!brain && relevantInputEntries.length > 0 && (
-        <Card className="result-panel inputs-summary-card">
-          <div className="panel-heading">
-            <h3>Key inputs</h3>
-          </div>
-          <dl className="inputs-summary-grid">
-            {relevantInputEntries.map((item) => (
-              <div className="input-summary-item" key={item.key}>
-                <dt>{item.label}</dt>
-                <dd className="tnum">{item.value}</dd>
+        {!brain && relevantInputEntries.length > 0 && (
+          <Card className="result-panel inputs-summary-card">
+            <div className="panel-heading">
+              <div>
+                <div className="eyebrow">RECORDED INFORMATION</div>
+                <h3>Recorded details</h3>
               </div>
-            ))}
-          </dl>
-        </Card>
-      )}
+            </div>
+            <dl className="inputs-summary-grid">
+              {relevantInputEntries.map((item) => (
+                <div className="input-summary-item" key={item.key}>
+                  <dt>{item.label}</dt>
+                  <dd className="tnum">{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        )}
+      </div>
 
       <footer className="result-actions">
         <div className="result-actions-left">
           <span className="saved-history-pill">
             <BookmarkCheck size={16} aria-hidden="true" /> Saved to history
           </span>
-          <Link className="button button-secondary" to="/assistant">
-            <MessageSquareText size={16} /> Discuss with assistant
+          <Link
+            className="button button-secondary"
+            to="/assistant"
+            state={assessment.id ? { assessmentId: assessment.id } : undefined}
+          >
+            <MessageSquareText size={16} aria-hidden="true" /> Discuss with assistant
           </Link>
           <Link className="quiet-link" to="/history">
-            <ArrowLeft size={15} /> View history
+            <ArrowLeft size={15} aria-hidden="true" /> View history
           </Link>
         </div>
 
         <div className="result-actions-right">
           {brain ? (
             <Link className="button button-primary" to={`/assessments/brain/${assessment.id}/viewer`}>
-              Open MRI viewer <ArrowRight size={16} />
+              Open MRI viewer <ArrowRight size={16} aria-hidden="true" />
             </Link>
           ) : (
             <Button onClick={() => navigate(backRoute)}>
-              Start a new assessment <ArrowRight size={16} />
+              Start a new assessment <ArrowRight size={16} aria-hidden="true" />
             </Button>
           )}
         </div>
@@ -1455,38 +1210,66 @@ function ResultsPage({ assessmentId }) {
   )
 }
 
-function BrainResultAssets({ assessment }) {
+function BrainResultAssets({ assessment, interpretation }) {
   const assets = assessment.assets || []
-  const segmentationStatus = assessment.segmentation?.status
+  const segmentation = assessment.segmentation || assessment.result?.segmentation || {}
+  const segmentationStatus = segmentation.status
+  const hasCanonical = hasCanonicalPatientInterpretation(assessment)
+  const isNoPattern = hasCanonical
+    ? interpretation?.state === 'no_pattern_detected'
+    : assessment.result?.predicted_class === 'no_tumor'
+  const viewItems = [
+    {
+      key: 'original',
+      label: 'Original MRI slice',
+      badge: assets.some((asset) => asset.asset_type === 'original')
+        ? { label: 'Available', tone: 'success' }
+        : { label: 'Unavailable', tone: 'neutral' },
+    },
+    {
+      key: 'gradcam_overlay',
+      label: 'Attention view (Grad-CAM)',
+      badge: assets.some((asset) => asset.asset_type === 'gradcam_overlay' || asset.asset_type === 'gradcam')
+        ? { label: 'Available', tone: 'success' }
+        : { label: 'Unavailable', tone: 'neutral' },
+    },
+    {
+      key: 'segmentation_overlay',
+      label: 'Highlighted region overlay',
+      badge:
+        segmentationStatus === 'empty_mask' ||
+        (segmentationStatus === 'available' && Number(segmentation.mask_pixel_count) === 0)
+          ? { label: 'No region highlighted', tone: 'neutral' }
+          : segmentationStatus === 'not_run_no_tumor_class' || isNoPattern
+            ? { label: 'Not shown', tone: 'neutral' }
+            : assets.some((asset) => asset.asset_type === 'segmentation_overlay' || asset.asset_type === 'mask')
+              ? { label: 'Available', tone: 'success' }
+              : { label: 'Unavailable', tone: 'neutral' },
+    },
+  ]
+
   return (
     <Card className="result-panel brain-assets-panel">
       <div className="panel-heading">
         <div>
-          <div className="eyebrow">MRI VISUAL EXPLANATIONS</div>
+          <div className="eyebrow">MRI IMAGE VIEWS</div>
           <h3>Available image views</h3>
         </div>
         <Link className="quiet-link" to={`/assessments/brain/${assessment.id}/viewer`}>
-          Open viewer <ArrowRight size={15} />
+          Open viewer <ArrowRight size={15} aria-hidden="true" />
         </Link>
       </div>
-      <div className="asset-status-grid">
-        {['original', 'gradcam_overlay', 'segmentation_overlay'].map((assetType) => (
-          <div className="asset-status" key={assetType}>
-            <span>{assetType.replaceAll('_', ' ')}</span>
-            <StatusBadge
-              tone={assets.some((asset) => asset.asset_type === assetType) ? 'success' : 'neutral'}
-            >
-              {assetType === 'segmentation_overlay' && segmentationStatus === 'empty_mask'
-                ? 'No region highlighted'
-                : assetType === 'segmentation_overlay' && segmentationStatus === 'not_run_no_tumor_class'
-                  ? 'Not run'
-                  : assets.some((asset) => asset.asset_type === assetType)
-                    ? 'Available'
-                    : 'Unavailable'}
-            </StatusBadge>
+      <div className="asset-status-grid asset-status-stack">
+        {viewItems.map((item) => (
+          <div className="asset-status" key={item.key}>
+            <span>{item.label}</span>
+            <StatusBadge tone={item.badge.tone}>{item.badge.label}</StatusBadge>
           </div>
         ))}
       </div>
+      <p className="result-visual-caveat">
+        Visual views are screening aids only — they do not confirm a tumor, outline a lesion boundary, or rule out disease when no area is highlighted.
+      </p>
     </Card>
   )
 }
