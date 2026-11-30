@@ -10,7 +10,6 @@ async function currentSchemas(page) {
 
 async function fillSchema(page, schema, values = {}) {
   for (const field of schema.fields) {
-    const locator = page.locator(`[name="${field.name}"]`)
     if (field.type === 'select') {
       const categories = field.categories
       let value = Array.isArray(categories) ? categories[0] : Object.keys(categories || {})[0]
@@ -18,9 +17,16 @@ async function fillSchema(page, schema, values = {}) {
       if (field.name === 'Sex') value = '1'
       if (field.name === 'cholesterol') value = '2'
       if (field.name === 'active') value = '1'
-      await locator.selectOption(String(values[field.name] ?? value))
+      const target = String(values[field.name] ?? value)
+      const select = page.locator(`select[name="${field.name}"]`)
+      if ((await select.count()) > 0) {
+        await select.selectOption(target)
+      } else {
+        await page.locator(`[data-field="${field.name}"] [data-value="${target}"]`).click()
+      }
       continue
     }
+    const locator = page.locator(`input[name="${field.name}"]`)
     let value = values[field.name]
     if (value == null) {
       if (field.required) value = field.constraints?.minimum ?? 0
@@ -71,9 +77,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   const schemas = await currentSchemas(page)
   await page.goto('/assessments/heart')
   await fillSchema(page, schemas.schemas.cardiovascular, { age_years: 52, height: 168, weight: 76, ap_hi: 132, ap_lo: 84, cholesterol: 2, gluc: 1, gender: 2, smoke: 0, alco: 0, active: 1 })
-  await page.getByRole('button', { name: /Run screening/ }).click()
-  await expect(page.getByRole('heading', { name: 'Assessment result' })).toBeVisible()
-  await expect(page.getByText('Feature contributions')).toBeVisible()
+  await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
+  await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
+  await expect(page.getByText(/What moved the model score|Feature contributions/)).toBeVisible()
   const heartUrl = page.url()
   const heartId = heartUrl.split('/').at(-1)
   await page.screenshot({ path: testInfo.outputPath('heart-result.png'), fullPage: true })
@@ -81,8 +87,8 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
 
   await page.goto('/assessments/diabetes')
   await fillSchema(page, schemas.schemas.diabetes, { BMI: 27, GenHlth: 3, MentHlth: 2, PhysHlth: 1, Age: 8, Sex: 1, Education: 5, Income: 6 })
-  await page.getByRole('button', { name: /Run screening/ }).click()
-  await expect(page.getByRole('heading', { name: 'Assessment result' })).toBeVisible()
+  await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
+  await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
   await expect(page.getByText('Diabetes & Prediabetes Screening')).toBeVisible()
   const diabetesId = page.url().split('/').at(-1)
   await downloadPdf(page, 'diabetes')
@@ -93,8 +99,8 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
     hemo: 12.8, pcv: 40, wc: 8000, rc: 4.5,
   })
   await expect(page.getByText(/of 24 inputs supplied/)).toBeVisible()
-  await page.getByRole('button', { name: /Run screening/ }).click()
-  await expect(page.getByRole('heading', { name: 'Assessment result' })).toBeVisible()
+  await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
+  await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
   const kidneyId = page.url().split('/').at(-1)
   await downloadPdf(page, 'kidney')
 

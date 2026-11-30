@@ -1,0 +1,549 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { ThemeProvider } from '../context/ThemeContext'
+import { Field } from '../components/common'
+import AssessmentPages from './AssessmentPages'
+import * as clientModule from '../api/client'
+
+const mockSchemas = {
+  cardiovascular: {
+    dataset: 'cardio_train.csv',
+    license: 'Public research dataset license',
+    limitations: ['Trained on one public dataset; people unlike that population may get less reliable outputs.'],
+    fields: [
+      {
+        name: 'age_years',
+        label: 'Age',
+        type: 'integer',
+        required: true,
+        constraints: { minimum: 18, maximum: 110 },
+        help: 'Source age in days divided by 365.25',
+        missing_value_policy: 'Required',
+      },
+      {
+        name: 'gender',
+        label: 'Sex',
+        type: 'select',
+        required: true,
+        categories: { 1: 'Female', 2: 'Male' },
+        help: '1 = female, 2 = male',
+      },
+      {
+        name: 'height',
+        label: 'Height (cm)',
+        type: 'number',
+        required: true,
+        constraints: { minimum: 100, maximum: 240 },
+        help: 'Measured height',
+      },
+      { name: 'weight', label: 'Weight (kg)', type: 'number', required: true, constraints: { minimum: 30, maximum: 250 } },
+      {
+        name: 'ap_hi',
+        label: 'Systolic blood pressure',
+        type: 'integer',
+        required: true,
+        constraints: { minimum: 60, maximum: 260 },
+        help: 'Systolic blood pressure',
+      },
+      { name: 'ap_lo', label: 'Diastolic BP', type: 'integer', required: true, constraints: { minimum: 40, maximum: 180 } },
+      {
+        name: 'cholesterol',
+        label: 'Cholesterol',
+        type: 'select',
+        required: true,
+        categories: { 1: 'Normal', 2: 'Above normal', 3: 'Well above normal' },
+        help: 'A category from your last test, not a lab value.',
+      },
+      {
+        name: 'gluc',
+        label: 'Glucose',
+        type: 'select',
+        required: true,
+        categories: { 1: 'Normal', 2: 'Above normal', 3: 'Well above normal' },
+      },
+      { name: 'smoke', label: 'Smoking', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' }, help: '0=no, 1=yes' },
+      { name: 'alco', label: 'Alcohol', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'active', label: 'Active', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+    ],
+  },
+  diabetes: {
+    limitations: ['Survey labels are self-reported.'],
+    fields: [
+      { name: 'Sex', label: 'Sex', type: 'select', required: true, categories: { 0: 'Female', 1: 'Male' } },
+      { name: 'Age', label: 'Age', type: 'select', required: true, categories: { 1: '18–24', 8: '55–59', 9: '60–64' } },
+      { name: 'BMI', label: 'BMI', type: 'number', required: true, constraints: { minimum: 12, maximum: 80 } },
+      { name: 'Education', label: 'Education', type: 'select', required: true, categories: { 4: 'High school graduate', 5: 'Some college', 6: 'College graduate' } },
+      { name: 'Income', label: 'Income', type: 'select', required: true, categories: { 5: '$25,000–$34,999', 6: '$35,000–$49,999', 8: '$75,000 or more' } },
+      { name: 'HighBP', label: 'Told you have high blood pressure', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'HighChol', label: 'Told you have high cholesterol', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'CholCheck', label: 'Cholesterol checked in the past 5 years', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'Stroke', label: 'Ever had a stroke', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'HeartDiseaseorAttack', label: 'Coronary heart disease or heart attack', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'DiffWalk', label: 'Serious difficulty walking or climbing stairs', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'GenHlth', label: 'GenHlth', type: 'select', required: true, categories: { 1: 'Excellent', 2: 'Very good', 3: 'Good', 4: 'Fair', 5: 'Poor' } },
+      { name: 'MentHlth', label: 'MentHlth', type: 'integer', required: true, constraints: { minimum: 0, maximum: 30 } },
+      { name: 'PhysHlth', label: 'PhysHlth', type: 'integer', required: true, constraints: { minimum: 0, maximum: 30 } },
+      { name: 'Smoker', label: 'Smoked at least 100 cigarettes in your life', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'PhysActivity', label: 'Physical activity in the past 30 days', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'Fruits', label: 'Fruit at least once per day', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'Veggies', label: 'Vegetables at least once per day', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'HvyAlcoholConsump', label: 'Heavy alcohol use', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'AnyHealthcare', label: 'Any kind of health coverage', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+      { name: 'NoDocbcCost', label: 'Skipped a doctor visit due to cost', type: 'select', required: true, categories: { 0: 'No', 1: 'Yes' } },
+    ],
+  },
+  kidney: {
+    limitations: ['At least 12 of 24 measurements must be supplied; blank fields remain missing.'],
+    fields: [
+      { name: 'age', label: 'Age', type: 'number', required: false, constraints: { minimum: 1, maximum: 110 } },
+      { name: 'bp', label: 'bp', type: 'number', required: false, constraints: { minimum: 40, maximum: 200 }, missing_value_policy: 'Keep NaN for CatBoost' },
+      { name: 'sg', label: 'Specific gravity', type: 'select', required: false, categories: ['1.005', '1.010', '1.015', '1.020', '1.025'] },
+      { name: 'al', label: 'Albumin', type: 'select', required: false, categories: ['0', '1', '2', '3', '4', '5'] },
+      { name: 'su', label: 'Sugar', type: 'select', required: false, categories: ['0', '1', '2', '3', '4', '5'] },
+      { name: 'rbc', label: 'Red blood cells', type: 'select', required: false, categories: ['normal', 'abnormal'] },
+      { name: 'pc', label: 'Pus cells', type: 'select', required: false, categories: ['normal', 'abnormal'] },
+      { name: 'pcc', label: 'Pus cell clumps', type: 'select', required: false, categories: ['notpresent', 'present'] },
+      { name: 'ba', label: 'Bacteria', type: 'select', required: false, categories: ['notpresent', 'present'] },
+      { name: 'sc', label: 'sc', type: 'number', required: false, constraints: { minimum: 0.1, maximum: 50 }, missing_value_policy: 'Keep NaN for CatBoost' },
+      { name: 'bu', label: 'bu', type: 'number', required: false, constraints: { minimum: 1, maximum: 400 } },
+      { name: 'hemo', label: 'hemo', type: 'number', required: false, constraints: { minimum: 2, maximum: 22 } },
+      { name: 'bgr', label: 'bgr', type: 'number', required: false, constraints: { minimum: 20, maximum: 600 } },
+      { name: 'sod', label: 'sod', type: 'number', required: false, constraints: { minimum: 90, maximum: 180 } },
+      { name: 'pot', label: 'pot', type: 'number', required: false, constraints: { minimum: 1, maximum: 12 } },
+      { name: 'pcv', label: 'Packed cell volume', type: 'number', required: false, constraints: { minimum: 5, maximum: 65 } },
+      { name: 'wc', label: 'White blood cell count', type: 'number', required: false, constraints: { minimum: 1000, maximum: 50000 } },
+      { name: 'rc', label: 'Red blood cell count', type: 'number', required: false, constraints: { minimum: 1, maximum: 10 } },
+      { name: 'htn', label: 'Hypertension', type: 'select', required: false, categories: ['no', 'yes'] },
+      { name: 'dm', label: 'Diabetes mellitus', type: 'select', required: false, categories: ['no', 'yes'] },
+      { name: 'cad', label: 'Coronary artery disease', type: 'select', required: false, categories: ['no', 'yes'] },
+      { name: 'appet', label: 'Appetite', type: 'select', required: false, categories: ['good', 'poor'] },
+      { name: 'pe', label: 'Pedal edema', type: 'select', required: false, categories: ['no', 'yes'] },
+      { name: 'ane', label: 'Anemia', type: 'select', required: false, categories: ['no', 'yes'] },
+    ],
+  },
+}
+
+function stubMedia() {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({
+      matches: false,
+      media: '',
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    }))
+  )
+}
+
+function renderAssessment(route, element) {
+  return render(
+    <ThemeProvider>
+      <MemoryRouter initialEntries={[route]}>
+        <Routes>
+          <Route path="/assessments/heart" element={<AssessmentPages module="cardiovascular" />} />
+          <Route path="/assessments/diabetes" element={<AssessmentPages module="diabetes" />} />
+          <Route path="/assessments/kidney" element={<AssessmentPages module="kidney" />} />
+          <Route path="/results/:assessmentId" element={<AssessmentPages result />} />
+          <Route path="/assessments/brain/:assessmentId/viewer" element={<div>MRI Viewer Route</div>} />
+          <Route path="/history" element={<div>History Route</div>} />
+          <Route path="/assistant" element={<div>Assistant Route</div>} />
+          {element}
+        </Routes>
+      </MemoryRouter>
+    </ThemeProvider>
+  )
+}
+
+describe('Shared Field label association', () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  it('preserves clickable native label association and required attribute for custom input wrappers like PasswordInput', () => {
+    function CustomPasswordInput({ visible = false, ...props }) {
+      return (
+        <div>
+          <input type={visible ? 'text' : 'password'} {...props} />
+        </div>
+      )
+    }
+
+    render(
+      <Field label="Password" required>
+        <CustomPasswordInput />
+      </Field>
+    )
+
+    const input = screen.getByLabelText(/^Password/i)
+    expect(input).toHaveAttribute('type', 'password')
+    expect(input).toBeRequired()
+  })
+})
+
+describe('AssessmentPages (Milestone 3)', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    stubMedia()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('renders clean cardiovascular form without dev hints, validates, focuses backend errors near action, and renders readable tabular results', async () => {
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessment-schemas') return Promise.resolve({ schemas: mockSchemas })
+      if (path === '/assessments/heart-1') {
+        return Promise.resolve({
+          assessment: {
+            id: 'heart-1',
+            module: 'cardiovascular',
+            status: 'completed',
+            created_at: '2026-11-24T12:12:00+00:00',
+            model: { id: 'cardio-catboost', version: 'v1.0', dataset: 'cardio_train.csv', license: 'CC0' },
+            inputs: {
+              age_years: 54,
+              gender: 2,
+              height: 176,
+              weight: 84,
+              ap_hi: 142,
+              ap_lo: 90,
+              cholesterol: 2,
+              gluc: 1,
+              smoke: 0,
+              alco: 0,
+              active: 1,
+            },
+            derived_features: {
+              bmi: 26.92743764172336,
+              pulse_pressure: 52,
+            },
+            result: {
+              classification: 'screen_positive',
+              label: 'Cardiovascular screening signal',
+              model_score: 0.71,
+              decision_threshold: 0.5,
+              calibrated: false,
+              next_steps: ['Share this output with a clinician.'],
+            },
+            explanation: {
+              features: [
+                { name: 'ap_hi', display_name: 'Ap Hi', contribution: 0.18, direction: 'increases_score' },
+                { name: 'ap_lo', display_name: 'Ap Lo', contribution: 0.09, direction: 'increases_score' },
+                { name: 'age_years', display_name: 'Age Years', contribution: 0.07, direction: 'increases_score' },
+                { name: 'bmi', display_name: 'Bmi', value: 26.92743764172336, contribution: 0.04, direction: 'increases_score' },
+                { name: 'pulse_pressure', display_name: 'Pulse Pressure', value: 52, contribution: 0.03, direction: 'increases_score' },
+                { name: 'active', display_name: 'Active', contribution: -0.05, direction: 'decreases_score' },
+              ],
+            },
+            limitations: [
+              'Trained on one public dataset; people unlike that population may get less reliable outputs.',
+              'Dataset license: CC0 Public Domain.',
+            ],
+          },
+        })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const postSpy = vi
+      .spyOn(clientModule.api, 'post')
+      .mockRejectedValueOnce(new Error('Diastolic blood pressure must be lower than systolic blood pressure.'))
+      .mockResolvedValueOnce({ assessment: { id: 'heart-1' } })
+
+    const { container } = renderAssessment('/assessments/heart')
+
+    await screen.findByRole('heading', { name: 'Cardiovascular assessment' })
+    expect(screen.getByText('Profile')).toBeInTheDocument()
+    expect(screen.getByText('Vitals')).toBeInTheDocument()
+    expect(screen.getByText('Lifestyle')).toBeInTheDocument()
+
+    // No top dataset-license notice, no dev/encoding/repeated hints, no repeated submit note
+    expect(screen.queryByText(/Source age in days divided by 365\.25/i)).toBeNull()
+    expect(screen.queryByText(/1 = female, 2 = male/i)).toBeNull()
+    expect(screen.queryByText(/0=no, 1=yes/i)).toBeNull()
+    expect(screen.queryByText('Measured height')).toBeNull()
+    expect(screen.queryByText(/Submitting saves this assessment/i)).toBeNull()
+    // Genuine clarifying hint preserved
+    expect(screen.getByText('A category from your last test, not a lab value.')).toBeInTheDocument()
+    // Collapsed schema details present
+    expect(screen.getByText('Model & dataset details')).toBeInTheDocument()
+
+    // Empty submit -> meaningful client validation & aria-invalid
+    fireEvent.click(screen.getByRole('button', { name: /Run assessment/i }))
+    expect(await screen.findByText(/11 fields need attention/i)).toBeInTheDocument()
+    expect(screen.getByText('Enter age.')).toBeInTheDocument()
+    expect(container.querySelector('input[name="age_years"]')).toHaveAttribute('aria-invalid', 'true')
+    expect(postSpy).not.toHaveBeenCalled()
+
+    // Out-of-range age check
+    fireEvent.change(container.querySelector('input[name="age_years"]'), { target: { value: '10' } })
+    expect(screen.getByText('Enter a value between 18 and 110.')).toBeInTheDocument()
+
+    // Fill valid cardiovascular inputs (with native label including sr-only unit)
+    fireEvent.change(screen.getByLabelText(/Age \(years\)/i), { target: { value: '54' } })
+    fireEvent.click(container.querySelector('[data-field="gender"] [data-value="2"]'))
+    fireEvent.change(container.querySelector('input[name="height"]'), { target: { value: '176' } })
+    fireEvent.change(container.querySelector('input[name="weight"]'), { target: { value: '84' } })
+    fireEvent.change(container.querySelector('input[name="ap_hi"]'), { target: { value: '142' } })
+    fireEvent.change(container.querySelector('input[name="ap_lo"]'), { target: { value: '90' } })
+    fireEvent.change(container.querySelector('select[name="cholesterol"]'), { target: { value: '2' } })
+    fireEvent.change(container.querySelector('select[name="gluc"]'), { target: { value: '1' } })
+    fireEvent.click(container.querySelector('[data-field="smoke"] [data-value="0"]'))
+    fireEvent.click(container.querySelector('[data-field="alco"] [data-value="0"]'))
+    fireEvent.click(container.querySelector('[data-field="active"] [data-value="1"]'))
+
+    // First submit triggers mocked backend rejection and focuses error anchor near Run button
+    fireEvent.click(screen.getByRole('button', { name: /Run assessment/i }))
+    expect(
+      await screen.findByText('Diastolic blood pressure must be lower than systolic blood pressure.')
+    ).toBeInTheDocument()
+    await waitFor(() =>
+      expect(document.activeElement).toHaveClass('submit-error-anchor')
+    )
+
+    // Second submit succeeds
+    fireEvent.click(screen.getByRole('button', { name: /Run assessment/i }))
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenLastCalledWith('/assessments/heart', {
+        age_years: 54,
+        gender: 2,
+        height: 176,
+        weight: 84,
+        ap_hi: 142,
+        ap_lo: 90,
+        cholesterol: 2,
+        gluc: 1,
+        smoke: 0,
+        alco: 0,
+        active: 1,
+      })
+    )
+
+    // Navigated to result page
+    await screen.findByRole('heading', { name: 'Screening model output' })
+    expect(screen.getByText('Cardiovascular disease label predicted')).toBeInTheDocument()
+    expect(screen.getByText('0.710')).toBeInTheDocument()
+    expect(screen.getByText('Model score (uncalibrated)')).toBeInTheDocument()
+    expect(screen.queryByText(/similar your inputs/i)).toBeNull()
+    expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '0.71')
+
+    // SHAP titles use clean display overrides instead of raw Ap Hi / Ap Lo / Age Years
+    expect(screen.queryByText('Ap Hi')).toBeNull()
+    expect(screen.queryByText('Ap Lo')).toBeNull()
+    expect(screen.queryByText('Age Years')).toBeNull()
+    expect(screen.getAllByText('Systolic blood pressure').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Diastolic blood pressure').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('Body mass index (derived)')).toBeInTheDocument()
+    expect(screen.getByText('Pulse pressure (derived)')).toBeInTheDocument()
+
+    // Derived values formatted sensibly (26.9 kg/m², not 26.92743764172336) and separated from entered values
+    expect(screen.queryByText(/26\.9274/)).toBeNull()
+    expect(screen.getAllByText('26.9 kg/m²').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('Derived on server')).toBeInTheDocument()
+
+    // Full model version not repeated at top or inside main card; provenance collapsed under single disclosure
+    expect(screen.getByText('Model details & provenance')).toBeInTheDocument()
+  })
+
+  it('renders diabetes three-group layout and accepts decimal BMI', async () => {
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({ schemas: mockSchemas })
+    const postSpy = vi.spyOn(clientModule.api, 'post').mockResolvedValue({
+      assessment: { id: 'diab-1' },
+    })
+
+    const { container } = renderAssessment('/assessments/diabetes')
+
+    await screen.findByRole('heading', { name: 'Diabetes screening' })
+    expect(screen.getByText('Profile')).toBeInTheDocument()
+    expect(screen.getByText('Health history')).toBeInTheDocument()
+    expect(screen.getByText('Lifestyle & access')).toBeInTheDocument()
+
+    for (const seg of container.querySelectorAll('[data-field]')) {
+      fireEvent.click(seg.querySelector('button'))
+    }
+    fireEvent.change(container.querySelector('select[name="Age"]'), { target: { value: '8' } })
+    fireEvent.change(container.querySelector('select[name="Education"]'), { target: { value: '5' } })
+    fireEvent.change(container.querySelector('select[name="Income"]'), { target: { value: '6' } })
+    fireEvent.change(container.querySelector('select[name="GenHlth"]'), { target: { value: '3' } })
+    fireEvent.change(container.querySelector('input[name="BMI"]'), { target: { value: '29.4' } })
+    fireEvent.change(container.querySelector('input[name="MentHlth"]'), { target: { value: '2' } })
+    fireEvent.change(container.querySelector('input[name="PhysHlth"]'), { target: { value: '1' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /Run assessment/i }))
+
+    await waitFor(() => expect(postSpy).toHaveBeenCalled())
+    const [, sentPayload] = postSpy.mock.calls[0]
+    expect(sentPayload.BMI).toBe(29.4)
+    expect(sentPayload.Age).toBe(8)
+    expect(sentPayload.Sex).toBe(0)
+  })
+
+  it('enforces kidney 12-of-24 rule, omits missing_value_policy, preserves source-unit-unspecified labels, allows deselecting optional toggles, and sends null for omitted fields', async () => {
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({ schemas: mockSchemas })
+    const postSpy = vi.spyOn(clientModule.api, 'post').mockResolvedValue({
+      assessment: { id: 'kid-1' },
+    })
+
+    const { container } = renderAssessment('/assessments/kidney')
+
+    await screen.findByRole('heading', { name: 'Kidney health assessment' })
+    expect(screen.queryByText(/Keep NaN for CatBoost/i)).toBeNull()
+    expect(screen.getByText(/Serum creatinine \(source unit not specified\)/)).toBeInTheDocument()
+
+    const submitBtn = screen.getByRole('button', { name: /Run assessment/i })
+    expect(submitBtn).toBeDisabled()
+    expect(screen.getByText(/0 of 24 inputs supplied/)).toBeInTheDocument()
+
+    const rbcNormal = container.querySelector('[data-field="rbc"] [data-value="normal"]')
+    fireEvent.click(rbcNormal)
+    expect(screen.getByText(/1 of 24 inputs supplied/)).toBeInTheDocument()
+    fireEvent.click(rbcNormal)
+    expect(screen.getByText(/0 of 24 inputs supplied/)).toBeInTheDocument()
+
+    fireEvent.change(container.querySelector('input[name="age"]'), { target: { value: '61' } })
+    fireEvent.change(container.querySelector('input[name="bp"]'), { target: { value: '80' } })
+    fireEvent.change(container.querySelector('select[name="sg"]'), { target: { value: '1.015' } })
+    fireEvent.change(container.querySelector('select[name="al"]'), { target: { value: '2' } })
+    fireEvent.change(container.querySelector('input[name="sc"]'), { target: { value: '2.4' } })
+    fireEvent.change(container.querySelector('input[name="bu"]'), { target: { value: '58' } })
+    fireEvent.change(container.querySelector('input[name="hemo"]'), { target: { value: '10.8' } })
+    fireEvent.click(container.querySelector('[data-field="htn"] [data-value="yes"]'))
+    fireEvent.click(container.querySelector('[data-field="dm"] [data-value="no"]'))
+    fireEvent.click(container.querySelector('[data-field="cad"] [data-value="no"]'))
+    fireEvent.click(container.querySelector('[data-field="appet"] [data-value="good"]'))
+    fireEvent.click(container.querySelector('[data-field="ane"] [data-value="yes"]'))
+
+    expect(screen.getByText(/12 of 24 inputs supplied/)).toBeInTheDocument()
+    expect(submitBtn).not.toBeDisabled()
+
+    fireEvent.click(submitBtn)
+    await waitFor(() => expect(postSpy).toHaveBeenCalled())
+    const [, sentPayload] = postSpy.mock.calls[0]
+    expect(sentPayload.sc).toBe(2.4)
+    expect(sentPayload.htn).toBe('yes')
+    expect(sentPayload.sg).toBe('1.015')
+    expect(sentPayload.sod).toBeNull()
+    expect(sentPayload.rbc).toBeNull()
+  })
+
+  it('renders indeterminate result without fake 0.000 score or SHAP chart and handles download', async () => {
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessments/kid-ind') {
+        return Promise.resolve({
+          assessment: {
+            id: 'kid-ind',
+            module: 'kidney',
+            status: 'indeterminate',
+            created_at: '2026-11-12T11:05:00+00:00',
+            model: { id: 'kidney-catboost', version: 'v1.0' },
+            inputs: { age: 61, bp: 80, sc: 2.4, sod: null },
+            result: {
+              classification: 'indeterminate',
+              label: 'Indeterminate kidney screening',
+              model_score: null,
+              reason: 'Inputs fall outside the model training range.',
+              calibrated: false,
+              next_steps: ['Ask whether an eGFR test is needed.'],
+            },
+            explanation: { features: [] },
+            limitations: ['The small dataset limits generalisability.'],
+          },
+        })
+      }
+      if (path === '/assessment-schemas') return Promise.resolve({ schemas: mockSchemas })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const downloadSpy = vi.spyOn(clientModule.api, 'downloadReport').mockResolvedValue(new Blob(['%PDF']))
+    const saveBlobSpy = vi.spyOn(clientModule, 'saveBlob').mockImplementation(() => {})
+
+    renderAssessment('/results/kid-ind')
+
+    await screen.findByText('Indeterminate — output withheld')
+    expect(screen.getByText('No score shown')).toBeInTheDocument()
+    expect(screen.queryByText('0.000')).toBeNull()
+    expect(screen.getByText('No explanation for this output')).toBeInTheDocument()
+    expect(screen.getByText('3 of 24 provided')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Download report/i }))
+    await waitFor(() => expect(downloadSpy).toHaveBeenCalledWith('kid-ind'))
+    expect(saveBlobSpy).toHaveBeenCalled()
+  })
+
+  it('preserves BrainResultAssets on brain assessment results', async () => {
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({
+      assessment: {
+        id: 'brain-1',
+        module: 'brain',
+        status: 'partial',
+        created_at: '2026-11-24T12:12:00+00:00',
+        model: { id: 'brain-densenet', version: 'v1.0' },
+        result: {
+          predicted_class: 'no_tumor',
+          label: 'Brain MRI classification',
+          model_score: 0.91,
+          calibrated: false,
+        },
+        assets: [{ asset_type: 'original' }, { asset_type: 'gradcam_overlay' }],
+        limitations: ['Research use only.'],
+      },
+    })
+
+    renderAssessment('/results/brain-1')
+
+    await screen.findByRole('heading', { name: 'Assessment result' })
+    expect(screen.getByText('No tumor pattern predicted')).toBeInTheDocument()
+    expect(screen.getByText('Available image views')).toBeInTheDocument()
+    expect(screen.getAllByText('Available')).toHaveLength(2)
+    expect(screen.getByText('Not available')).toBeInTheDocument()
+    expect(screen.getByText(/Segmentation absence behavior has not been validated/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Open MRI viewer/i })).toHaveAttribute(
+      'href',
+      '/assessments/brain/brain-1/viewer'
+    )
+  })
+
+  it('keeps entered diabetes BMI labeled Body mass index (BMI) in entered inputs and SHAP rather than derived', async () => {
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessments/diab-res-1') {
+        return Promise.resolve({
+          assessment: {
+            id: 'diab-res-1',
+            module: 'diabetes',
+            status: 'completed',
+            created_at: '2026-11-18T18:40:00+00:00',
+            model: { id: 'diabetes-catboost', version: 'v1.0' },
+            inputs: { Sex: 0, BMI: 29.4, HighBP: 1 },
+            result: {
+              classification: 'screen_negative',
+              label: 'Diabetes & Prediabetes Screening',
+              model_score: 0.24,
+              decision_threshold: 0.5,
+              calibrated: false,
+            },
+            explanation: {
+              features: [
+                { name: 'BMI', display_name: 'Bmi', value: 29.4, contribution: 0.06, direction: 'increases_score' },
+              ],
+            },
+            limitations: ['Survey labels are self-reported.'],
+          },
+        })
+      }
+      if (path === '/assessment-schemas') return Promise.resolve({ schemas: mockSchemas })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+
+    renderAssessment('/results/diab-res-1')
+
+    await screen.findByText('No diabetes/prediabetes survey label predicted')
+    expect(screen.queryByText(/Body mass index \(derived\)/i)).toBeNull()
+    expect(screen.queryByText('Derived on server')).toBeNull()
+    expect(screen.getAllByText('Body mass index (BMI)').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('29.4 kg/m²').length).toBeGreaterThanOrEqual(2)
+  })
+})

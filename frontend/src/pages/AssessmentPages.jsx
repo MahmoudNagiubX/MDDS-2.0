@@ -1,52 +1,407 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { Activity, ArrowLeft, ArrowRight, Brain, Download, HeartPulse, Info, RefreshCw, ShieldAlert, Stethoscope } from 'lucide-react'
-import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import {
+  Activity,
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  BookmarkCheck,
+  ChevronDown,
+  Download,
+  HeartPulse,
+  Info,
+  MessageSquareText,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  Stethoscope,
+} from 'lucide-react'
 import { api, saveBlob } from '../api/client'
-import { Button, Card, EmptyState, Field, InlineError, LoadingState, MotionPage, Notice, PageHeading, StatusBadge } from '../components/common'
+import {
+  Button,
+  Card,
+  Field,
+  InlineError,
+  LoadingState,
+  MotionPage,
+  Notice,
+  PageHeading,
+  StatusBadge,
+} from '../components/common'
+import { organFor } from '../components/organs'
 
 const configs = {
-  cardiovascular: { endpoint: '/assessments/heart', title: 'Cardiovascular screening', product: 'Heart assessment', description: 'Enter the available measurements and health indicators. The system derives BMI and pulse pressure on the server.', icon: HeartPulse, disclaimer: 'This model classifies a recorded dataset label. Its score is not a calibrated probability or a five- or ten-year risk estimate.' },
-  diabetes: { endpoint: '/assessments/diabetes', title: 'Diabetes & Prediabetes Screening', product: 'Diabetes screening', description: 'Answer the survey-based health questions. The positive label combines self-reported prediabetes and diabetes.', icon: Activity, disclaimer: 'This is not a confirmed type 2 diabetes diagnosis. The model score is uncalibrated and based on a cross-sectional self-reported survey.' },
-  kidney: { endpoint: '/assessments/kidney', title: 'Chronic kidney disease screening', product: 'Kidney assessment', description: 'Enter only measurements available to you. Blank fields remain missing; do not use zero as a substitute.', icon: Stethoscope, disclaimer: 'The model was trained on a 400-record dataset with substantial missingness and has no external validation. It does not assign CKD stages.' },
+  cardiovascular: {
+    endpoint: '/assessments/heart',
+    route: '/assessments/heart',
+    eyebrow: 'CARDIOVASCULAR · SCREENING MODEL',
+    title: 'Cardiovascular assessment',
+    product: 'Heart assessment',
+    description:
+      'Screens for the training dataset cardiovascular label — not a diagnosis or 10-year risk score.',
+    icon: HeartPulse,
+    groups: [
+      { title: 'Profile', fields: ['age_years', 'gender', 'height', 'weight'] },
+      { title: 'Vitals', fields: ['ap_hi', 'ap_lo', 'cholesterol', 'gluc'] },
+      { title: 'Lifestyle', fields: ['smoke', 'alco', 'active'] },
+    ],
+  },
+  diabetes: {
+    endpoint: '/assessments/diabetes',
+    route: '/assessments/diabetes',
+    eyebrow: 'DIABETES · SCREENING MODEL',
+    title: 'Diabetes screening',
+    product: 'Diabetes screening',
+    description:
+      'Survey-based screening for combined diabetes and prediabetes labels — not a blood test or diagnosis.',
+    icon: Activity,
+    groups: [
+      { title: 'Profile', fields: ['Sex', 'Age', 'BMI', 'Education', 'Income'] },
+      {
+        title: 'Health history',
+        fields: [
+          'HighBP',
+          'HighChol',
+          'CholCheck',
+          'Stroke',
+          'HeartDiseaseorAttack',
+          'DiffWalk',
+          'GenHlth',
+          'MentHlth',
+          'PhysHlth',
+        ],
+      },
+      {
+        title: 'Lifestyle & access',
+        fields: [
+          'Smoker',
+          'PhysActivity',
+          'Fruits',
+          'Veggies',
+          'HvyAlcoholConsump',
+          'AnyHealthcare',
+          'NoDocbcCost',
+        ],
+      },
+    ],
+  },
+  kidney: {
+    endpoint: '/assessments/kidney',
+    route: '/assessments/kidney',
+    eyebrow: 'KIDNEY · SCREENING MODEL',
+    title: 'Kidney health assessment',
+    product: 'Kidney assessment',
+    description:
+      'Screens using available lab and clinical inputs without staging CKD; leave missing values blank.',
+    icon: Stethoscope,
+    groups: [
+      { title: 'Profile & vitals', fields: ['age', 'bp'] },
+      { title: 'Urine tests', fields: ['sg', 'al', 'su', 'rbc', 'pc', 'pcc', 'ba'] },
+      { title: 'Blood tests', fields: ['sc', 'bu', 'hemo', 'bgr', 'sod', 'pot', 'pcv', 'wc', 'rc'] },
+      { title: 'Medical history', fields: ['htn', 'dm', 'cad', 'appet', 'pe', 'ane'] },
+    ],
+  },
 }
 
-const labelOverrides = { age_years: 'Age', ap_hi: 'Systolic blood pressure', ap_lo: 'Diastolic blood pressure', gluc: 'Blood glucose', alco: 'Alcohol use', smoke: 'Smoking', active: 'Physical activity', gender: 'Sex recorded in the source dataset', BMI: 'Body mass index (BMI)', Age: 'Age group', Sex: 'Sex category', GenHlth: 'Self-rated general health', MentHlth: 'Days of poor mental health', PhysHlth: 'Days of poor physical health', bp: 'Blood pressure (source unit not specified)', bgr: 'Random blood glucose (source unit not specified)', bu: 'Blood urea (source unit not specified)', sc: 'Serum creatinine (source unit not specified)', hemo: 'Hemoglobin (source unit not specified)', sod: 'Sodium (source unit not specified)', pot: 'Potassium (source unit not specified)' }
+const labelOverrides = {
+  age_years: 'Age',
+  ap_hi: 'Systolic blood pressure',
+  ap_lo: 'Diastolic blood pressure',
+  cholesterol: 'Cholesterol category',
+  gluc: 'Glucose category',
+  alco: 'Alcohol use',
+  smoke: 'Smoking',
+  active: 'Physical activity',
+  gender: 'Sex recorded in training data',
+  BMI: 'Body mass index (BMI)',
+  Age: 'Age group',
+  Sex: 'Sex category',
+  Education: 'Highest education level',
+  Income: 'Household income bracket',
+  GenHlth: 'Self-rated general health',
+  MentHlth: 'Days of poor mental health',
+  PhysHlth: 'Days of poor physical health',
+  bp: 'Blood pressure (source unit not specified)',
+  bgr: 'Random blood glucose (source unit not specified)',
+  bu: 'Blood urea (source unit not specified)',
+  sc: 'Serum creatinine (source unit not specified)',
+  hemo: 'Hemoglobin (source unit not specified)',
+  sod: 'Sodium (source unit not specified)',
+  pot: 'Potassium (source unit not specified)',
+}
+
+const derivedFeatureLabels = {
+  bmi: 'Body mass index (derived)',
+  derived_bmi: 'Body mass index (derived)',
+  bmi_derived: 'Body mass index (derived)',
+  pulse_pressure: 'Pulse pressure (derived)',
+  derived_pulse_pressure: 'Pulse pressure (derived)',
+  pulse_pressure_derived: 'Pulse pressure (derived)',
+  pp: 'Pulse pressure (derived)',
+}
+
+const derivedFeatureUnits = {
+  bmi: 'kg/m²',
+  derived_bmi: 'kg/m²',
+  bmi_derived: 'kg/m²',
+  pulse_pressure: 'mmHg',
+  derived_pulse_pressure: 'mmHg',
+  pulse_pressure_derived: 'mmHg',
+  pp: 'mmHg',
+}
+
+const fieldUnits = {
+  cardiovascular: {
+    age_years: 'years',
+    height: 'cm',
+    weight: 'kg',
+    ap_hi: 'mmHg',
+    ap_lo: 'mmHg',
+  },
+  diabetes: {
+    BMI: 'kg/m²',
+    MentHlth: 'of last 30',
+    PhysHlth: 'of last 30',
+  },
+  kidney: {
+    age: 'years',
+  },
+}
+
 const diabetesHints = {
-  Age: 'Select the source age band (1 = 18–24, 13 = 80 or older). This is not a literal age.',
-  Education: 'Source education category, from 1 (never attended/only kindergarten) to 6 (college graduate).',
-  Income: 'Source household income band, from 1 (under $10,000) to 8 ($75,000 or more).',
+  Age: 'Survey age band from the source questionnaire (not an exact age).',
+  Education: 'Highest schooling level as grouped in the source survey.',
+  Income: 'Annual household income bracket from the source survey.',
 }
-const moduleName = (module) => ({ cardiovascular: 'Cardiovascular', diabetes: 'Diabetes & prediabetes', kidney: 'Kidney disease', brain: 'Brain MRI' }[module] || module)
 
-function InputField({ field, value, onChange, module }) {
-  const label = labelOverrides[field.name] || field.label
-  const hint = diabetesHints[field.name] || field.help || field.missing_value_policy
-  const categories = field.categories
-  const isObjectCategories = categories && !Array.isArray(categories)
-  const isSelect = Boolean(categories)
-  return <Field label={label} hint={hint} required={field.required}>
-    {isSelect ? <select name={field.name} value={value} required={field.required} onChange={(event) => onChange(field.name, event.target.value)}><option value="">{module === 'kidney' ? 'Not available / leave blank' : 'Choose an answer'}</option>{(Array.isArray(categories) ? categories.map((item) => [item, item]) : Object.entries(categories)).map(([key, text]) => <option value={key} key={key}>{String(text).replaceAll('_', ' ')}</option>)}</select> : <input name={field.name} type="number" inputMode="decimal" step={module === 'cardiovascular' || module === 'kidney' ? 'any' : '1'} min={field.constraints?.minimum ?? undefined} max={field.constraints?.maximum ?? undefined} required={field.required} value={value} onChange={(event) => onChange(field.name, event.target.value)} />}
-  </Field>
+const moduleName = (module) =>
+  ({
+    cardiovascular: 'Cardiovascular',
+    diabetes: 'Diabetes & prediabetes',
+    kidney: 'Kidney disease',
+    brain: 'Brain MRI',
+  }[module] || module)
+
+function formatCategoryText(text) {
+  const spaced = String(text).replaceAll('_', ' ').replace(/^notpresent$/i, 'not present')
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+function getFieldEntries(field) {
+  const categories = field?.categories
+  if (!categories) return []
+  if (Array.isArray(categories)) {
+    return categories.map((item) => [String(item), formatCategoryText(item)])
+  }
+  if (typeof categories === 'object') {
+    return Object.entries(categories).map(([key, text]) => [String(key), formatCategoryText(text)])
+  }
+  return []
+}
+
+function getFieldLabel(field) {
+  return labelOverrides[field.name] || field.label || field.name
+}
+
+function getFieldUnit(field, module) {
+  return field.unit || fieldUnits[module]?.[field.name] || ''
+}
+
+function normalizeTextForComparison(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/^(measured|recorded|self-rated|self-reported|reported|patient|current)\s+/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function getFieldHint(field, label, isSegmented) {
+  if (diabetesHints[field.name]) return diabetesHints[field.name]
+  const rawHelp = typeof field.help === 'string' ? field.help.trim() : ''
+  if (!rawHelp) return ''
+
+  // Omit dev-facing policy/implementation strings and raw numeric encodings.
+  if (
+    /\bkeep\s+nan\b|\bcatboost\b|divided\s+by\s+365\.25|source\s+age\s+in\s+days|encoded\s+as|dataset\s+encodes/i.test(
+      rawHelp
+    )
+  ) {
+    return ''
+  }
+  if (/\b\d+\s*=\s*[a-z0-9]/i.test(rawHelp)) {
+    return ''
+  }
+
+  const normHelp = normalizeTextForComparison(rawHelp)
+  const normLabel = normalizeTextForComparison(label)
+  const normRawLabel = normalizeTextForComparison(field.label)
+  if (!normHelp || normHelp === normLabel || normHelp === normRawLabel) {
+    return ''
+  }
+  if (normLabel.length >= 6 && (normLabel.includes(normHelp) || normHelp.includes(normLabel))) {
+    // Allow genuine extra context (e.g. timing/test notes) even if it mentions the label.
+    if (normHelp.length <= normLabel.length + 12) return ''
+  }
+  if (isSegmented && /^(yes\s+or\s+no|no\s+or\s+yes|female\s+or\s+male|true\s+or\s+false)$/i.test(normHelp)) {
+    return ''
+  }
+
+  return rawHelp
 }
 
 function groupedFields(fields, module) {
-  if (module === 'cardiovascular') {
-    const groups = [
-      ['Personal measurements', ['age_years', 'gender', 'height', 'weight']],
-      ['Blood pressure & health indicators', ['ap_hi', 'ap_lo', 'cholesterol', 'gluc']],
-      ['Lifestyle', ['smoke', 'alco', 'active']],
-    ]
-    return groups.map(([title, names]) => ({ title, fields: fields.filter((field) => names.includes(field.name)) }))
+  const configGroups = configs[module]?.groups || []
+  const byName = new Map(fields.map((field) => [field.name, field]))
+  const assigned = new Set()
+  const result = []
+
+  for (const group of configGroups) {
+    const matched = group.fields.map((name) => byName.get(name)).filter(Boolean)
+    matched.forEach((field) => assigned.add(field.name))
+    if (matched.length > 0) {
+      result.push({ ...group, fields: matched })
+    }
   }
-  if (module === 'diabetes') {
-    const primary = ['HighBP', 'HighChol', 'CholCheck', 'BMI', 'Smoker', 'Stroke', 'HeartDiseaseorAttack', 'PhysActivity', 'Fruits', 'Veggies', 'HvyAlcoholConsump', 'AnyHealthcare', 'NoDocbcCost', 'GenHlth', 'MentHlth', 'PhysHlth', 'DiffWalk', 'Sex', 'Age', 'Education', 'Income']
-    return [{ title: 'Health indicators & history', fields: primary.map((name) => fields.find((field) => field.name === name)).filter(Boolean) }]
+
+  const remaining = fields.filter((field) => !assigned.has(field.name))
+  if (remaining.length > 0) {
+    result.push({
+      title: 'Additional inputs',
+      fields: remaining,
+    })
   }
-  return [
-    { title: 'Available measurements', fields: fields.filter((field) => field.type === 'number') },
-    { title: 'Urine and medical history', fields: fields.filter((field) => field.type !== 'number') },
-  ]
+  return result
+}
+
+function validateField(field, rawValue, module) {
+  const raw = rawValue == null ? '' : String(rawValue)
+  const label = getFieldLabel(field)
+  const entries = getFieldEntries(field)
+  const isCategorical = entries.length > 0
+
+  if (raw.trim() === '') {
+    if (!field.required) return ''
+    return isCategorical ? `Choose ${label.toLowerCase()}.` : `Enter ${label.toLowerCase()}.`
+  }
+
+  if (isCategorical) {
+    const validKeys = new Set(entries.map(([key]) => key))
+    if (!validKeys.has(raw)) {
+      return `Choose a valid option for ${label.toLowerCase()}.`
+    }
+    return ''
+  }
+
+  const num = Number(raw)
+  if (!Number.isFinite(num)) {
+    return 'Enter a valid number.'
+  }
+
+  const mustBeInteger = field.type === 'integer' || (module === 'diabetes' && field.name !== 'BMI')
+  if (mustBeInteger && !Number.isInteger(num)) {
+    return 'Enter a whole number.'
+  }
+
+  const c = field.constraints || {}
+  if (c.minimum != null && num < c.minimum) {
+    return c.maximum != null
+      ? `Enter a value between ${c.minimum} and ${c.maximum}.`
+      : `Must be at least ${c.minimum}.`
+  }
+  if (c.maximum != null && num > c.maximum) {
+    return c.minimum != null
+      ? `Enter a value between ${c.minimum} and ${c.maximum}.`
+      : `Must be ${c.maximum} or less.`
+  }
+  if (c.exclusiveMinimum != null && num <= c.exclusiveMinimum) {
+    return `Must be greater than ${c.exclusiveMinimum}.`
+  }
+  if (c.exclusiveMaximum != null && num >= c.exclusiveMaximum) {
+    return `Must be less than ${c.exclusiveMaximum}.`
+  }
+
+  return ''
+}
+
+function SegmentedGroup({ id, name, options, value, required, onChange, ...ariaProps }) {
+  return (
+    <div id={id} role="group" className="segmented-control" data-field={name} {...ariaProps}>
+      {options.map(([key, text]) => {
+        const selected = String(value) === String(key)
+        return (
+          <button
+            key={key}
+            type="button"
+            className={`segmented-btn ${selected ? 'is-selected' : ''}`}
+            data-value={key}
+            aria-pressed={selected}
+            onClick={() => onChange(name, selected && !required ? '' : key)}
+          >
+            {text}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function InputField({ field, value, error, onChange, module }) {
+  const label = getFieldLabel(field)
+  const unit = getFieldUnit(field, module)
+  const entries = getFieldEntries(field)
+  const isCategorical = entries.length > 0
+  const isSegmented = entries.length === 2
+  const hint = getFieldHint(field, label, isSegmented)
+  const mustBeInteger = field.type === 'integer' || (module === 'diabetes' && field.name !== 'BMI')
+
+  return (
+    <Field
+      label={label}
+      hint={hint}
+      error={error}
+      required={field.required}
+      optional={!field.required}
+      unit={isCategorical ? '' : unit}
+      group={isSegmented}
+    >
+      {isSegmented ? (
+        <SegmentedGroup
+          name={field.name}
+          options={entries}
+          value={value}
+          required={field.required}
+          onChange={onChange}
+        />
+      ) : isCategorical ? (
+        <select
+          name={field.name}
+          value={value}
+          required={field.required}
+          onChange={(event) => onChange(field.name, event.target.value)}
+        >
+          <option value="">{module === 'kidney' ? 'Not available / leave blank' : 'Select…'}</option>
+          {entries.map(([key, text]) => (
+            <option value={key} key={key}>
+              {text}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <input
+          name={field.name}
+          type="number"
+          inputMode="decimal"
+          step={mustBeInteger ? '1' : 'any'}
+          min={field.constraints?.minimum ?? undefined}
+          max={field.constraints?.maximum ?? undefined}
+          required={field.required}
+          value={value}
+          onChange={(event) => onChange(field.name, event.target.value)}
+        />
+      )}
+    </Field>
+  )
 }
 
 export default function AssessmentPages({ module, result = false }) {
@@ -55,96 +410,957 @@ export default function AssessmentPages({ module, result = false }) {
   return <AssessmentForm module={module} />
 }
 
+function SchemaModelDetails({ schema }) {
+  const limitations = (schema?.limitations || []).filter(Boolean)
+  const metaRows = [
+    ['Model', schema?.model_version || schema?.version || schema?.model?.version || schema?.model_id || schema?.model?.id],
+    ['Dataset', schema?.dataset || schema?.source_dataset],
+    ['License', schema?.license || schema?.dataset_license],
+  ].filter(([, val]) => Boolean(val))
+  const notes = schema?.notes ? [schema.notes].flat().filter(Boolean) : []
+  const items = [...limitations, ...notes]
+
+  if (metaRows.length === 0 && items.length === 0) return null
+
+  return (
+    <details className="model-details-disclosure">
+      <summary>
+        <span>Model &amp; dataset details</span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <div className="model-details-body">
+        {metaRows.length > 0 && (
+          <dl className="model-details-kv">
+            {metaRows.map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{String(v)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {items.length > 0 && (
+          <ul className="model-details-list">
+            {items.map((text, index) => (
+              <li key={index}>{text}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </details>
+  )
+}
+
 function AssessmentForm({ module }) {
   const config = configs[module]
   const [schema, setSchema] = useState(null)
   const [values, setValues] = useState({})
+  const [fieldErrors, setFieldErrors] = useState({})
+  const [submitAttempted, setSubmitAttempted] = useState(false)
   const [error, setError] = useState('')
   const [loadingSchema, setLoadingSchema] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+  const formRef = useRef(null)
+  const submitErrorRef = useRef(null)
   const navigate = useNavigate()
+
   useEffect(() => {
     let active = true
-    api.get('/assessment-schemas').then((response) => { if (active) setSchema(response.schemas[module]) }).catch((failure) => { if (active) setError(failure.message) }).finally(() => { if (active) setLoadingSchema(false) })
-    return () => { active = false }
+    setLoadingSchema(true)
+    setError('')
+    setValues({})
+    setFieldErrors({})
+    setSubmitAttempted(false)
+    api
+      .get('/assessment-schemas')
+      .then((response) => {
+        if (active) setSchema(response.schemas[module])
+      })
+      .catch((failure) => {
+        if (active) setError(failure.message)
+      })
+      .finally(() => {
+        if (active) setLoadingSchema(false)
+      })
+    return () => {
+      active = false
+    }
   }, [module])
-  const groups = useMemo(() => groupedFields(schema?.fields || [], module), [schema, module])
-  const kidneyObserved = module === 'kidney' ? (schema?.fields || []).filter((field) => values[field.name] !== undefined && values[field.name] !== '').length : 0
 
-  function update(name, value) { setValues((current) => ({ ...current, [name]: value })) }
+  const groups = useMemo(() => groupedFields(schema?.fields || [], module), [schema, module])
+  const kidneyObserved =
+    module === 'kidney'
+      ? (schema?.fields || []).filter((field) => values[field.name] !== undefined && values[field.name] !== '').length
+      : 0
+
+  function update(name, value) {
+    setValues((current) => ({ ...current, [name]: value }))
+    setError('')
+    if (submitAttempted || fieldErrors[name]) {
+      const targetField = schema?.fields?.find((item) => item.name === name)
+      const nextMsg = targetField ? validateField(targetField, value, module) : ''
+      setFieldErrors((current) => {
+        const copy = { ...current }
+        if (nextMsg) copy[name] = nextMsg
+        else delete copy[name]
+        return copy
+      })
+    }
+  }
+
+  function clearForm() {
+    setValues({})
+    setFieldErrors({})
+    setSubmitAttempted(false)
+    setError('')
+  }
+
   function makePayload() {
     const payload = {}
     for (const field of schema.fields) {
       const raw = values[field.name] ?? ''
-      if (module === 'kidney' && raw === '') { payload[field.name] = null; continue }
+      if (module === 'kidney' && raw === '') {
+        payload[field.name] = null
+        continue
+      }
       if (raw === '') continue
-      const categoricalKidney = module === 'kidney' && (Array.isArray(field.categories) || (field.categories && typeof field.categories === 'object'))
+      const categoricalKidney =
+        module === 'kidney' &&
+        (Array.isArray(field.categories) || (field.categories && typeof field.categories === 'object'))
       payload[field.name] = categoricalKidney ? raw : Number(raw)
     }
     return payload
   }
+
   async function submit(event) {
-    event.preventDefault(); setError(''); setSubmitting(true)
+    event.preventDefault()
+    setError('')
+    setSubmitAttempted(true)
+
+    const nextErrors = {}
+    for (const field of schema.fields) {
+      const msg = validateField(field, values[field.name] ?? '', module)
+      if (msg) nextErrors[field.name] = msg
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors)
+      const firstInvalidName = schema.fields.find((field) => nextErrors[field.name])?.name
+      if (firstInvalidName && formRef.current) {
+        const targetEl = formRef.current.querySelector(
+          `[name="${firstInvalidName}"], [data-field="${firstInvalidName}"] button`
+        )
+        if (targetEl && typeof targetEl.focus === 'function') {
+          targetEl.focus()
+        }
+      }
+      return
+    }
+
+    if (module === 'kidney' && kidneyObserved < 12) {
+      setError('Supply at least 12 of 24 inputs before running this kidney assessment.')
+      requestAnimationFrame(() => submitErrorRef.current?.focus())
+      return
+    }
+
+    setFieldErrors({})
+    setSubmitting(true)
     try {
       const response = await api.post(config.endpoint, makePayload())
       navigate(`/results/${response.assessment.id}`)
-    } catch (failure) { setError(failure.message) }
-    finally { setSubmitting(false) }
+    } catch (failure) {
+      setError(failure.message || 'Could not run assessment. Check your inputs and try again.')
+      requestAnimationFrame(() => submitErrorRef.current?.focus())
+    } finally {
+      setSubmitting(false)
+    }
   }
+
   if (loadingSchema) return <LoadingState label="Loading verified assessment requirements…" />
-  if (!schema) return <MotionPage><PageHeading eyebrow="ASSESSMENT" title={config.product} /><InlineError>{error || 'The assessment input schema is unavailable.'}</InlineError><Button variant="secondary" onClick={() => window.location.reload()}><RefreshCw size={16} /> Retry</Button></MotionPage>
-  const Icon = config.icon
-  return <MotionPage>
-    <PageHeading eyebrow="SCREENING WORKFLOW" title={config.title} description={config.description} action={<Link to="/history" className="quiet-link"><ArrowLeft size={15} /> Assessment history</Link>} />
-    <div className="assessment-layout"><div className="assessment-main"><Card className="assessment-form-card"><div className="form-card-title"><span className="module-icon"><Icon size={20} /></span><div><div className="eyebrow">MODEL INPUTS</div><h2>Assessment details</h2></div></div><form className="assessment-form" onSubmit={submit}>
-      <InlineError>{error}</InlineError>{groups.map((group) => <fieldset className="field-group" key={group.title}><legend>{group.title}</legend><div className="field-grid">{group.fields.map((field) => <InputField key={field.name} field={field} value={values[field.name] ?? ''} onChange={update} module={module} />)}</div></fieldset>)}
-      {module === 'kidney' && <div className={`completeness-note ${kidneyObserved >= 12 ? 'complete' : ''}`}><Info size={17} /><span>{kidneyObserved} of 24 inputs supplied. At least 12 are needed to run this model. Missing results should not be guessed.</span></div>}
-      <div className="assessment-submit"><Button type="submit" loading={submitting} disabled={module === 'kidney' && kidneyObserved < 12}>Run screening <ArrowRight size={17} /></Button><span>Submitting creates a saved assessment in your private history.</span></div>
-    </form></Card></div><aside className="assessment-aside"><Card className="aside-card"><div className="aside-symbol"><ShieldAlert size={19} /></div><div className="eyebrow">PLEASE NOTE</div><h3>Screening information only</h3><p>{config.disclaimer}</p><hr /><p className="aside-small">Seek professional care for symptoms or concerns regardless of the result.</p></Card>{schema.limitations?.map((limitation) => <Notice key={limitation}>{limitation}</Notice>)}</aside></div>
-  </MotionPage>
+  if (!schema) {
+    return (
+      <MotionPage>
+        <PageHeading eyebrow="ASSESSMENT" title={config.product} />
+        <InlineError>{error || 'The assessment input schema is unavailable.'}</InlineError>
+        <Button variant="secondary" onClick={() => window.location.reload()}>
+          <RefreshCw size={16} /> Retry
+        </Button>
+      </MotionPage>
+    )
+  }
+
+  const OrganIllustration = organFor[module] || organFor.cardiovascular
+  const invalidCount = Object.keys(fieldErrors).length
+
+  return (
+    <MotionPage className="assessment-page">
+      <section className="assessment-banner">
+        <div className="assessment-banner-copy">
+          <div className="eyebrow">{config.eyebrow}</div>
+          <h1>{config.title}</h1>
+          <p>{config.description}</p>
+          <div className="assessment-banner-links">
+            <Link to="/history" className="quiet-link">
+              <ArrowLeft size={15} /> Assessment history
+            </Link>
+          </div>
+        </div>
+        <div className="assessment-banner-art" aria-hidden="true">
+          <div className="assessment-banner-glow" />
+          <OrganIllustration className="assessment-banner-svg" decorative />
+        </div>
+      </section>
+
+      <Card className="assessment-form-card">
+        <form ref={formRef} className="assessment-form" onSubmit={submit} noValidate>
+          {invalidCount > 0 && (
+            <div role="alert" className="validation-summary">
+              <AlertCircle size={18} aria-hidden="true" />
+              <div>
+                <strong>
+                  {invalidCount} {invalidCount === 1 ? 'field needs' : 'fields need'} attention
+                </strong>
+                <p>Fix the highlighted fields below, then run the assessment again.</p>
+              </div>
+            </div>
+          )}
+
+          {groups.map((group) => (
+            <fieldset className="field-group" key={group.title}>
+              <legend className="field-group-legend">{group.title}</legend>
+              <div className="field-grid">
+                {group.fields.map((field) => (
+                  <InputField
+                    key={field.name}
+                    field={field}
+                    value={values[field.name] ?? ''}
+                    error={fieldErrors[field.name]}
+                    onChange={update}
+                    module={module}
+                  />
+                ))}
+              </div>
+            </fieldset>
+          ))}
+
+          {module === 'kidney' && (
+            <div className={`completeness-note ${kidneyObserved >= 12 ? 'complete' : ''}`}>
+              <Info size={17} aria-hidden="true" />
+              <span>
+                {kidneyObserved} of 24 inputs supplied. At least 12 are needed to run this model. Missing
+                results should not be guessed.
+              </span>
+            </div>
+          )}
+
+          <div ref={submitErrorRef} tabIndex={-1} className="submit-error-anchor">
+            <InlineError>{error}</InlineError>
+          </div>
+
+          <div className="assessment-submit">
+            <div className="assessment-submit-buttons">
+              <Button
+                type="submit"
+                loading={submitting}
+                disabled={module === 'kidney' && kidneyObserved < 12}
+              >
+                Run assessment <ArrowRight size={17} />
+              </Button>
+              <Button type="button" variant="outline" onClick={clearForm} disabled={submitting}>
+                <RotateCcw size={15} /> Clear
+              </Button>
+            </div>
+          </div>
+        </form>
+      </Card>
+
+      <SchemaModelDetails schema={schema} />
+    </MotionPage>
+  )
+}
+
+function formatShapContribution(value) {
+  const num = Number(value) || 0
+  const abs = Math.abs(num)
+  const digits = abs > 0 && abs < 0.001 ? 4 : 3
+  return `${num >= 0 ? '+' : '−'}${abs.toFixed(digits)}`
+}
+
+function formatNumericDisplay(rawValue, key) {
+  const num = Number(rawValue)
+  if (!Number.isFinite(num)) return String(rawValue)
+  const normKey = String(key || '').toLowerCase()
+  const rawStr = String(rawValue)
+  const decimalDigits = rawStr.includes('.') ? rawStr.split('.')[1].length : 0
+
+  if (normKey.includes('bmi')) {
+    return decimalDigits > 1 ? num.toFixed(1) : rawStr
+  }
+  if (normKey.includes('pulse_pressure') || normKey === 'pp') {
+    return decimalDigits > 1 ? String(Number(num.toFixed(1))) : rawStr
+  }
+  if (decimalDigits > 2) {
+    return String(Number(num.toFixed(2)))
+  }
+  return rawStr
+}
+
+function isDerivedKey(key, module) {
+  const norm = String(key || '').toLowerCase()
+  if (norm === 'bmi') return module === 'cardiovascular'
+  if (norm.startsWith('derived_') || norm.endsWith('_derived')) return true
+  return norm === 'pulse_pressure' || norm === 'pp'
+}
+
+function getReadableFeatureTitle(key, displayName, module, schemaFields) {
+  const normKey = String(key || '').toLowerCase()
+  if (isDerivedKey(key, module) && derivedFeatureLabels[normKey]) {
+    return derivedFeatureLabels[normKey]
+  }
+  if (labelOverrides[key]) return labelOverrides[key]
+
+  const schemaField = schemaFields?.find((item) => item.name === key)
+  if (schemaField?.label) return schemaField.label
+
+  if (displayName) {
+    const normDisplay = normalizeTextForComparison(displayName)
+    const normRawKey = normalizeTextForComparison(String(key).replaceAll('_', ' '))
+    if (normDisplay && normDisplay !== normRawKey) return displayName
+  }
+
+  const spaced = String(key || '').replaceAll('_', ' ').trim()
+  return spaced ? spaced.charAt(0).toUpperCase() + spaced.slice(1) : 'Feature'
+}
+
+function getFindingHeading({ brain, isFailed, isIndeterminate, positive, assessment }) {
+  if (isFailed) return 'Assessment could not be completed'
+  if (isIndeterminate) return 'Indeterminate — output withheld'
+  if (brain) {
+    const cls = assessment.result?.predicted_class
+    if (!cls) return 'Brain MRI classification'
+    return cls === 'no_tumor' ? 'No tumor pattern predicted' : `${cls.replaceAll('_', ' ')} pattern predicted`
+  }
+  const byModule = {
+    cardiovascular: positive
+      ? 'Cardiovascular disease label predicted'
+      : 'No cardiovascular disease label predicted',
+    diabetes: positive
+      ? 'Diabetes/prediabetes survey label predicted'
+      : 'No diabetes/prediabetes survey label predicted',
+    kidney: positive ? 'CKD dataset label predicted' : 'No CKD dataset label predicted',
+  }
+  return byModule[assessment.module] || (positive ? 'Screening signal detected' : 'No screening signal detected')
+}
+
+function getInterpretationText({ brain, isFailed, isIndeterminate, assessment }) {
+  if (isFailed) {
+    return (
+      assessment.result?.reason ||
+      assessment.result?.message ||
+      'No screening score was produced for this run. Review your inputs or try again.'
+    )
+  }
+  if (isIndeterminate) {
+    return (
+      assessment.result?.reason ||
+      'This output did not meet reliability requirements for scoring. Review the recorded measurements with a clinician.'
+    )
+  }
+  if (brain) {
+    return 'Uncalibrated model output for the research MRI classification model; requires professional interpretation.'
+  }
+  return (
+    {
+      cardiovascular:
+        'Model output for the cardiovascular disease label in the training dataset. This score is uncalibrated and is not a clinical diagnosis or 10-year risk probability.',
+      diabetes:
+        'Model output for combined self-reported diabetes and prediabetes survey labels. This score is uncalibrated and is not a blood test or clinical diagnosis.',
+      kidney:
+        'Model output for the CKD dataset label (~400 records). This score is uncalibrated and does not stage CKD or estimate kidney function.',
+    }[assessment.module] ||
+    'Uncalibrated screening model output for the training label — not a clinical diagnosis.'
+  )
+}
+
+function formatInputEntry(key, rawValue, module, schemaFields, { stripDerivedTag = false } = {}) {
+  const normKey = String(key || '').toLowerCase()
+  const derived = isDerivedKey(key, module)
+  const field = schemaFields?.find((item) => item.name === key)
+  let label =
+    (derived && derivedFeatureLabels[normKey] ? derivedFeatureLabels[normKey] : null) ||
+    labelOverrides[key] ||
+    field?.label ||
+    key.replaceAll('_', ' ')
+
+  if (stripDerivedTag) {
+    label = label.replace(/\s*\(derived\)$/i, '')
+  }
+
+  const entries = field ? getFieldEntries(field) : []
+  if (entries.length > 0) {
+    const found = entries.find(([k]) => String(k) === String(rawValue))
+    return { key, label, value: found ? found[1] : formatCategoryText(rawValue) }
+  }
+
+  const formattedNum = formatNumericDisplay(rawValue, key)
+  const unit =
+    (field ? getFieldUnit(field, module) : '') ||
+    fieldUnits[module]?.[key] ||
+    (derived ? derivedFeatureUnits[normKey] : '') ||
+    ''
+  const unitText = unit && unit !== 'of last 30' ? ` ${unit}` : unit === 'of last 30' ? ' days' : ''
+  return { key, label, value: `${formattedNum}${unitText}` }
+}
+
+function isLicenseOrProvenanceNote(text) {
+  return /\blicen[cs]e\b|\bcreative commons\b|\bcc[-\s]?by\b|\bcc0\b|\battribution\b|\bcopyright\b|\bpublic domain\b|\bmit license\b|\bapache\b|\bredistribut/i.test(
+    String(text || '')
+  )
 }
 
 function ResultsPage({ assessmentId }) {
   const [assessment, setAssessment] = useState(null)
+  const [schemaFields, setSchemaFields] = useState(null)
+  const [schemaMeta, setSchemaMeta] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(true)
   const [reportBusy, setReportBusy] = useState(false)
   const navigate = useNavigate()
+
   useEffect(() => {
     let active = true
-    api.get(`/assessments/${encodeURIComponent(assessmentId)}`).then((result) => { if (active) setAssessment(result.assessment) }).catch((failure) => { if (active) setError(failure.message) }).finally(() => { if (active) setBusy(false) })
-    return () => { active = false }
+    setBusy(true)
+    setError('')
+    api
+      .get(`/assessments/${encodeURIComponent(assessmentId)}`)
+      .then((result) => {
+        if (active) setAssessment(result.assessment)
+      })
+      .catch((failure) => {
+        if (active) setError(failure.message)
+      })
+      .finally(() => {
+        if (active) setBusy(false)
+      })
+    return () => {
+      active = false
+    }
   }, [assessmentId])
+
+  useEffect(() => {
+    if (!assessment?.module || assessment.module === 'brain') return
+    let active = true
+    api
+      .get('/assessment-schemas')
+      .then((response) => {
+        if (active) {
+          const modSchema = response?.schemas?.[assessment.module]
+          setSchemaFields(modSchema?.fields || null)
+          setSchemaMeta(modSchema || null)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [assessment?.module])
+
   async function downloadReport() {
     setReportBusy(true)
-    try { saveBlob(await api.downloadReport(assessment.id), `mdds-${assessment.module}-${assessment.id}.pdf`) }
-    catch (failure) { setError(failure.message) }
-    finally { setReportBusy(false) }
+    try {
+      saveBlob(await api.downloadReport(assessment.id), `mdds-${assessment.module}-${assessment.id}.pdf`)
+    } catch (failure) {
+      setError(failure.message)
+    } finally {
+      setReportBusy(false)
+    }
   }
+
+  const rawInputs = assessment?.inputs || assessment?.input_values || null
+  const derivedSource =
+    assessment?.derived_features ||
+    assessment?.derived ||
+    assessment?.derived_values ||
+    assessment?.result?.derived ||
+    assessment?.result?.derived_features ||
+    null
+
+  const { enteredEntries, derivedEntries } = useMemo(() => {
+    if (!assessment) return { enteredEntries: [], derivedEntries: [] }
+    const entered = []
+    const derived = []
+    const seenDerived = new Set()
+
+    if (rawInputs && typeof rawInputs === 'object') {
+      for (const [key, val] of Object.entries(rawInputs)) {
+        if (val === null || val === undefined || val === '') continue
+        if (isDerivedKey(key, assessment.module)) {
+          seenDerived.add(String(key).toLowerCase())
+          derived.push(formatInputEntry(key, val, assessment.module, schemaFields, { stripDerivedTag: true }))
+        } else {
+          entered.push(formatInputEntry(key, val, assessment.module, schemaFields))
+        }
+      }
+    }
+
+    if (derivedSource && typeof derivedSource === 'object') {
+      for (const [key, val] of Object.entries(derivedSource)) {
+        if (val === null || val === undefined || val === '') continue
+        const norm = String(key).toLowerCase()
+        if (seenDerived.has(norm)) continue
+        seenDerived.add(norm)
+        derived.push(formatInputEntry(key, val, assessment.module, schemaFields, { stripDerivedTag: true }))
+      }
+    }
+
+    // Include derived values only returned inside SHAP feature items (e.g., BMI / pulse pressure on cardiovascular).
+    const shapItems = assessment.explanation?.features || []
+    for (const item of shapItems) {
+      if (!item?.name || item.value == null || item.value === '') continue
+      const norm = String(item.name).toLowerCase()
+      if (!isDerivedKey(item.name, assessment.module) || seenDerived.has(norm)) continue
+      seenDerived.add(norm)
+      derived.push(
+        formatInputEntry(item.name, item.value, assessment.module, schemaFields, { stripDerivedTag: true })
+      )
+    }
+
+    return { enteredEntries: entered, derivedEntries: derived }
+  }, [assessment, rawInputs, derivedSource, schemaFields])
+
   if (busy) return <LoadingState label="Retrieving your saved result…" />
-  if (error && !assessment) return <MotionPage><InlineError>{error}</InlineError><Link className="button button-secondary" to="/history">Back to history</Link></MotionPage>
+  if (error && !assessment) {
+    return (
+      <MotionPage>
+        <InlineError>{error}</InlineError>
+        <Link className="button button-secondary" to="/history">
+          Back to history
+        </Link>
+      </MotionPage>
+    )
+  }
   if (!assessment) return null
+
   const brain = assessment.module === 'brain'
-  const positive = assessment.result?.classification === 'screen_positive'
-  const label = assessment.result?.label || 'Brain MRI classification'
-  const title = brain ? (assessment.result.predicted_class === 'no_tumor' ? 'No tumor pattern predicted' : `${assessment.result.predicted_class?.replace('_', ' ')} pattern predicted`) : positive ? 'Screening signal detected' : 'No screening signal detected'
-  const shap = assessment.explanation?.features || []
-  const chartData = [...shap].reverse().map((item) => ({ ...item, feature: item.display_name || item.name }))
-  return <MotionPage>
-    <PageHeading eyebrow={`${moduleName(assessment.module).toUpperCase()} · SAVED RESULT`} title="Assessment result" description={`Completed ${new Date(assessment.created_at).toLocaleString()} · Model ${assessment.model?.version || assessment.model?.id}`} action={<Button variant="secondary" loading={reportBusy} onClick={downloadReport}><Download size={16} /> Download report</Button>} />
-    {error && <InlineError>{error}</InlineError>}
-    <Card className={`result-hero ${brain ? 'result-hero-brain' : positive ? 'result-positive' : 'result-negative'}`}><div className="result-hero-symbol">{brain ? <Brain size={25} /> : positive ? <Activity size={24} /> : <ShieldAlert size={24} />}</div><div className="result-hero-copy"><div className="eyebrow">{label}</div><h2>{title}</h2><p>{brain ? 'This model pattern is a research output and needs professional interpretation.' : 'This screening classification is an educational model output, not a clinical diagnosis.'}</p></div><div className="score-box"><span>{brain ? 'Predicted class score' : 'Raw model score'}</span><strong>{Number(assessment.result?.model_score || 0).toFixed(3)}</strong><small>{brain ? 'Uncalibrated softmax score' : 'Uncalibrated · not disease probability'}</small></div></Card>
-    <div className="result-grid"><Card className="result-panel"><div className="eyebrow">MODEL DETAILS</div><h3>How to read this result</h3><div className="detail-list"><div><span>Module</span><strong>{moduleName(assessment.module)}</strong></div><div><span>Model version</span><strong>{assessment.model?.version || assessment.model?.id}</strong></div>{assessment.result?.decision_threshold != null && <div><span>Operating threshold</span><strong>{Number(assessment.result.decision_threshold).toFixed(4)}</strong></div>}<div><span>Calibration</span><strong>{assessment.result?.calibrated ? 'Calibrated' : 'Not calibrated'}</strong></div><div><span>Assessment status</span><StatusBadge tone={assessment.status === 'partial' ? 'warning' : 'neutral'}>{assessment.status}</StatusBadge></div></div></Card>
-      <Card className="result-panel shap-panel"><div className="panel-heading"><div><div className="eyebrow">LOCAL MODEL EXPLANATION</div><h3>Feature contributions</h3></div><span className="explain-badge">SHAP</span></div>{shap.length ? <><p className="chart-subtitle">Signed contributions to the model's positive-class raw margin. They show model influence, not causes.</p><div className="shap-chart"><ResponsiveContainer width="100%" height={Math.max(220, chartData.length * 46)}><BarChart data={chartData} layout="vertical" margin={{ top: 5, right: 14, bottom: 10, left: 8 }}><CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--line)" /><XAxis type="number" tick={{ fill: 'var(--muted)', fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis type="category" dataKey="feature" width={148} tick={{ fill: 'var(--text)', fontSize: 11 }} axisLine={false} tickLine={false} /><Tooltip contentStyle={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 10, color: 'var(--text)' }} formatter={(value, _name, item) => [`${Number(value).toFixed(4)} · ${item.payload.direction?.replaceAll('_', ' ')}`, 'Raw-margin contribution']} /><Bar dataKey="contribution" radius={[0, 4, 4, 0]}>{chartData.map((item) => <Cell key={item.name} fill={item.contribution >= 0 ? '#ef233c' : '#7c8197'} />)}</Bar></BarChart></ResponsiveContainer></div><div className="chart-legend-note"><span className="legend-dot positive" /> increases score <span className="legend-dot negative" /> decreases score</div></> : <EmptyState icon={<Info size={22} />} title="Explanation unavailable">No local feature-contribution values were stored for this assessment.</EmptyState>}</Card>
-    </div>
-    {brain && <BrainResultAssets assessment={assessment} />}
-    <Card className="limitations-card"><div className="limitation-heading"><ShieldAlert size={18} /><div><div className="eyebrow">IMPORTANT LIMITATIONS</div><h3>Use this result in context</h3></div></div><ul>{(assessment.limitations || []).map((item, index) => <li key={index}>{item}</li>)}</ul></Card>
-    {assessment.result?.next_steps?.length > 0 && <Card className="next-steps-card"><div className="eyebrow">GENERAL NEXT STEPS</div><ul>{assessment.result.next_steps.map((item, index) => <li key={index}>{item}</li>)}</ul></Card>}
-    <div className="result-actions"><Link className="button button-secondary" to="/history"><ArrowLeft size={16} /> View history</Link>{brain ? <Link className="button button-primary" to={`/assessments/brain/${assessment.id}/viewer`}>Open MRI viewer <ArrowRight size={16} /></Link> : <Button onClick={() => navigate(assessment.module === 'cardiovascular' ? '/assessments/heart' : `/assessments/${assessment.module}`)}>Start a new assessment <ArrowRight size={16} /></Button>}</div>
-  </MotionPage>
+  const status = assessment.status || 'completed'
+  const classification = assessment.result?.classification
+  const isFailed = status === 'failed' || classification === 'failed'
+  const isIndeterminate =
+    !isFailed &&
+    (status === 'indeterminate' ||
+      classification === 'indeterminate' ||
+      (!brain && assessment.result?.model_score == null))
+  const positive = classification === 'screen_positive'
+  const rawScore = assessment.result?.model_score
+  const hasNumericScore = rawScore != null && Number.isFinite(Number(rawScore))
+  const score = hasNumericScore ? Number(rawScore) : null
+  const clampedScore = score != null ? Math.min(1, Math.max(0, score)) : 0
+  const threshold =
+    assessment.result?.decision_threshold != null && Number.isFinite(Number(assessment.result.decision_threshold))
+      ? Number(assessment.result.decision_threshold)
+      : null
+
+  const shap = !isFailed ? assessment.explanation?.features || [] : []
+  const maxAbsShap = Math.max(...shap.map((item) => Math.abs(Number(item.contribution) || 0)), 0.0001)
+
+  const moduleConfig = configs[assessment.module]
+  const backRoute = brain ? '/assessments/brain' : moduleConfig?.route || '/assessments/heart'
+  const backLabel = brain ? 'Brain MRI' : moduleConfig?.title || moduleName(assessment.module)
+  const OrganIllustration = organFor[assessment.module] || organFor.cardiovascular
+
+  const statusTone = isFailed || isIndeterminate || status === 'partial' ? 'warning' : 'neutral'
+  const findingTone = isFailed || isIndeterminate ? 'indeterminate' : brain ? 'brain' : positive ? 'positive' : 'negative'
+  const findingTitle = getFindingHeading({ brain, isFailed, isIndeterminate, positive, assessment })
+  const interpretation = getInterpretationText({ brain, isFailed, isIndeterminate, assessment })
+  const serverLabel = assessment.result?.label
+
+  const allLimitations = assessment.limitations || []
+  const clinicalLimitations = allLimitations.filter((item) => !isLicenseOrProvenanceNote(item))
+  const licenseLimitations = allLimitations.filter((item) => isLicenseOrProvenanceNote(item))
+  const primaryLimitations =
+    clinicalLimitations.length > 0
+      ? clinicalLimitations
+      : ['Educational screening output only; not a clinical diagnosis.']
+
+  const totalProvidedCount = enteredEntries.length
+
+  return (
+    <MotionPage className="result-page">
+      <header className="result-header">
+        <div className="result-header-copy">
+          <nav className="result-breadcrumb" aria-label="Breadcrumb">
+            <Link to={backRoute}>{backLabel}</Link>
+            <span aria-hidden="true">/</span>
+            <span>Result</span>
+          </nav>
+          <h1>{brain ? 'Assessment result' : 'Screening model output'}</h1>
+          <p className="result-meta-line">
+            {moduleName(assessment.module)} · Completed {new Date(assessment.created_at).toLocaleString()}
+          </p>
+        </div>
+        <div className="result-header-actions">
+          <StatusBadge tone={statusTone}>{isIndeterminate && status === 'completed' ? 'Indeterminate' : status}</StatusBadge>
+          <Button variant="secondary" loading={reportBusy} onClick={downloadReport}>
+            <Download size={16} /> Download report
+          </Button>
+        </div>
+      </header>
+
+      {error && <InlineError>{error}</InlineError>}
+
+      <div className="result-top-grid">
+        <Card className={`result-finding-card result-finding-${findingTone}`}>
+          <div className="result-finding-watermark" aria-hidden="true">
+            <OrganIllustration decorative />
+          </div>
+
+          <div className="result-finding-head">
+            <div className="eyebrow">MODEL FINDING</div>
+            {serverLabel && <span className="result-label-chip">{serverLabel}</span>}
+          </div>
+
+          <h2 className="result-finding-title">{findingTitle}</h2>
+
+          {!isFailed && !isIndeterminate && score != null ? (
+            <div className="result-score-block">
+              <div className="result-score-row">
+                <strong className="result-score-value tnum">{score.toFixed(3)}</strong>
+                <span className="result-score-badge">
+                  {brain
+                    ? 'Predicted class score (uncalibrated)'
+                    : assessment.result?.calibrated
+                      ? 'Model score (calibrated)'
+                      : 'Model score (uncalibrated)'}
+                </span>
+              </div>
+              {!brain && (
+                <div className="score-scale-wrap">
+                  <div
+                    className="score-scale-track"
+                    role="meter"
+                    aria-valuemin={0}
+                    aria-valuemax={1}
+                    aria-valuenow={clampedScore}
+                    aria-label="Uncalibrated model score on a 0 to 1 scale"
+                  >
+                    {threshold != null && threshold >= 0 && threshold <= 1 && (
+                      <span
+                        className="score-scale-threshold"
+                        style={{ left: `${threshold * 100}%` }}
+                        title={`Operating threshold ${threshold.toFixed(4)}`}
+                      />
+                    )}
+                    <span className="score-scale-marker" style={{ left: `${clampedScore * 100}%` }} />
+                  </div>
+                  <div className="score-scale-labels tnum">
+                    <span>0</span>
+                    {threshold != null && <span>Threshold {threshold.toFixed(2)}</span>}
+                    <span>1</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="no-score-callout" role="status">
+              <Info size={18} aria-hidden="true" />
+              <div>
+                <strong>No score shown</strong>
+                <p>
+                  {assessment.result?.reason ||
+                    (isFailed
+                      ? 'The assessment could not complete and no score was generated.'
+                      : 'The model could not produce a reliable score for these inputs.')}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <p className="result-interpretation">{interpretation}</p>
+        </Card>
+
+        <Card className="result-panel shap-panel">
+          <div className="panel-heading">
+            <div>
+              <div className="eyebrow">LOCAL MODEL EXPLANATION</div>
+              <h3>What moved the model score</h3>
+            </div>
+            <span className="explain-badge">SHAP</span>
+          </div>
+
+          {shap.length > 0 ? (
+            <>
+              <div className="shap-legend">
+                <span>
+                  <i className="legend-swatch positive" aria-hidden="true" /> Pushed the model score up
+                </span>
+                <span>
+                  <i className="legend-swatch negative" aria-hidden="true" /> Pushed the model score down
+                </span>
+              </div>
+
+              <ul className="shap-bars-list">
+                {shap.map((item) => {
+                  const val = Number(item.contribution) || 0
+                  const isPositive = val >= 0
+                  const barPct = val === 0 ? 0 : Math.max(4, Math.min(100, (Math.abs(val) / maxAbsShap) * 100))
+                  const featureLabel = getReadableFeatureTitle(
+                    item.name,
+                    item.display_name,
+                    assessment.module,
+                    schemaFields
+                  )
+                  const rawFeatureVal = item.value ?? rawInputs?.[item.name] ?? derivedSource?.[item.name]
+                  const formattedFeatureVal =
+                    rawFeatureVal != null && rawFeatureVal !== ''
+                      ? formatInputEntry(item.name, rawFeatureVal, assessment.module, schemaFields, {
+                          stripDerivedTag: true,
+                        }).value
+                      : null
+
+                  return (
+                    <li className="shap-row" key={item.name}>
+                      <div className="shap-row-label">
+                        <strong>{featureLabel}</strong>
+                        {formattedFeatureVal && <small>{formattedFeatureVal}</small>}
+                      </div>
+                      <div
+                        className="shap-bar-track"
+                        aria-label={`${featureLabel}: ${formatShapContribution(val)} (${
+                          item.direction?.replaceAll('_', ' ') || (isPositive ? 'increases score' : 'decreases score')
+                        })`}
+                      >
+                        <div className="shap-half shap-half-neg">
+                          {!isPositive && (
+                            <span className="shap-bar shap-bar-neg" style={{ width: `${barPct}%` }} />
+                          )}
+                        </div>
+                        <span className="shap-zero-line" aria-hidden="true" />
+                        <div className="shap-half shap-half-pos">
+                          {isPositive && (
+                            <span className="shap-bar shap-bar-pos" style={{ width: `${barPct}%` }} />
+                          )}
+                        </div>
+                      </div>
+                      <span className={`shap-value tnum ${isPositive ? 'is-pos' : 'is-neg'}`}>
+                        {formatShapContribution(val)}
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+
+              <p className="shap-footnote">
+                Relative to the model’s baseline output on training data. Contributions describe how the model
+                reacted to your inputs — not causes or treatment effects.
+              </p>
+            </>
+          ) : (
+            <div className="no-shap-callout">
+              <Info size={18} aria-hidden="true" />
+              <div>
+                <strong>No explanation for this output</strong>
+                <p>Feature contributions weren’t returned for this result, so none are shown.</p>
+              </div>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      {brain && <BrainResultAssets assessment={assessment} />}
+
+      <div className="result-bottom-grid">
+        <Card className="result-panel inputs-summary-card">
+          <div className="panel-heading">
+            <h3>{totalProvidedCount > 0 || derivedEntries.length > 0 ? 'Inputs you provided' : 'Assessment details'}</h3>
+            {assessment.module === 'kidney' && totalProvidedCount > 0 && (
+              <span className="inputs-count-pill tnum">{totalProvidedCount} of 24 provided</span>
+            )}
+          </div>
+
+          {totalProvidedCount > 0 || derivedEntries.length > 0 ? (
+            <>
+              {enteredEntries.length > 0 && (
+                <dl className="inputs-summary-grid">
+                  {enteredEntries.map((item) => (
+                    <div className="input-summary-item" key={item.key}>
+                      <dt>{item.label}</dt>
+                      <dd className="tnum">{item.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+
+              {derivedEntries.length > 0 && (
+                <div className="derived-inputs-section">
+                  <div className="derived-inputs-heading">
+                    <span>Derived on server</span>
+                    <small>Calculated from your entered measurements</small>
+                  </div>
+                  <dl className="inputs-summary-grid">
+                    {derivedEntries.map((item) => (
+                      <div className="input-summary-item is-derived" key={`derived-${item.key}`}>
+                        <dt>{item.label}</dt>
+                        <dd className="tnum">{item.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="detail-list">
+              <div>
+                <span>Module</span>
+                <strong>{moduleName(assessment.module)}</strong>
+              </div>
+              <div>
+                <span>Completed</span>
+                <strong>{new Date(assessment.created_at).toLocaleString()}</strong>
+              </div>
+              <div>
+                <span>Assessment status</span>
+                <StatusBadge tone={statusTone}>{status}</StatusBadge>
+              </div>
+            </div>
+          )}
+        </Card>
+
+        <Card className="result-panel limitations-next-card">
+          <div className="limitation-heading">
+            <ShieldAlert size={18} aria-hidden="true" />
+            <h3>Limitations</h3>
+          </div>
+          <ul className="limitations-list">
+            {primaryLimitations.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ul>
+
+          {assessment.result?.next_steps?.length > 0 && (
+            <div className="next-steps-section">
+              <h3>Next steps</h3>
+              <ol className="next-steps-list">
+                {assessment.result.next_steps.map((item, index) => (
+                  <li key={index}>{item}</li>
+                ))}
+              </ol>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <details className="model-details-disclosure">
+        <summary>
+          <span>Model details &amp; provenance</span>
+          <ChevronDown size={16} aria-hidden="true" />
+        </summary>
+        <div className="model-details-body">
+          <dl className="model-details-kv">
+            {assessment.model?.id && (
+              <div>
+                <dt>Model ID</dt>
+                <dd>{assessment.model.id}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Model version</dt>
+              <dd>{assessment.model?.version || assessment.model?.id || '—'}</dd>
+            </div>
+            {threshold != null && (
+              <div>
+                <dt>Operating threshold</dt>
+                <dd className="tnum">{threshold.toFixed(4)}</dd>
+              </div>
+            )}
+            <div>
+              <dt>Calibration</dt>
+              <dd>{assessment.result?.calibrated ? 'Calibrated' : 'Not calibrated'}</dd>
+            </div>
+            <div>
+              <dt>Assessment status</dt>
+              <dd>{status}</dd>
+            </div>
+            {(assessment.model?.dataset || schemaMeta?.dataset) && (
+              <div>
+                <dt>Dataset</dt>
+                <dd>{assessment.model?.dataset || schemaMeta?.dataset}</dd>
+              </div>
+            )}
+            {(assessment.model?.license || schemaMeta?.license) && (
+              <div>
+                <dt>License</dt>
+                <dd>{assessment.model?.license || schemaMeta?.license}</dd>
+              </div>
+            )}
+          </dl>
+          {licenseLimitations.length > 0 && (
+            <ul className="model-details-list">
+              {licenseLimitations.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </details>
+
+      <footer className="result-actions">
+        <div className="result-actions-left">
+          <span className="saved-history-pill">
+            <BookmarkCheck size={16} aria-hidden="true" /> Saved to history
+          </span>
+          <Link className="button button-secondary" to="/assistant">
+            <MessageSquareText size={16} /> Discuss with assistant
+          </Link>
+          <Link className="quiet-link" to="/history">
+            <ArrowLeft size={15} /> View history
+          </Link>
+        </div>
+
+        <div className="result-actions-right">
+          {brain ? (
+            <Link className="button button-primary" to={`/assessments/brain/${assessment.id}/viewer`}>
+              Open MRI viewer <ArrowRight size={16} />
+            </Link>
+          ) : (
+            <Button onClick={() => navigate(backRoute)}>
+              Start a new assessment <ArrowRight size={16} />
+            </Button>
+          )}
+        </div>
+      </footer>
+    </MotionPage>
+  )
 }
 
 function BrainResultAssets({ assessment }) {
   const assets = assessment.assets || []
-  return <Card className="result-panel brain-assets-panel"><div className="panel-heading"><div><div className="eyebrow">MRI VISUAL EXPLANATIONS</div><h3>Available image views</h3></div><Link className="quiet-link" to={`/assessments/brain/${assessment.id}/viewer`}>Open viewer <ArrowRight size={15} /></Link></div><div className="asset-status-grid">{['original', 'gradcam_overlay', 'segmentation_overlay'].map((assetType) => <div className="asset-status" key={assetType}><span>{assetType.replaceAll('_', ' ')}</span><StatusBadge tone={assets.some((asset) => asset.asset_type === assetType) ? 'success' : 'neutral'}>{assets.some((asset) => asset.asset_type === assetType) ? 'Available' : 'Not available'}</StatusBadge></div>)}</div>{assessment.result?.predicted_class === 'no_tumor' && <Notice>A no-tumor classification does not rule out disease. Segmentation absence behavior has not been validated.</Notice>}</Card>
+  return (
+    <Card className="result-panel brain-assets-panel">
+      <div className="panel-heading">
+        <div>
+          <div className="eyebrow">MRI VISUAL EXPLANATIONS</div>
+          <h3>Available image views</h3>
+        </div>
+        <Link className="quiet-link" to={`/assessments/brain/${assessment.id}/viewer`}>
+          Open viewer <ArrowRight size={15} />
+        </Link>
+      </div>
+      <div className="asset-status-grid">
+        {['original', 'gradcam_overlay', 'segmentation_overlay'].map((assetType) => (
+          <div className="asset-status" key={assetType}>
+            <span>{assetType.replaceAll('_', ' ')}</span>
+            <StatusBadge tone={assets.some((asset) => asset.asset_type === assetType) ? 'success' : 'neutral'}>
+              {assets.some((asset) => asset.asset_type === assetType) ? 'Available' : 'Not available'}
+            </StatusBadge>
+          </div>
+        ))}
+      </div>
+      {assessment.result?.predicted_class === 'no_tumor' && (
+        <Notice>
+          A no-tumor classification does not rule out disease. Segmentation absence behavior has not been
+          validated.
+        </Notice>
+      )}
+    </Card>
+  )
 }

@@ -139,25 +139,66 @@ export function EmptyState({ icon, title, children, action }) {
   )
 }
 
-export function Field({ label, hint, error, children, required = false }) {
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  required = false,
+  optional = false,
+  unit = '',
+  group = false,
+}) {
   const generatedId = useId()
-  const controlId = children.props.id || generatedId
+  const controlId = children?.props?.id || generatedId
+  const labelId = `${controlId}-label`
   const hintId = hint ? `${controlId}-hint` : null
   const errorId = error ? `${controlId}-error` : null
-  const describedBy = [children.props['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined
-  const control = cloneElement(children, {
-    id: controlId,
-    required: required || children.props.required,
-    'aria-describedby': describedBy,
-    'aria-invalid': error ? true : children.props['aria-invalid'],
-  })
+  const describedBy = [children?.props?.['aria-describedby'], hintId, errorId].filter(Boolean).join(' ') || undefined
+  const labelText = typeof label === 'string' ? label : ''
+  const unitInLabel = unit && labelText.toLowerCase().includes(unit.toLowerCase())
+  const control = group
+    ? cloneElement(children, {
+        id: controlId,
+        'aria-labelledby': children.props['aria-labelledby'] || labelId,
+        'aria-describedby': describedBy,
+        'aria-invalid': error ? true : children.props['aria-invalid'],
+      })
+    : cloneElement(children, {
+        id: controlId,
+        required: required || children.props.required,
+        'aria-describedby': describedBy,
+        'aria-invalid': error ? true : children.props['aria-invalid'],
+      })
+  const unitPad = unit ? `${Math.max(4, unit.length + 2)}ch` : undefined
   return (
     <div className={`field ${error ? 'field-invalid' : ''}`}>
-      <label htmlFor={controlId}>
-        {label}
-        {required && <span className="required-mark" aria-hidden="true"> *</span>}
-      </label>
-      {control}
+      {group ? (
+        <span id={labelId} className="field-label">
+          <span className="field-label-text">
+            {label}
+            {required && <span className="required-mark" aria-hidden="true"> *</span>}
+          </span>
+          {!required && optional && <span className="optional-mark">Optional</span>}
+        </span>
+      ) : (
+        <label htmlFor={controlId}>
+          <span className="field-label-text">
+            {label}
+            {unit && !unitInLabel && <span className="sr-only"> ({unit})</span>}
+            {required && <span className="required-mark" aria-hidden="true"> *</span>}
+          </span>
+          {!required && optional && <span className="optional-mark">Optional</span>}
+        </label>
+      )}
+      {unit && !group ? (
+        <div className="field-control-wrap" style={{ '--unit-pad': unitPad }}>
+          {control}
+          <span className="field-unit" aria-hidden="true">{unit}</span>
+        </div>
+      ) : (
+        control
+      )}
       {hint && <small id={hintId} className="field-hint">{hint}</small>}
       {error && <small id={errorId} className="field-error" role="alert">{error}</small>}
     </div>
