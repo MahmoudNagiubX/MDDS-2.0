@@ -21,6 +21,98 @@ CLASS_NAMES = [EXPECTED_CLASS_MAPPING[str(index)] for index in range(4)]
 IMAGE_MEAN = (0.485, 0.456, 0.406)
 IMAGE_STD = (0.229, 0.224, 0.225)
 NO_TUMOR = "no_tumor"
+UNSUPPORTED_MRI_SLICE_MESSAGE = "This file does not appear to be a supported 2D brain MRI slice."
+_GUARD_MAX_ASPECT_RATIO = 2.4
+_GUARD_MAX_ANALYSIS_SIDE = 512
+_GUARD_GRID_SIZE = 128
+
+
+def _reject_unsupported_mri() -> None:
+    raise ValueError(UNSUPPORTED_MRI_SLICE_MESSAGE)
+
+
+def _validate_mri_slice(image: Image.Image) -> None:
+    """Conservatively reject colorful, UI/poster, blank, and non-MRI visuals before inference."""
+    width, height = image.size
+    if max(width / height, height / width) > _GUARD_MAX_ASPECT_RATIO:
+        _reject_unsupported_mri()
+
+    work = image
+    if max(width, height) > _GUARD_MAX_ANALYSIS_SIDE:
+        work = image.copy()
+        # Nearest-neighbor preserves discrete UI color accents and flat palette counts on large captures.
+        work.thumbnail((_GUARD_MAX_ANALYSIS_SIDE, _GUARD_MAX_ANALYSIS_SIDE), Image.Resampling.NEAREST)
+
+    rgb = np.asarray(work, dtype=np.int16)
+    channel_spread = rgb.max(axis=2) - rgb.min(axis=2)
+    if (
+        float(channel_spread.mean()) > 10.0
+        or float((channel_spread > 20).mean()) > 0.015
+        or float((channel_spread > 40).mean()) > 0.004
+    ):
+        _reject_unsupported_mri()
+
+    gray_image = work.convert("L")
+    gray = np.asarray(gray_image, dtype=np.uint8)
+    gray_height, gray_width = gray.shape
+    p2, p98 = np.percentile(gray, (2, 98))
+    if float(gray.std()) < 12.0 or float(p98 - p2) < 40.0:
+        _reject_unsupported_mri()
+
+    if (
+        float(gray.mean()) > 155.0
+        or float(np.median(gray)) > 180.0
+        or float((gray >= 230).mean()) > 0.25
+        or float((gray <= 65).mean()) < 0.08
+    ):
+        _reject_unsupported_mri()
+
+    grid = np.asarray(gray_image.resize((_GUARD_GRID_SIZE, _GUARD_GRID_SIZE), Image.Resampling.BILINEAR), dtype=np.float32)
+    outer_mask = np.ones((_GUARD_GRID_SIZE, _GUARD_GRID_SIZE), dtype=bool)
+    outer_mask[16:112, 16:112] = False
+    center = grid[32:96, 32:96]
+    if float(np.percentile(grid[outer_mask], 25)) > 65.0 or float(center.std()) < 4.0:
+        _reject_unsupported_mri()
+
+    # Keep small images at native scale so interpolation does not flatten genuine tissue gradients.
+    nf_width, nf_height = min(gray_width, _GUARD_GRID_SIZE), min(gray_height, _GUARD_GRID_SIZE)
+    nf_grid = gray if (nf_width, nf_height) == (gray_width, gray_height) else np.asarray(
+        gray_image.resize((nf_width, nf_height), Image.Resampling.BILINEAR),
+        dtype=np.float32,
+    )
+    nf_center = nf_grid[nf_height // 4 : (3 * nf_height) // 4, nf_width // 4 : (3 * nf_width) // 4].astype(np.float32)
+    nonflat = 1.0 - 0.5 * (
+        float((np.abs(np.diff(nf_center, axis=1)) <= 1.0).mean())
+        + float((np.abs(np.diff(nf_center, axis=0)) <= 1.0).mean())
+    )
+    if nonflat < 0.27:
+        _reject_unsupported_mri()
+
+    interior = gray[gray_height // 4 : (3 * gray_height) // 4, gray_width // 4 : (3 * gray_width) // 4]
+    counts = np.bincount(interior.ravel(), minlength=256)
+    active_bins = int((counts > interior.size * 0.001).sum())
+    top3_fraction = float(np.sort(counts)[-3:].sum() / interior.size)
+    if active_bins < 25 or top3_fraction > 0.55:
+        _reject_unsupported_mri()
+
+    gx = np.abs(grid[:, 1:] - grid[:, :-1])[:-1, :]
+    gy = np.abs(grid[1:, :] - grid[:-1, :])[:, :-1]
+    gd1 = np.abs(grid[1:, 1:] - grid[:-1, :-1]) / math.sqrt(2.0)
+    gd2 = np.abs(grid[1:, :-1] - grid[:-1, 1:]) / math.sqrt(2.0)
+    diag_mean = float((gd1 + gd2).mean())
+    if diag_mean <= 1e-6:
+        _reject_unsupported_mri()
+    hv_ratio = float((gx + gy).mean()) / diag_mean
+    if hv_ratio < 0.87 or hv_ratio > 1.20:
+        _reject_unsupported_mri()
+
+    gray_f = gray.astype(np.float32)
+    neighbor_grad = 0.5 * (
+        float(np.abs(np.diff(gray_f, axis=1)).mean())
+        + float(np.abs(np.diff(gray_f, axis=0)).mean())
+    )
+    if neighbor_grad > 38.0:
+        _reject_unsupported_mri()
 
 
 def decode_mri_image(image_bytes: bytes) -> Image.Image:
@@ -42,6 +134,7 @@ def decode_mri_image(image_bytes: bytes) -> Image.Image:
         raise ValueError("The uploaded file is not a valid MRI image.") from error
     if image.width * image.height > MAX_IMAGE_PIXELS:
         raise ValueError("MRI image dimensions are outside the supported range.")
+    _validate_mri_slice(image)
     return image
 
 
