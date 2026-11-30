@@ -1,11 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f5f4f1" />
+    <meta name="theme-color" content="#EDF2F4" />
     <meta name="description" content="MDDS 2.0 is an academic medical research and screening platform." />
     <title>MDDS 2.0 · Clinical intelligence</title>
+    <script>
+      try {
+        var saved = localStorage.getItem('mdds-theme')
+        var theme = saved === 'dark' ? 'dark' : 'light'
+        document.documentElement.dataset.theme = theme
+        var meta = document.querySelector('meta[name="theme-color"]')
+        if (meta) meta.setAttribute('content', theme === 'dark' ? '#191A29' : '#EDF2F4')
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light'
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

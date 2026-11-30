@@ -1,34 +1,99 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { Activity, ArrowDownRight, ArrowRight, Brain, Check, ChevronRight, HeartPulse, LockKeyhole, Moon, ShieldCheck, Sparkles, Sun, Stethoscope } from 'lucide-react'
+import { motion } from 'motion/react'
+import { Activity, ArrowRight, Brain, Check, ChevronRight, HeartPulse, Moon, ShieldCheck, Sun } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { useTheme } from '../context/ThemeContext'
-import { Button, Card, Field, InlineError, Notice } from '../components/common'
+import { Button, Field, InlineError, Notice } from '../components/common'
+import { AnatomicalHeartVisual, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 
-const modules = [
-  { icon: HeartPulse, name: 'Cardiovascular', detail: 'A structured screening using recorded measurements and health indicators.', tint: 'red' },
-  { icon: Activity, name: 'Diabetes & prediabetes', detail: 'A survey-based screening result, not a confirmed diagnosis.', tint: 'rose' },
-  { icon: Stethoscope, name: 'Kidney health', detail: 'An educational screening using available laboratory indicators.', tint: 'slate' },
-  { icon: Brain, name: 'Brain MRI', detail: 'Research classification with optional visual explanations for supported images.', tint: 'indigo' },
-]
+const HERO_EASE = [0.2, 0.8, 0.2, 1]
 
 function PublicHeader() {
+  const { user } = useAuth()
   const { theme, toggle } = useTheme()
-  return <header className="public-header"><Link to="/" className="public-brand"><span className="brand-mark"><Activity size={20} /></span><span><strong>MDDS<span> 2.0</span></strong><small>Clinical intelligence</small></span></Link><nav><a href="#platform">Platform</a><a href="#modules">Screening modules</a><a href="#safety">Safety</a></nav><div className="public-actions"><button className="icon-button" onClick={toggle} aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}>{theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}</button><Link className="public-signin" to="/signin">Sign in</Link><Link className="button button-primary button-small" to="/signup">Create account <ArrowRight size={16} /></Link></div></header>
+  return (
+    <header className="public-header">
+      <div className="public-header-inner">
+        <Link to="/" className="public-brand">
+          <span className="brand-mark"><Activity size={20} aria-hidden="true" /></span>
+          <span><strong>MDDS<span> 2.0</span></strong><small>Clinical intelligence</small></span>
+        </Link>
+        <nav className="public-actions" aria-label="Primary navigation">
+          <button
+            type="button"
+            className="icon-button"
+            onClick={toggle}
+            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+            title={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
+          >
+            {theme === 'light' ? <Moon size={18} aria-hidden="true" /> : <Sun size={18} aria-hidden="true" />}
+          </button>
+          {user ? (
+            <Link className="button button-primary button-small" to="/dashboard">
+              Open workspace <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          ) : (
+            <>
+              <Link className="public-signin" to="/signin">Sign in</Link>
+              <Link className="button button-primary button-small" to="/signup">
+                Create account <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </>
+          )}
+        </nav>
+      </div>
+    </header>
+  )
 }
 
 export function LandingPage() {
-  return <div className="landing-page"><PublicHeader /><main>
-    <section className="hero-section">
-      <div className="hero-copy"><div className="hero-overline"><span className="live-dot" /> A research screening workspace</div><h1>Medical insight,<br /><em>with context.</em></h1><p className="hero-lede">Explore educational screening tools for selected health conditions, understand how model outputs are formed, and keep your results in one private workspace.</p><div className="hero-cta"><Link className="button button-primary" to="/signup">Get started <ArrowRight size={17} /></Link><a className="text-link" href="#platform">Explore the platform <ChevronRight size={16} /></a></div><div className="hero-proof"><div className="proof-avatars"><span><HeartPulse size={15} /></span><span><Brain size={15} /></span><span><Activity size={15} /></span></div><span>Four research screening pathways</span></div></div>
-      <div className="hero-visual" aria-label="Abstract medical analysis illustration"><div className="visual-orbit orbit-one" /><div className="visual-orbit orbit-two" /><div className="visual-core"><div className="core-ring"><Brain size={66} strokeWidth={1.2} /></div><span className="core-cross cross-a" /><span className="core-cross cross-b" /><span className="core-dot dot-a" /><span className="core-dot dot-b" /></div><div className="visual-card visual-card-top"><span className="visual-card-icon"><Activity size={16} /></span><span><small>Model output</small><strong>Screening score</strong></span><span className="visual-line" /></div><div className="visual-card visual-card-bottom"><span className="mini-bars"><i /><i /><i /><i /><i /></span><span><small>Explainable AI</small><strong>Feature contribution</strong></span><ArrowDownRight size={16} /></div><div className="visual-label label-top">01 — Analyze</div><div className="visual-label label-bottom">02 — Understand</div></div>
-    </section>
-    <section className="trust-strip"><div><ShieldCheck size={19} /><span>Private, session-based workspace</span></div><i /><div><Sparkles size={18} /><span>Explainable model outputs</span></div><i /><div><LockKeyhole size={18} /><span>You control assistant context</span></div></section>
-    <section id="modules" className="section-block modules-section"><div className="section-heading"><div><div className="eyebrow">SCREENING PATHWAYS</div><h2>One workspace.<br /><em>Four focused modules.</em></h2></div><p>Each pathway uses its own trained model and input requirements. Results are presented with their dataset limitations.</p></div><div className="module-grid">{modules.map(({ icon: Icon, name, detail, tint }, index) => <Card key={name} className={`module-card module-${tint}`}><div className="module-card-top"><div className="module-icon"><Icon size={21} /></div><span>0{index + 1}</span></div><h3>{name}</h3><p>{detail}</p><Link to="/signup" aria-label={`Start ${name}`}><ArrowRight size={17} /></Link></Card>)}</div></section>
-    <section id="platform" className="section-block platform-section"><div className="platform-art"><div className="platform-orb"><Activity size={30} /></div><div className="platform-data data-one"><span className="data-kicker">INPUT</span><div><b /><b /><b /><b /></div></div><div className="platform-data data-two"><span className="data-kicker">EXPLANATION</span><div className="data-bars"><b /><b /><b /></div></div><div className="platform-connector" /></div><div className="platform-copy"><div className="eyebrow">DESIGNED FOR TRANSPARENCY</div><h2>Results deserve<br />more than a number.</h2><p>See which input features moved a model score up or down. Explore Grad-CAM and segmentation views for supported brain MRI images, with clear explanations of what each visualization can and cannot show.</p><ul className="check-list"><li><Check size={16} /> Local feature contributions for tabular screenings</li><li><Check size={16} /> MRI overlays tied to one saved assessment</li><li><Check size={16} /> Model version and limitations alongside results</li></ul></div></section>
-    <section className="assistant-banner"><div className="assistant-banner-icon"><Sparkles size={24} /></div><div><div className="eyebrow">MEDICAL INFORMATION ASSISTANT</div><h2>Curious about a result?</h2><p>Ask for explanations and evidence-backed general information. Context sharing is optional and requires your consent.</p></div><Link className="button button-outline" to="/signup">Explore workspace <ArrowRight size={16} /></Link></section>
-    <section id="safety" className="safety-section"><div className="safety-mark"><ShieldCheck size={21} /></div><div><strong>Research screening, not clinical diagnosis.</strong><p>MDDS is an academic research prototype. Model scores are not calibrated clinical probabilities, and a negative result cannot rule out disease. Discuss health concerns with a qualified healthcare professional.</p></div><span>Model limitations are shown with every result.</span></section>
-    </main><footer className="public-footer"><Link to="/" className="public-brand"><span className="brand-mark"><Activity size={18} /></span><span><strong>MDDS 2.0</strong><small>Clinical intelligence</small></span></Link><span>Academic research prototype · For educational screening only</span><div><a href="#modules">Modules</a><Link to="/signin">Sign in</Link></div></footer></div>
+  const { user } = useAuth()
+  const heroRef = useRef(null)
+  const { pointerX, pointerY, reducedMotion } = useHeartbeatMotionState(heroRef)
+
+  return (
+    <div className="landing-page">
+      <PublicHeader />
+      <main className="landing-main" ref={heroRef}>
+        <HeartbeatAtmosphere pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} />
+        <section className="hero-shell" aria-labelledby="landing-headline">
+          <motion.div
+            className="hero-copy"
+            initial={reducedMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.48, ease: HERO_EASE }}
+          >
+            <h1 id="landing-headline" className="hero-display">
+              Medical insight,<br />
+              <span className="hero-display-accent">with context.</span>
+            </h1>
+            <p className="hero-lede">
+              AI-assisted screening for heart, brain MRI, diabetes, and kidney health in one private workspace.
+            </p>
+            <div className="hero-cta">
+              <Link className="button button-primary hero-btn" to={user ? '/dashboard' : '/signup'}>
+                {user ? 'Open workspace' : 'Get started'} <ArrowRight size={17} aria-hidden="true" />
+              </Link>
+              <Link className="button button-secondary hero-btn" to={user ? '/assessments/heart' : '/signin'}>
+                {user ? 'Start heart screening' : 'Sign in'}
+              </Link>
+            </div>
+            <p className="hero-footnote">Educational research prototype · Not a clinical diagnosis.</p>
+          </motion.div>
+
+          <motion.div
+            className="hero-visual-col"
+            initial={reducedMotion ? false : { opacity: 0, scale: 0.97 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.56, ease: HERO_EASE, delay: 0.06 }}
+          >
+            <AnatomicalHeartVisual pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} />
+          </motion.div>
+        </section>
+      </main>
+    </div>
+  )
 }
 
 function AuthFrame({ children, title, subtitle, note }) {

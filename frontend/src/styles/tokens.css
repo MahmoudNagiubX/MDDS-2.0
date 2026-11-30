@@ -1,0 +1,193 @@
+/* MDDS 2.0 — Crimson Clinical Intelligence design tokens (DESIGN.md §4)
+   Brand palette is locked. Semantic tokens drive all surfaces, ink, borders,
+   and theme transitions, with compatibility aliases for existing workspace views. */
+
+@font-face {
+  font-family: 'Manrope';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url('../assets/fonts/manrope-latin-wght-normal-DHIcAJRg.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('../assets/fonts/inter-latin-wght-normal-Dx4kXJAl.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Locked brand palette */
+  --brand-midnight: #2B2D42;
+  --brand-slate: #8D99AE;
+  --brand-ice: #EDF2F4;
+  --brand-crimson: #EF233C;
+  --brand-deep-red: #D90429;
+  --brand-indigo: #28264B;
+  --brand-soft-white: #E8EAE7;
+  --brand-lavender: #959EC9;
+  --brand-muted-indigo: #4E5174;
+  --brand-wine: #A40038;
+
+  /* Typography */
+  --font-display: 'Manrope', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-ui: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Spacing & radii */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --radius-sm: 9px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-pill: 999px;
+
+  /* Motion */
+  --ease-curve: cubic-bezier(.2, .8, .2, 1);
+  --ease: 180ms var(--ease-curve);
+
+  /* Light theme defaults (primary first-visit theme) */
+  color-scheme: light;
+  --bg: #EDF2F4;
+  --surface: #FFFFFF;
+  --surface-raised: #F8FAFC;
+  --surface-subtle: #E4E8EF;
+  --surface-soft: #F8FAFC;
+
+  --text: #2B2D42;
+  --text-strong: #2B2D42;
+  --text-muted: #4E5174;
+  --text-secondary: #59647B;
+  --muted: #59647B;
+  --muted-strong: #4E5174;
+
+  --border: #D1D8E3;
+  --input-border: #7B879F;
+  --line: #D1D8E3;
+  --line-strong: #B9C2D3;
+
+  --primary: #D90429;
+  --primary-hover: #B60323;
+  --primary-text: #FFFFFF;
+  --link: #B60323;
+
+  --accent: #D90429;
+  --accent-strong: #B60323;
+  --accent-bright: #EF233C;
+  --accent-soft: #FCE8EC;
+  --accent-text: #A1021F;
+  --accent-border: #F2B8C3;
+
+  --indigo: #4E5174;
+  --indigo-soft: #E6E8F5;
+
+  --focus-color: #4E5174;
+  --focus: 0 0 0 3px rgba(78, 81, 116, .24);
+
+  --success: #166534;
+  --success-soft: #E7F5EC;
+  --warning: #92400E;
+  --warning-soft: #FDF3E1;
+  --danger: #9F1239;
+  --danger-soft: #FDECEF;
+  --info: #334E9B;
+  --info-soft: #E9EEFB;
+  --viewer-bg: #101118;
+
+  --shadow: 0 1px 2px rgba(43, 45, 66, .06), 0 12px 32px rgba(43, 45, 66, .08);
+  --shadow-soft: 0 2px 6px rgba(43, 45, 66, .04), 0 8px 24px rgba(43, 45, 66, .06);
+  --shadow-lift: 0 4px 10px rgba(43, 45, 66, .06), 0 18px 40px rgba(43, 45, 66, .11);
+
+  --sidebar-bg: #2B2D42;
+  --sidebar-text: #EDF2F4;
+  --sidebar-muted: #959EC9;
+  --sidebar-active: rgba(239, 35, 60, .18);
+
+  --hero-wash:
+    radial-gradient(1100px 620px at 84% 12%, rgba(149, 158, 201, .36), transparent 62%),
+    radial-gradient(760px 480px at 10% 88%, rgba(239, 35, 60, .07), transparent 60%),
+    linear-gradient(180deg, #EDF2F4 0%, #E8EBF5 100%);
+  --organ-glow: radial-gradient(closest-side, rgba(239, 35, 60, .15), rgba(149, 158, 201, .22) 56%, transparent);
+  --ecg-stroke: rgba(78, 81, 116, .16);
+  --ecg-stroke-accent: rgba(217, 4, 41, .20);
+  --ecg-grid: rgba(141, 153, 174, .12);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #191A29;
+  --surface: #242638;
+  --surface-raised: #2B2D42;
+  --surface-subtle: #202234;
+  --surface-soft: #202234;
+
+  --text: #F4F6FA;
+  --text-strong: #F4F6FA;
+  --text-muted: #C0C7D8;
+  --text-secondary: #A7B1C5;
+  --muted: #A7B1C5;
+  --muted-strong: #C0C7D8;
+
+  --border: #42465D;
+  --input-border: #8994AC;
+  --line: #363952;
+  --line-strong: #4A4E69;
+
+  --primary: #D90429;
+  --primary-hover: #B60323;
+  --primary-text: #FFFFFF;
+  --link: #FF8A9B;
+
+  --accent: #D90429;
+  --accent-strong: #FF8A9B;
+  --accent-bright: #FF5A6E;
+  --accent-soft: #442433;
+  --accent-text: #FFB3BE;
+  --accent-border: #6E3346;
+
+  --indigo: #959EC9;
+  --indigo-soft: #2E3052;
+
+  --focus-color: #C0B9FF;
+  --focus: 0 0 0 3px rgba(192, 185, 255, .30);
+
+  --success: #86EFAC;
+  --success-soft: #173327;
+  --warning: #FCD34D;
+  --warning-soft: #3A2E14;
+  --danger: #FDA4AF;
+  --danger-soft: #3E1D29;
+  --info: #B4C5FF;
+  --info-soft: #232D4F;
+
+  --shadow: 0 12px 36px rgba(0, 0, 0, .28);
+  --shadow-soft: 0 4px 18px rgba(0, 0, 0, .20);
+  --shadow-lift: 0 18px 44px rgba(0, 0, 0, .36);
+
+  --sidebar-bg: #161726;
+  --sidebar-text: #EDF2F4;
+  --sidebar-muted: #959EC9;
+  --sidebar-active: rgba(239, 35, 60, .22);
+
+  --hero-wash:
+    radial-gradient(960px 560px at 84% 10%, rgba(164, 0, 56, .30), transparent 62%),
+    radial-gradient(880px 560px at 4% 96%, rgba(78, 81, 116, .42), transparent 62%),
+    linear-gradient(180deg, #191A29 0%, #28264B 100%);
+  --organ-glow: radial-gradient(closest-side, rgba(239, 35, 60, .24), rgba(78, 81, 116, .30) 56%, transparent);
+  --ecg-stroke: rgba(149, 158, 201, .20);
+  --ecg-stroke-accent: rgba(239, 35, 60, .28);
+  --ecg-grid: rgba(149, 158, 201, .08);
+}
