@@ -495,15 +495,16 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getByText(/leave unknown values blank/i)).toBeInTheDocument()
     expect(screen.queryByText(/Keep NaN for CatBoost/i)).toBeNull()
     expect(container.querySelector('.completeness-note')).toBeNull()
+    expect(container.querySelector('.step-observed-chip')).toBeNull()
+    expect(screen.queryByText(/of 24 supplied/i)).toBeNull()
     expect(screen.getByText('Step 1 of 4')).toBeInTheDocument()
-    expect(screen.getByText('0 of 24 supplied · min 12')).toBeInTheDocument()
     expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
     expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Profile & vitals')
 
     // Step 1: Profile & vitals (2 inputs)
     fireEvent.change(container.querySelector('input[name="age"]'), { target: { value: '61' } })
     fireEvent.change(container.querySelector('input[name="bp"]'), { target: { value: '80' } })
-    expect(screen.getByText('2 of 24 supplied · min 12')).toBeInTheDocument()
+    expect(screen.queryByText(/of 24 supplied/i)).toBeNull()
 
     // Advance to Step 2: Urine tests
     fireEvent.click(screen.getByRole('button', { name: /Next/i }))
@@ -514,13 +515,12 @@ describe('AssessmentPages (Milestone 3)', () => {
     // Optional toggle can be selected and deselected
     const rbcNormal = container.querySelector('[data-field="rbc"] [data-value="normal"]')
     fireEvent.click(rbcNormal)
-    expect(screen.getByText('3 of 24 supplied · min 12')).toBeInTheDocument()
+    expect(rbcNormal).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(rbcNormal)
-    expect(screen.getByText('2 of 24 supplied · min 12')).toBeInTheDocument()
+    expect(rbcNormal).toHaveAttribute('aria-pressed', 'false')
 
     fireEvent.change(container.querySelector('select[name="sg"]'), { target: { value: '1.015' } })
     fireEvent.change(container.querySelector('select[name="al"]'), { target: { value: '2' } })
-    expect(screen.getByText('4 of 24 supplied · min 12')).toBeInTheDocument()
 
     // Advance to Step 3: Blood tests
     fireEvent.click(screen.getByRole('button', { name: /Next/i }))
@@ -532,7 +532,6 @@ describe('AssessmentPages (Milestone 3)', () => {
     fireEvent.change(container.querySelector('input[name="sc"]'), { target: { value: '2.4' } })
     fireEvent.change(container.querySelector('input[name="bu"]'), { target: { value: '58' } })
     fireEvent.change(container.querySelector('input[name="hemo"]'), { target: { value: '10.8' } })
-    expect(screen.getByText('7 of 24 supplied · min 12')).toBeInTheDocument()
 
     // Navigate Back to Step 1 and verify earlier inputs were retained, then return to Step 4
     fireEvent.click(screen.getByRole('button', { name: /Profile & vitals/i }))
@@ -553,11 +552,12 @@ describe('AssessmentPages (Milestone 3)', () => {
     fireEvent.click(container.querySelector('[data-field="dm"] [data-value="no"]'))
     fireEvent.click(container.querySelector('[data-field="cad"] [data-value="no"]'))
     fireEvent.click(container.querySelector('[data-field="appet"] [data-value="good"]'))
-    expect(screen.getByText('11 of 24 supplied · min 12')).toBeInTheDocument()
+    expect(screen.queryByText(/of 24 supplied/i)).toBeNull()
     expect(submitBtn).toBeDisabled()
 
     fireEvent.click(container.querySelector('[data-field="ane"] [data-value="yes"]'))
-    expect(screen.getByText('12 of 24 supplied · min 12')).toBeInTheDocument()
+    expect(screen.queryByText(/of 24 supplied/i)).toBeNull()
+    expect(container.querySelector('.step-observed-chip')).toBeNull()
     expect(submitBtn).not.toBeDisabled()
 
     fireEvent.click(submitBtn)

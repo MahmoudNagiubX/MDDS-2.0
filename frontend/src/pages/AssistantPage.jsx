@@ -28,6 +28,13 @@ const STARTERS = [
   'Understand my assessment',
 ]
 
+const ASSISTANT_STEPS = [
+  'Choose a quick topic',
+  'Ask your question',
+  'Review the answer',
+  'Follow-up',
+]
+
 const TOOL_LABELS = {
   search_medical_knowledge: 'MedlinePlus search',
   lookup_medication: 'DailyMed label lookup',
@@ -315,12 +322,10 @@ function StructuredResponse({ response, onRetry, retryDisabled = false }) {
   )
 }
 
-function ContextPanel({ consentEnabled, useContext }) {
+function ContextPanel({ consentEnabled, useContext, onToggleUseContext }) {
   const sharingNow = Boolean(consentEnabled && useContext)
   return (
-    <Card className="assistant-side-card">
-      <h2>Shared context</h2>
-
+    <div className="assistant-context-panel">
       <dl className="ctx-status-list">
         <div>
           <dt>Saved profile consent</dt>
@@ -340,10 +345,21 @@ function ContextPanel({ consentEnabled, useContext }) {
         </div>
       </dl>
 
+      {consentEnabled && onToggleUseContext && (
+        <Button
+          type="button"
+          variant="secondary"
+          className="button-small assistant-context-action"
+          onClick={onToggleUseContext}
+        >
+          {useContext ? 'Disable in-chat opt-in' : 'Enable in-chat opt-in'}
+        </Button>
+      )}
+
       <Link to="/profile?tab=privacy" className="quiet-link">
         Privacy settings <ArrowRight size={14} aria-hidden="true" />
       </Link>
-    </Card>
+    </div>
   )
 }
 
@@ -450,6 +466,15 @@ export default function AssistantPage() {
 
   const firstName = user?.username?.split(/[\s._-]+/)[0] || ''
   const hasConversation = messages.length > 0 || busy
+  const userMessageCount = messages.filter((item) => item.role === 'user').length
+  const assistantMessageCount = messages.filter((item) => item.role === 'assistant').length
+  const hasDraft = text.trim().length > 0
+  let activeAssistantStep = 0
+  if (assistantMessageCount > 0) {
+    activeAssistantStep = hasDraft || busy || userMessageCount >= 2 ? 3 : 2
+  } else if (userMessageCount > 0 || busy || hasDraft) {
+    activeAssistantStep = 1
+  }
 
   return (
     <MotionPage className="assistant-page">
@@ -462,13 +487,6 @@ export default function AssistantPage() {
                   <h1>MDDS Medical Assistant</h1>
                 </div>
                 <div className="assistant-chat-controls">
-                  <StatusBadge
-                    tone={availabilityInfo.tone}
-                    className="assistant-status-badge"
-                    title={availabilityInfo.hint}
-                  >
-                    {availabilityInfo.label}
-                  </StatusBadge>
                   <Button
                     type="button"
                     variant="ghost"
@@ -480,6 +498,36 @@ export default function AssistantPage() {
                   </Button>
                 </div>
               </header>
+
+              <div className="assistant-step-rail-wrap">
+                <ol className="step-progress assistant-step-rail" aria-label="Assistant steps">
+                  {ASSISTANT_STEPS.map((label, idx) => {
+                    const active = idx === activeAssistantStep
+                    const completed = idx < activeAssistantStep
+                    return (
+                      <li
+                        key={label}
+                        className="step-progress-item"
+                        aria-current={active ? 'step' : undefined}
+                      >
+                        <div
+                          className={`step-pill assistant-step-pill ${active ? 'is-active' : ''} ${
+                            completed ? 'is-complete' : ''
+                          }`}
+                        >
+                          <span className="step-pill-index tnum" aria-hidden="true">
+                            {completed ? <Check size={13} strokeWidth={2.5} aria-hidden="true" /> : idx + 1}
+                          </span>
+                          <span className="step-pill-label">
+                            {completed && <span className="sr-only">Completed: </span>}
+                            {label}
+                          </span>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ol>
+              </div>
 
               <section className={`assistant-hero ${hasConversation ? 'is-compact' : ''}`} aria-label="Assistant introduction">
                 <div className="assistant-doctor-stage" aria-hidden="true">
@@ -643,10 +691,6 @@ export default function AssistantPage() {
               </div>
             </div>
           </section>
-
-          <aside className="assistant-side" aria-label="Shared context">
-            <ContextPanel consentEnabled={consentEnabled} useContext={useContext} />
-          </aside>
         </div>
       </div>
 
@@ -655,7 +699,11 @@ export default function AssistantPage() {
         onClose={() => setCtxDrawerOpen(false)}
         title="Shared context"
       >
-        <ContextPanel consentEnabled={consentEnabled} useContext={useContext} />
+        <ContextPanel
+          consentEnabled={consentEnabled}
+          useContext={useContext}
+          onToggleUseContext={() => setUseContext((current) => !current)}
+        />
       </Dialog>
     </MotionPage>
   )

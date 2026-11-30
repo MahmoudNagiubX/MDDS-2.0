@@ -172,20 +172,40 @@ describe('Milestone 5 restored pages', () => {
     expect(screen.queryByText(/Shares profile and recent screening summaries/i)).toBeNull()
     expect(screen.queryByText(/Sources from MedlinePlus and DailyMed are retrieved when available/i)).toBeNull()
     expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
-    expect(screen.getByText('Configured · ready to try')).toBeInTheDocument()
-    const aside = screen.getByRole('complementary', { name: 'Shared context' })
-    expect(within(aside).getByText('Saved profile consent')).toBeInTheDocument()
-    expect(within(aside).getByText('Enabled')).toBeInTheDocument()
-    expect(within(aside).getByText('In-chat opt-in')).toBeInTheDocument()
-    expect(within(aside).getByRole('link', { name: /Privacy settings/i })).toHaveAttribute('href', '/profile?tab=privacy')
+    expect(screen.queryByRole('complementary', { name: 'Shared context' })).toBeNull()
+    expect(screen.queryByText(/Configured · ready to try|Checking status|Status unknown|Not configured/i)).toBeNull()
+
+    // Non-blocking 4-step rail starts on "Choose a quick topic"
+    const stepList = screen.getByRole('list', { name: 'Assistant steps' })
+    const stepItems = within(stepList).getAllByRole('listitem')
+    expect(stepItems).toHaveLength(4)
+    expect(stepItems[0]).toHaveTextContent('Choose a quick topic')
+    expect(stepItems[0]).toHaveAttribute('aria-current', 'step')
+    expect(stepItems[1]).toHaveTextContent('Ask your question')
+    expect(stepItems[2]).toHaveTextContent('Review the answer')
+    expect(stepItems[3]).toHaveTextContent('Follow-up')
+
+    // On-demand Context button opens dialog with saved consent, in-chat opt-in, and privacy link
+    const ctxBtn = screen.getByRole('button', { name: /Context/i })
+    fireEvent.click(ctxBtn)
+    const ctxDialog = screen.getByRole('dialog', { name: 'Shared context' })
+    expect(within(ctxDialog).getByText('Saved profile consent')).toBeInTheDocument()
+    expect(within(ctxDialog).getByText('Enabled')).toBeInTheDocument()
+    expect(within(ctxDialog).getByText('In-chat opt-in')).toBeInTheDocument()
+    expect(within(ctxDialog).getByRole('link', { name: /Privacy settings/i })).toHaveAttribute('href', '/profile?tab=privacy')
+    fireEvent.click(within(ctxDialog).getByRole('button', { name: 'Close dialog' }))
 
     const optIn = screen.getByLabelText('Allow saved profile and assessment context in this chat')
     expect(optIn).not.toBeChecked()
-    fireEvent.click(optIn)
+    fireEvent.click(ctxBtn)
+    const openedDialog = screen.getByRole('dialog', { name: 'Shared context' })
+    fireEvent.click(within(openedDialog).getByRole('button', { name: 'Enable in-chat opt-in' }))
+    expect(within(openedDialog).getByText('Active in this chat')).toBeInTheDocument()
+    fireEvent.click(within(openedDialog).getByRole('button', { name: 'Close dialog' }))
     expect(optIn).toBeChecked()
-    expect(within(aside).getByText('Active in this chat')).toBeInTheDocument()
+    expect(ctxBtn).toHaveTextContent('Context (On)')
 
-    // First message via starter chip compacts hero and reuses AI Doctor illustration as avatar
+    // First message via starter chip compacts hero, reuses AI Doctor illustration as avatar, and moves rail to Review the answer
     fireEvent.click(screen.getByRole('button', { name: 'Check medication information' }))
     expect(document.querySelector('.assistant-hero')).toHaveClass('is-compact')
     await waitFor(() =>
@@ -198,14 +218,16 @@ describe('Milestone 5 restored pages', () => {
       'href',
       'https://medlineplus.gov/druginfo/meds/a682159.html',
     )
+    expect(stepItems[2]).toHaveAttribute('aria-current', 'step')
     expect(document.querySelector('.assistant-avatar [data-testid="ai-doctor-illustration"]')).toBeInTheDocument()
     expect(screen.queryByText('Unsafe HTTP link')).toBeNull()
     expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull()
     expect(scrollSpy).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'auto' }))
 
-    // IME composing Enter and Shift+Enter do not send
+    // IME composing Enter and Shift+Enter do not send; drafting moves rail to Follow-up non-blockingly
     const composer = screen.getByLabelText('Your question')
     fireEvent.change(composer, { target: { value: 'I have chest pain right now' } })
+    expect(stepItems[3]).toHaveAttribute('aria-current', 'step')
     fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 })
     fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })
     expect(postSpy).toHaveBeenCalledTimes(1)
@@ -251,8 +273,9 @@ describe('Milestone 5 restored pages', () => {
     )
 
     renderWorkspace('/assistant')
-    await screen.findByText('Not configured')
-    expect(screen.getByRole('link', { name: /Profile & settings/i })).toHaveAttribute('href', '/profile?tab=privacy')
+    await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
+    await waitFor(() => expect(screen.getByRole('link', { name: /Profile & settings/i })).toHaveAttribute('href', '/profile?tab=privacy'))
+    expect(screen.queryByText(/Not configured|Configured · ready to try|Checking status|Status unknown/i)).toBeNull()
     expect(screen.queryByLabelText('Allow saved profile and assessment context in this chat')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Understand my assessment' }))
@@ -263,6 +286,7 @@ describe('Milestone 5 restored pages', () => {
       }),
     )
     expect(await screen.findByText('The medical assistant is not configured right now.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull()
   })
 
   it('AssistantPage scrolls newest urgent banner immediately to the top of the internal list without scrolling the window', async () => {
@@ -377,10 +401,11 @@ describe('Milestone 5 restored pages', () => {
       })
 
     renderWorkspace('/assistant')
-    expect(await screen.findByText('Checking status')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
+    expect(screen.queryByText(/Checking status|Configured · ready to try|Status unknown|Not configured/i)).toBeNull()
     expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
 
-    // /api/ready often returns HTTP 503 when an unrelated ML model is not loaded yet
+    // /api/ready often returns HTTP 503 when an unrelated ML model is not loaded yet; readiness state still enables Retry without header pill
     resolveReady(
       new clientModule.ApiError('HTTP 503', {
         status: 503,
@@ -392,9 +417,8 @@ describe('Milestone 5 restored pages', () => {
       }),
     )
 
-    expect(await screen.findByText('Configured · ready to try')).toBeInTheDocument()
-    expect(screen.queryByText('Not configured')).toBeNull()
-    expect(screen.queryByText('Service unavailable')).toBeNull()
+    await waitFor(() => expect(clientModule.api.get).toHaveBeenCalledWith('/ready'))
+    expect(screen.queryByText(/Configured · ready to try|Not configured|Service unavailable/i)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Check medication information' }))
     expect(await screen.findByText('The upstream provider rate-limited this request.')).toBeInTheDocument()
@@ -404,7 +428,7 @@ describe('Milestone 5 restored pages', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(2))
     expect(await screen.findByText('Recovered after transient rate limit.')).toBeInTheDocument()
 
-    // Network/readiness error without details shows Status unknown, never Not configured
+    // Network/readiness error without details omits header badge while keeping retry available
     cleanup()
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
@@ -413,11 +437,11 @@ describe('Milestone 5 restored pages', () => {
       return Promise.reject(new Error(`Unexpected GET ${path}`))
     })
     renderWorkspace('/assistant')
-    expect(await screen.findByText('Status unknown')).toBeInTheDocument()
-    expect(screen.queryByText('Not configured')).toBeNull()
+    await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
+    expect(screen.queryByText(/Status unknown|Not configured|Configured · ready to try|Checking status/i)).toBeNull()
   })
 
-  it('AssistantPage maps citation/response validation failures to a concise calm state while keeping Configured readiness and real Retry', async () => {
+  it('AssistantPage maps citation/response validation failures to a concise calm state while keeping real Retry without header readiness pill', async () => {
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
       if (path === '/patient/profile') return Promise.resolve({ profile: baseProfile })
@@ -461,7 +485,8 @@ describe('Milestone 5 restored pages', () => {
       })
 
     renderWorkspace('/assistant')
-    expect(await screen.findByText('Configured · ready to try')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
+    expect(screen.queryByText(/Configured · ready to try|Not configured|Checking status|Status unknown/i)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Understand my MRI result' }))
 
@@ -470,7 +495,6 @@ describe('Milestone 5 restored pages', () => {
     expect(screen.queryByText('Service unavailable')).toBeNull()
     expect(screen.queryByText(/could not safely validate an evidence-grounded response/i)).toBeNull()
     expect(screen.queryByText(/The model response or its citations did not pass validation\./i)).toBeNull()
-    expect(screen.getByText('Configured · ready to try')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await waitFor(() =>

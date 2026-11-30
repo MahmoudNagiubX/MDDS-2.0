@@ -208,11 +208,14 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await downloadPdf(page, 'diabetes')
 
   await page.goto('/assessments/kidney')
+  await expect(page.getByText('Step 1 of 4')).toBeVisible()
+  await expect(page.getByText(/\d+ of 24 supplied · min 12/)).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('kidney-stepper-polish.png'), fullPage: true })
   await fillSchema(page, schemas.schemas.kidney, {
     age: 53, bp: 80, bgr: 121, bu: 36, sc: 1.2, sod: 139, pot: 4.5,
     hemo: 12.8, pcv: 40, wc: 8000, rc: 4.5,
   })
-  await expect(page.getByText(/\d+ of 24 supplied · min 12/)).toBeVisible()
+  await expect(page.getByText(/\d+ of 24 supplied · min 12/)).toHaveCount(0)
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
   const kidneyId = page.url().split('/').at(-1)
@@ -276,7 +279,34 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByTestId('ai-doctor-illustration').first()).toBeVisible()
   await expect(page.getByText(/For emergencies, call your local emergency number/i)).toHaveCount(0)
   await expect(page.getByLabel(/Allow saved profile and assessment context/)).not.toBeChecked()
-  await expect(page.getByText(/Not configured/i).first()).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Shared context' })).toHaveCount(0)
+  await expect(page.locator('.assistant-chat-top .assistant-status-badge')).toHaveCount(0)
+  await expect(page.getByText('Choose a quick topic')).toBeVisible()
+  await expect(page.getByText('Ask your question')).toBeVisible()
+  await expect(page.getByText('Review the answer')).toBeVisible()
+  await expect(page.getByText('Follow-up')).toBeVisible()
+  const doctorStageBox = await page.locator('.assistant-hero .assistant-doctor-stage').boundingBox()
+  expect(doctorStageBox?.width).toBeGreaterThanOrEqual(176)
+  expect(doctorStageBox?.width).toBeLessThanOrEqual(190)
+  const readScrollbarTokens = () =>
+    page.evaluate(() => {
+      const root = getComputedStyle(document.documentElement)
+      const webkitScrollbar = getComputedStyle(document.documentElement, '::-webkit-scrollbar')
+      return {
+        width: webkitScrollbar.width,
+        track: root.getPropertyValue('--scrollbar-track').trim(),
+        thumb: root.getPropertyValue('--scrollbar-thumb').trim(),
+      }
+    })
+  const lightScrollbar = await readScrollbarTokens()
+  expect(lightScrollbar.width).toBe('10px')
+  expect(lightScrollbar.track).not.toBe('')
+  expect(lightScrollbar.thumb).not.toBe('')
+  const ctxButton = page.getByRole('button', { name: /Context/ })
+  await expect(ctxButton).toBeVisible()
+  await ctxButton.click()
+  await expect(page.getByRole('dialog', { name: 'Shared context' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close dialog' }).click()
   await page.getByRole('button', { name: /What should I discuss with my doctor/ }).click()
   await expect(page.locator('.assistant-hero.is-compact')).toBeVisible()
   await expect(page.locator('.assistant-response').last()).toBeVisible({ timeout: 30_000 })
@@ -288,6 +318,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.getByRole('button', { name: 'Switch to dark theme' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.locator('.theme-pill-toggle')).toHaveCSS('background-color', 'rgb(29, 31, 51)')
+  const darkScrollbar = await readScrollbarTokens()
+  expect(darkScrollbar.track).not.toBe(lightScrollbar.track)
+  expect(darkScrollbar.thumb).not.toBe(lightScrollbar.thumb)
   await page.screenshot({ path: testInfo.outputPath('assistant-dark.png'), fullPage: true })
 
   await page.goto('/dashboard')
@@ -428,7 +461,7 @@ test('assistant renders configured state when /api/ready responds HTTP 503 with 
   try {
     await page.goto('/assistant')
     await expect(page.getByRole('heading', { name: 'MDDS Medical Assistant' })).toBeVisible()
-    await expect(page.getByText('Configured · ready to try')).toBeVisible()
+    await expect(page.getByText('Configured · ready to try')).toHaveCount(0)
     await expect(page.getByText('Not configured')).toHaveCount(0)
     await expect(page.getByText('Status unknown')).toHaveCount(0)
     await page.screenshot({ path: testInfo.outputPath('assistant-configured-503.png'), fullPage: true })

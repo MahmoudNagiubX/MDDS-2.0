@@ -491,18 +491,13 @@ function isStepCompleted(step, values, module) {
   })
 }
 
-function StepProgress({ steps, stepIndex, values, module, kidneyObserved, onSelectStep }) {
+function StepProgress({ steps, stepIndex, values, module, onSelectStep }) {
   return (
     <div className="step-header">
       <div className="step-header-meta">
         <span className="step-counter tnum">
           Step {stepIndex + 1} of {steps.length}
         </span>
-        {module === 'kidney' && (
-          <span className={`step-observed-chip tnum ${kidneyObserved >= 12 ? 'is-complete' : ''}`}>
-            {kidneyObserved} of 24 supplied · min 12
-          </span>
-        )}
       </div>
       <nav aria-label="Assessment steps">
         <ol className="step-progress">
@@ -798,7 +793,6 @@ function AssessmentForm({ module }) {
               stepIndex={safeStepIndex}
               values={values}
               module={module}
-              kidneyObserved={kidneyObserved}
               onSelectStep={goToStep}
             />
           )}
