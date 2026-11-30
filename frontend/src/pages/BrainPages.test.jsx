@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { ThemeProvider } from '../context/ThemeContext'
 import BrainPages from './BrainPages'
@@ -20,12 +20,12 @@ const mockBrainSchema = {
   },
 }
 
-function stubMedia() {
+function stubMedia({ reducedMotion = false } = {}) {
   vi.stubGlobal(
     'matchMedia',
-    vi.fn(() => ({
-      matches: false,
-      media: '',
+    vi.fn((query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' && reducedMotion,
+      media: query,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
       addListener: vi.fn(),
@@ -119,16 +119,29 @@ describe('BrainPages (Milestone 4)', () => {
     )
     const uploadSpy = vi
       .spyOn(clientModule.api, 'uploadBrain')
-      .mockRejectedValueOnce(new Error('Only PNG, JPEG, and BMP MRI images are supported.'))
+      .mockRejectedValueOnce(new Error('This file does not appear to be a supported 2D brain MRI slice.'))
       .mockResolvedValueOnce({ assessment: { id: 'brain-new-1' } })
 
     const { container } = renderBrainRoute('/assessments/brain')
 
     await screen.findByRole('heading', { name: 'Brain MRI analysis' })
-    expect(container.querySelector('.assessment-banner')).toBeInTheDocument()
+    const banner = container.querySelector('.assessment-banner')
+    expect(banner).toBeInTheDocument()
     expect(container.querySelector('.assessment-banner-svg')).toBeInTheDocument()
+    const atmosphere = within(banner).getByTestId('heartbeat-atmosphere')
+    expect(atmosphere).toHaveAttribute('aria-hidden', 'true')
+    expect(atmosphere).toHaveClass('is-banner')
+    expect(atmosphere).not.toHaveClass('is-reduced')
+    expect(banner.querySelector('.banner-pulse-ring')).toBeInTheDocument()
+
     expect(screen.getByText('Upload one supported 2D brain MRI slice to view model scores and available overlays.')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Supported input' })).toBeInTheDocument()
+    const supportedAside = screen.getByRole('complementary', { name: 'Supported input guidance' })
+    expect(within(supportedAside).getByText(/2D brain MRI slices only/i)).toBeInTheDocument()
+    expect(within(supportedAside).getByText(/Remove identifying names or hospital marks before upload/i)).toBeInTheDocument()
+    expect(within(supportedAside).queryByText(/32 × 32/i)).toBeNull()
+    expect(within(supportedAside).queryByText(/7 MB/i)).toBeNull()
+    expect(screen.queryByText(/Unsuitable images can still score/i)).toBeNull()
     expect(screen.queryByRole('button', { name: /demo scan/i })).toBeNull()
     expect(screen.queryByText(/Input preprocessing/i)).toBeNull()
 
@@ -184,11 +197,11 @@ describe('BrainPages (Milestone 4)', () => {
     fireEvent.load(validPreview)
     expect(await screen.findByText(/512 × 512 px/)).toBeInTheDocument()
 
-    // First submit displays backend error and preserves file selection
+    // First submit displays backend 415 guard message and preserves file selection
     const submitBtn = screen.getByRole('button', { name: /Analyze image/i })
     expect(submitBtn).not.toBeDisabled()
     fireEvent.click(submitBtn)
-    expect(await screen.findByText('Only PNG, JPEG, and BMP MRI images are supported.')).toBeInTheDocument()
+    expect(await screen.findByText('This file does not appear to be a supported 2D brain MRI slice.')).toBeInTheDocument()
     expect(screen.getByAltText('Selected MRI image preview')).toBeInTheDocument()
 
     // Second submit succeeds and routes to viewer
@@ -210,9 +223,12 @@ describe('BrainPages (Milestone 4)', () => {
     const { container, unmount } = renderBrainRoute('/assessments/brain/brain-101/viewer')
 
     await screen.findByRole('heading', { name: 'Interactive MRI viewer' })
+    expect(screen.queryByTestId('heartbeat-atmosphere')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Glioma pattern' })).toBeInTheDocument()
     expect(screen.getByText('0.942')).toBeInTheDocument()
     expect(screen.getByText(/3\.1% of image pixels/)).toBeInTheDocument()
+    expect(screen.getByText('Review the original scan and report with a qualified clinician.')).toBeInTheDocument()
+    expect(screen.queryByText(/Not a clinical diagnosis/i)).toBeNull()
     expect(screen.getAllByRole('link', { name: 'Result summary' })).toHaveLength(1)
     expect(screen.queryByRole('button', { name: /Download active view/i })).toBeNull()
 
@@ -387,5 +403,16 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.getByText('Segmentation unavailable')).toBeInTheDocument()
     expect(screen.getByText(/overlay dimensions did not match the original scan/i)).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Grad-CAM overlay' })).toBeDisabled()
+  })
+
+  it('honors prefers-reduced-motion on the Brain MRI upload header atmosphere', async () => {
+    stubMedia({ reducedMotion: true })
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({ schemas: { brain: mockBrainSchema } })
+
+    const { container } = renderBrainRoute('/assessments/brain')
+
+    await screen.findByRole('heading', { name: 'Brain MRI analysis' })
+    expect(screen.getByTestId('heartbeat-atmosphere')).toHaveClass('is-reduced')
+    expect(container.querySelector('.assessment-banner-art')).toHaveClass('is-reduced')
   })
 })

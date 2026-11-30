@@ -9,30 +9,123 @@ async function currentSchemas(page) {
 }
 
 async function fillSchema(page, schema, values = {}) {
-  for (const field of schema.fields) {
-    if (field.type === 'select') {
-      const categories = field.categories
-      let value = Array.isArray(categories) ? categories[0] : Object.keys(categories || {})[0]
-      if (field.name === 'gender') value = '2'
-      if (field.name === 'Sex') value = '1'
-      if (field.name === 'cholesterol') value = '2'
-      if (field.name === 'active') value = '1'
-      const target = String(values[field.name] ?? value)
-      const select = page.locator(`select[name="${field.name}"]`)
-      if ((await select.count()) > 0) {
-        await select.selectOption(target)
-      } else {
-        await page.locator(`[data-field="${field.name}"] [data-value="${target}"]`).click()
+  const form = page.locator('form.assessment-form')
+  await form.waitFor()
+
+  const filled = new Set()
+  const nextButton = form.getByRole('button', { name: /^Next$/ })
+  const stepCounter = form.locator('.step-counter')
+  let prematureSubmitUrl = null
+  const onRequest = (req) => {
+    if (req.method() === 'POST' && req.url().includes('/api/assessments/')) {
+      prematureSubmitUrl = req.url()
+    }
+  }
+  page.on('request', onRequest)
+
+  try {
+    while (true) {
+      const activeStepGroup = form.locator('.field-group.is-step-active')
+      const isMultiStep = (await activeStepGroup.count()) > 0
+      const scope = isMultiStep ? activeStepGroup.first() : form
+      if (prematureSubmitUrl || !(await scope.isVisible())) {
+        const remaining = schema.fields.filter((f) => !filled.has(f.name)).map((f) => f.name)
+        throw new Error(
+          `Assessment form is no longer active (${prematureSubmitUrl ? `premature POST ${prematureSubmitUrl}, ` : ''}URL: ${page.url()}) with remaining field(s): [${remaining.join(', ')}].`,
+        )
       }
-      continue
+
+      const stepLabel =
+        (await stepCounter.count()) > 0
+          ? (await stepCounter.textContent())?.trim()
+          : (await scope.locator('legend').first().textContent().catch(() => 'form'))?.trim()
+
+      let filledInStep = 0
+      for (const field of schema.fields) {
+        if (filled.has(field.name)) continue
+
+        const select = scope.locator(`select[name="${field.name}"]`)
+        const segmented = scope.locator(`[data-field="${field.name}"]`)
+        const input = scope.locator(`input[name="${field.name}"]`)
+
+        const hasSelect = (await select.count()) > 0 && (await select.first().isVisible())
+        const hasSegmented = (await segmented.count()) > 0 && (await segmented.first().isVisible())
+        const hasInput = (await input.count()) > 0 && (await input.first().isVisible())
+        if (!hasSelect && !hasSegmented && !hasInput) continue
+
+        if (prematureSubmitUrl || !(await scope.isVisible())) {
+          const remaining = schema.fields.filter((f) => !filled.has(f.name)).map((f) => f.name)
+          throw new Error(
+            `Assessment step "${stepLabel || 'unknown'}" disappeared before interacting with "${field.name}" (${prematureSubmitUrl ? `premature POST ${prematureSubmitUrl}, ` : ''}URL: ${page.url()}); remaining field(s): [${remaining.join(', ')}].`,
+          )
+        }
+
+        if (field.type === 'select') {
+          const categories = field.categories
+          let value = Array.isArray(categories) ? categories[0] : Object.keys(categories || {})[0]
+          if (field.name === 'gender') value = '2'
+          if (field.name === 'Sex') value = '1'
+          if (field.name === 'cholesterol') value = '2'
+          if (field.name === 'active') value = '1'
+          const target = String(values[field.name] ?? value)
+          try {
+            if (hasSelect) {
+              await select.selectOption(target, { timeout: 5_000 })
+            } else {
+              const optionBtn = segmented.locator(`[data-value="${target}"]`)
+              await expect(optionBtn).toBeVisible({ timeout: 5_000 })
+              await optionBtn.click({ timeout: 5_000 })
+            }
+          } catch (error) {
+            if (prematureSubmitUrl || !(await scope.isVisible())) {
+              const remaining = schema.fields.filter((f) => !filled.has(f.name)).map((f) => f.name)
+              throw new Error(
+                `Assessment step "${stepLabel || 'unknown'}" navigated away while filling "${field.name}" (${prematureSubmitUrl ? `premature POST ${prematureSubmitUrl}, ` : ''}URL: ${page.url()}); remaining field(s): [${remaining.join(', ')}].`,
+              )
+            }
+            throw error
+          }
+          filled.add(field.name)
+          filledInStep += 1
+          continue
+        }
+
+        let value = values[field.name]
+        if (value == null) {
+          if (field.required) value = field.constraints?.minimum ?? 0
+          else {
+            filled.add(field.name)
+            filledInStep += 1
+            continue
+          }
+        }
+        await input.fill(String(value))
+        filled.add(field.name)
+        filledInStep += 1
+      }
+
+      const remainingFields = schema.fields.filter((field) => !filled.has(field.name))
+      if (remainingFields.length === 0) break
+
+      const hasNext = (await nextButton.count()) > 0 && (await nextButton.isVisible())
+      if (!hasNext) {
+        throw new Error(
+          `Active step "${stepLabel || 'unknown'}" (filled ${filledInStep}, URL: ${page.url()}) has no visible control for remaining field(s) [${remainingFields.map((f) => f.name).join(', ')}] and no visible Next button.`,
+        )
+      }
+
+      await nextButton.click()
+      if (prematureSubmitUrl) {
+        throw new Error(
+          `Clicking Next on "${stepLabel || 'unknown'}" prematurely submitted (${prematureSubmitUrl} -> ${page.url()}) before remaining field(s) [${remainingFields.map((f) => f.name).join(', ')}] could be filled.`,
+        )
+      }
+      if (isMultiStep && stepLabel) {
+        await expect(stepCounter).not.toHaveText(stepLabel, { timeout: 5_000 })
+      }
     }
-    const locator = page.locator(`input[name="${field.name}"]`)
-    let value = values[field.name]
-    if (value == null) {
-      if (field.required) value = field.constraints?.minimum ?? 0
-      else continue
-    }
-    await locator.fill(String(value))
+  } finally {
+    page.off('request', onRequest)
   }
 }
 
@@ -99,7 +192,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
     age: 53, bp: 80, bgr: 121, bu: 36, sc: 1.2, sod: 139, pot: 4.5,
     hemo: 12.8, pcv: 40, wc: 8000, rc: 4.5,
   })
-  await expect(page.getByText(/of 24 inputs supplied/)).toBeVisible()
+  await expect(page.getByText(/\d+ of 24 supplied · min 12/)).toBeVisible()
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: /Screening model output|Assessment result/ })).toBeVisible()
   const kidneyId = page.url().split('/').at(-1)
@@ -117,6 +210,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.goto('/assessments/brain')
   await page.locator('input[type="file"]').setInputFiles(imagePath)
   await expect(page.getByAltText('Selected MRI image preview')).toBeVisible()
+  await expect(page.getByRole('button', { name: /Analyze image/ })).toBeEnabled()
   await page.getByRole('button', { name: /Analyze image/ }).click()
   await expect(page).toHaveURL(/assessments\/brain\/.+\/viewer/, { timeout: 120_000 })
   await expect(page.getByRole('heading', { name: 'Interactive MRI viewer' })).toBeVisible()
@@ -181,4 +275,56 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
 
   // Keep IDs referenced in assertions so the workflow explicitly verifies each real record.
   expect([heartId, diabetesId, kidneyId, brainId].every(Boolean)).toBe(true)
+})
+
+test('brain MRI upload rejects unsupported colorful PNG via the real 415 API guard', async ({ page }, testInfo) => {
+  const pageErrors = []
+  page.on('pageerror', (error) => pageErrors.push(error.message))
+  const stamp = Date.now()
+
+  await page.goto('/signup')
+  await page.getByLabel('Username').fill(`phase09-mri-${stamp}`)
+  await page.getByLabel('Email address').fill(`phase09-mri-${stamp}@example.test`)
+  await page.getByLabel('Password').first().fill(password)
+  await page.getByLabel('Confirm password').fill(password)
+  await page.getByRole('button', { name: /Create account/ }).click()
+  await expect(page).toHaveURL(/onboarding/)
+  await page.getByRole('button', { name: /Go to dashboard/ }).click()
+  await expect(page.getByRole('heading', { name: /Your health workspace/ })).toBeVisible()
+
+  await page.goto('/assessments/brain')
+
+  const colorfulPngBase64 = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 256
+    canvas.height = 256
+    const ctx = canvas.getContext('2d')
+    const gradient = ctx.createLinearGradient(0, 0, 256, 256)
+    gradient.addColorStop(0, '#ef233c')
+    gradient.addColorStop(0.5, '#2b9348')
+    gradient.addColorStop(1, '#3a86ff')
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, 256, 256)
+    ctx.fillStyle = '#ffbe0b'
+    ctx.fillRect(48, 48, 96, 96)
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    let binary = ''
+    for (const byte of bytes) binary += String.fromCharCode(byte)
+    return btoa(binary)
+  })
+
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'colorful-non-mri.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(colorfulPngBase64, 'base64'),
+  })
+  await expect(page.getByAltText('Selected MRI image preview')).toBeVisible()
+  await page.getByRole('button', { name: /Analyze image/ }).click()
+
+  await expect(page.getByText('This file does not appear to be a supported 2D brain MRI slice.')).toBeVisible()
+  await expect(page).toHaveURL(/\/assessments\/brain$/)
+  await expect(page.locator('.analysis-overlay')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('brain-unsupported-input.png'), fullPage: true })
+  expect(pageErrors).toEqual([])
 })

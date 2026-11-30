@@ -149,22 +149,29 @@ export function useHeroPointer(heroRef, enabled) {
 }
 
 /** Low-opacity ambient ECG rhythm strips and pointer-reactive radial aura. Never intercepts pointer events. */
-export function HeartbeatAtmosphere({ pointerX, pointerY, reducedMotion }) {
+export function HeartbeatAtmosphere({ pointerX, pointerY, reducedMotion, subtle = false }) {
   const visible = useDocumentVisible()
   const paused = !visible || reducedMotion
   const primaryPath = useMemo(() => buildEcgWavePath(8, 300, 64, 1), [])
   const secondaryPath = useMemo(() => buildEcgWavePath(8, 300, 64, 0.72), [])
 
-  const glowX = useTransform(pointerX, [-0.5, 0.5], [-44, 44])
-  const glowY = useTransform(pointerY, [-0.5, 0.5], [-28, 28])
-  const wave1X = useTransform(pointerX, [-0.5, 0.5], [-12, 12])
-  const wave1Y = useTransform(pointerY, [-0.5, 0.5], [-6, 6])
-  const wave2X = useTransform(pointerX, [-0.5, 0.5], [8, -8])
-  const wave2Y = useTransform(pointerY, [-0.5, 0.5], [4, -4])
+  const glowRangeX = subtle ? 26 : 44
+  const glowRangeY = subtle ? 16 : 28
+  const wave1RangeX = subtle ? 7 : 12
+  const wave1RangeY = subtle ? 3 : 6
+  const wave2RangeX = subtle ? 5 : 8
+  const wave2RangeY = subtle ? 2 : 4
+
+  const glowX = useTransform(pointerX, [-0.5, 0.5], [-glowRangeX, glowRangeX])
+  const glowY = useTransform(pointerY, [-0.5, 0.5], [-glowRangeY, glowRangeY])
+  const wave1X = useTransform(pointerX, [-0.5, 0.5], [-wave1RangeX, wave1RangeX])
+  const wave1Y = useTransform(pointerY, [-0.5, 0.5], [-wave1RangeY, wave1RangeY])
+  const wave2X = useTransform(pointerX, [-0.5, 0.5], [wave2RangeX, -wave2RangeX])
+  const wave2Y = useTransform(pointerY, [-0.5, 0.5], [wave2RangeY, -wave2RangeY])
 
   return (
     <div
-      className={`ecg-atmosphere ${paused ? 'is-paused' : ''} ${reducedMotion ? 'is-reduced' : ''}`}
+      className={`ecg-atmosphere ${subtle ? 'is-banner' : ''} ${paused ? 'is-paused' : ''} ${reducedMotion ? 'is-reduced' : ''}`}
       aria-hidden="true"
       data-testid="heartbeat-atmosphere"
     >
@@ -192,6 +199,30 @@ export function HeartbeatAtmosphere({ pointerX, pointerY, reducedMotion }) {
             <path d={secondaryPath} fill="none" stroke="var(--ecg-stroke)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         </div>
+      </motion.div>
+    </div>
+  )
+}
+
+/** Restrained pulse ring and subtle pointer parallax for module header organ illustrations. */
+export function BannerOrganMotion({ pointerX, pointerY, reducedMotion, active = true, children }) {
+  const visible = useDocumentVisible()
+  const paused = !visible || reducedMotion || !active
+  const artX = useTransform(pointerX, [-0.5, 0.5], [6, -6])
+  const artY = useTransform(pointerY, [-0.5, 0.5], [4, -4])
+
+  return (
+    <div
+      className={`assessment-banner-art ${paused ? 'is-paused' : ''} ${reducedMotion ? 'is-reduced' : ''}`}
+      aria-hidden="true"
+    >
+      <div className="assessment-banner-glow" />
+      {active && <div className="banner-pulse-ring" />}
+      <motion.div
+        className="assessment-banner-stage"
+        style={!active || reducedMotion ? undefined : { x: artX, y: artY }}
+      >
+        {children}
       </motion.div>
     </div>
   )
@@ -251,9 +282,9 @@ export function AnatomicalHeartVisual({ pointerX, pointerY, reducedMotion }) {
   )
 }
 
-export function useHeartbeatMotionState(heroRef) {
+export function useHeartbeatMotionState(heroRef, enabled = true) {
   const reducedMotion = usePrefersReducedMotion()
   const finePointer = useFinePointer()
-  const { x, y } = useHeroPointer(heroRef, !reducedMotion && finePointer)
+  const { x, y } = useHeroPointer(heroRef, enabled && !reducedMotion && finePointer)
   return { pointerX: x, pointerY: y, reducedMotion }
 }

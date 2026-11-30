@@ -13,6 +13,7 @@ import {
   PageHeading,
   StatusBadge,
 } from '../components/common'
+import { BannerOrganMotion, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 import { organFor } from '../components/organs'
 
 const configs = {
@@ -489,9 +490,12 @@ function AssessmentForm({ module }) {
   const [loadingSchema, setLoadingSchema] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const formRef = useRef(null)
+  const bannerRef = useRef(null)
   const stepHeadingRef = useRef(null)
   const submitErrorRef = useRef(null)
   const navigate = useNavigate()
+  const hasCardiacMotion = module === 'cardiovascular'
+  const { pointerX, pointerY, reducedMotion } = useHeartbeatMotionState(bannerRef, hasCardiacMotion)
 
   useEffect(() => {
     let active = true
@@ -700,7 +704,10 @@ function AssessmentForm({ module }) {
 
   return (
     <MotionPage className="assessment-page">
-      <section className="assessment-banner">
+      <section className="assessment-banner" ref={bannerRef}>
+        {hasCardiacMotion && (
+          <HeartbeatAtmosphere pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} subtle />
+        )}
         <div className="assessment-banner-copy">
           <div className="eyebrow">{config.eyebrow}</div>
           <h1>{config.title}</h1>
@@ -711,10 +718,9 @@ function AssessmentForm({ module }) {
             </Link>
           </div>
         </div>
-        <div className="assessment-banner-art" aria-hidden="true">
-          <div className="assessment-banner-glow" />
+        <BannerOrganMotion pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} active={hasCardiacMotion}>
           <OrganIllustration className="assessment-banner-svg" decorative />
-        </div>
+        </BannerOrganMotion>
       </section>
 
       <Card className="assessment-form-card">
@@ -785,6 +791,7 @@ function AssessmentForm({ module }) {
               )}
               {isLastStep ? (
                 <Button
+                  key="submit"
                   type="submit"
                   loading={submitting}
                   disabled={module === 'kidney' && kidneyObserved < 12}
@@ -792,7 +799,7 @@ function AssessmentForm({ module }) {
                   Run assessment <ArrowRight size={17} aria-hidden="true" />
                 </Button>
               ) : (
-                <Button type="button" disabled={submitting} onClick={() => goToStep(safeStepIndex + 1)}>
+                <Button key="next" type="button" disabled={submitting} onClick={() => goToStep(safeStepIndex + 1)}>
                   Next <ArrowRight size={17} aria-hidden="true" />
                 </Button>
               )}
@@ -895,18 +902,18 @@ function getInterpretationText({ brain, isFailed, isIndeterminate, assessment })
     )
   }
   if (brain) {
-    return 'Uncalibrated classifier score — requires clinical interpretation.'
+    return 'Classifier score across four MRI patterns only; does not exclude other findings.'
   }
   return (
     {
       cardiovascular:
-        'Uncalibrated screening score for the dataset cardiovascular label — not a diagnosis or 10-year risk probability.',
+        'Reflects the dataset cardiovascular label rather than 10-year event risk.',
       diabetes:
-        'Uncalibrated survey-based screening score — not a blood test or clinical diagnosis.',
+        'Survey-based screening pattern rather than a blood glucose or HbA1c test.',
       kidney:
-        'Uncalibrated screening score — does not stage CKD or estimate kidney function.',
+        'Screens for the dataset CKD indicator without staging CKD or estimating kidney function.',
     }[assessment.module] ||
-    'Uncalibrated screening output — not a clinical diagnosis.'
+    'Model screening output derived from the supplied inputs.'
   )
 }
 
@@ -1165,7 +1172,7 @@ function ResultsPage({ assessmentId }) {
                     aria-valuemin={0}
                     aria-valuemax={1}
                     aria-valuenow={clampedScore}
-                    aria-label="Uncalibrated model score on a 0 to 1 scale"
+                    aria-label={assessment.result?.calibrated ? 'Model score on a 0 to 1 scale' : 'Uncalibrated model score on a 0 to 1 scale'}
                   >
                     {threshold != null && threshold >= 0 && threshold <= 1 && (
                       <span

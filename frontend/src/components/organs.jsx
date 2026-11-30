@@ -150,19 +150,20 @@ export function BrainIllustration({ className = '', decorative = true }) {
   )
 }
 
+const PANCREAS_BODY_PATH =
+  'M96 212 C92 176 120 158 152 166 C186 174 214 176 252 160 C292 144 332 130 356 140 C372 148 368 170 346 182 C314 200 286 214 252 228 C222 240 196 254 170 272 C142 290 104 268 96 212 Z'
+
 const PANCREAS_ACINI = [
-  [130, 206, 9],
-  [158, 236, 8],
-  [186, 212, 8],
-  [214, 222, 7],
-  [242, 198, 8],
-  [268, 192, 7],
-  [296, 178, 7],
-  [322, 166, 6],
-  [344, 156, 5],
-  [124, 238, 7],
-  [176, 250, 6],
-  [230, 236, 6],
+  [132, 198, 15],
+  [162, 224, 14],
+  [192, 200, 14],
+  [222, 208, 13],
+  [252, 188, 14],
+  [280, 178, 12],
+  [308, 166, 11],
+  [334, 156, 9],
+  [128, 236, 13],
+  [182, 240, 11],
 ]
 
 export function PancreasIllustration({ className = '', decorative = true }) {
@@ -173,37 +174,98 @@ export function PancreasIllustration({ className = '', decorative = true }) {
       decorative={decorative}
       label="Illustration of a pancreas"
     >
-      <GroundShadow id={`${uid}s`} />
+      <GroundShadow id={`${uid}s`} cy={332} rx={128} ry={16} opacity={0.25} />
       <defs>
-        <linearGradient id={`${uid}b`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#FAD0BE" />
-          <stop offset=".45" stopColor="#EE9B86" />
-          <stop offset="1" stopColor="#B4524C" />
+        <linearGradient id={`${uid}duo`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#F8D2CA" />
+          <stop offset=".52" stopColor="#DF9796" />
+          <stop offset="1" stopColor="#A6525D" />
         </linearGradient>
-        <radialGradient id={`${uid}h`} cx="30%" cy="30%" r="50%">
-          <stop offset="0" stopColor="#fff" stopOpacity=".5" />
+        <radialGradient id={`${uid}b`} cx="34%" cy="28%" r="82%">
+          <stop offset="0" stopColor="#FCE0DA" />
+          <stop offset=".36" stopColor="#F09990" />
+          <stop offset=".72" stopColor="#CA5563" />
+          <stop offset="1" stopColor="#87243F" />
+        </radialGradient>
+        <radialGradient id={`${uid}rim`} cx="64%" cy="84%" r="65%">
+          <stop offset="0" stopColor="#6E1730" stopOpacity=".34" />
+          <stop offset="1" stopColor="#6E1730" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${uid}lobe`} cx="35%" cy="32%" r="68%">
+          <stop offset="0" stopColor="#FFE6E0" stopOpacity=".38" />
+          <stop offset="1" stopColor="#C95664" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${uid}h`} cx="30%" cy="24%" r="48%">
+          <stop offset="0" stopColor="#fff" stopOpacity=".56" />
+          <stop offset=".55" stopColor="#fff" stopOpacity=".14" />
           <stop offset="1" stopColor="#fff" stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`${uid}d`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#959EC9" />
+          <stop offset="0" stopColor="#AEB6DE" />
           <stop offset="1" stopColor="#4E5174" />
         </linearGradient>
+        <clipPath id={`${uid}clip`}>
+          <path d={PANCREAS_BODY_PATH} />
+        </clipPath>
       </defs>
-      <path d="M118 150 C70 160 58 230 84 270 C104 300 146 306 170 290" fill="none" stroke="#E7B9A6" strokeWidth="30" strokeLinecap="round" />
       <path
-        d="M96 212 C92 176 120 158 152 166 C186 174 214 176 252 160 C292 144 332 130 356 140 C372 148 368 170 346 182 C314 200 286 214 252 228 C222 240 196 254 170 272 C142 290 104 268 96 212 Z"
-        fill={`url(#${uid}b)`}
+        d="M118 150 C70 160 58 230 84 270 C104 300 146 306 170 290"
+        fill="none"
+        stroke={`url(#${uid}duo)`}
+        strokeWidth="30"
+        strokeLinecap="round"
       />
-      <g fill="#C66F63" opacity=".45">
+      <path
+        d="M114 146 C70 156 56 220 80 260"
+        fill="none"
+        stroke="#FFF2EE"
+        strokeWidth="7"
+        strokeLinecap="round"
+        opacity=".32"
+      />
+      <path
+        d="M122 158 C84 166 72 228 96 264 C114 290 148 294 168 282"
+        fill="none"
+        stroke="#7E2940"
+        strokeWidth="6"
+        strokeLinecap="round"
+        opacity=".2"
+      />
+      <path
+        d="M104 176 C84 202 88 248 118 274 C138 290 160 286 174 274"
+        fill="none"
+        stroke="#6E1730"
+        strokeWidth="12"
+        strokeLinecap="round"
+        opacity=".2"
+      />
+      <path d={PANCREAS_BODY_PATH} fill={`url(#${uid}b)`} />
+      <g clipPath={`url(#${uid}clip)`}>
+        <path d={PANCREAS_BODY_PATH} fill={`url(#${uid}rim)`} />
         {PANCREAS_ACINI.map(([cx, cy, r]) => (
-          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} />
+          <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r={r} fill={`url(#${uid}lobe)`} />
         ))}
+        <g fill="none" stroke="#8E2440" strokeWidth="2.1" strokeLinecap="round" opacity=".38">
+          <path d="M122 182 C136 186 144 198 138 212" />
+          <path d="M168 176 C178 186 176 202 164 210" />
+          <path d="M206 178 C216 188 214 204 202 212" />
+          <path d="M246 168 C258 176 258 192 246 202" />
+          <path d="M288 154 C298 162 298 176 286 184" />
+          <path d="M138 236 C152 240 162 252 156 264" />
+          <path d="M196 226 C210 230 218 240 212 250" />
+        </g>
+        <g fill="none" stroke="#7A1E36" strokeLinecap="round" opacity=".22">
+          <path d="M118 222 C170 214 230 206 280 186 C310 174 334 164 350 158" strokeWidth="6.5" />
+        </g>
+        <g fill="none" stroke={`url(#${uid}d)`} strokeLinecap="round" opacity=".78">
+          <path d="M118 222 C170 214 230 206 280 186 C310 174 334 164 350 158" strokeWidth="3.6" />
+          <path d="M148 218 C144 202 140 192 132 184" strokeWidth="1.7" opacity=".6" />
+          <path d="M190 212 C188 226 184 238 178 248" strokeWidth="1.7" opacity=".6" />
+          <path d="M236 202 C234 188 238 178 244 170" strokeWidth="1.6" opacity=".55" />
+          <path d="M286 184 C292 194 298 200 306 204" strokeWidth="1.5" opacity=".5" />
+        </g>
       </g>
-      <path d="M118 222 C170 214 230 206 280 186 C310 174 334 164 350 158" fill="none" stroke={`url(#${uid}d)`} strokeWidth="4" strokeLinecap="round" opacity=".8" />
-      <path
-        d="M96 212 C92 176 120 158 152 166 C186 174 214 176 252 160 C292 144 332 130 356 140 C372 148 368 170 346 182 C314 200 286 214 252 228 C222 240 196 254 170 272 C142 290 104 268 96 212 Z"
-        fill={`url(#${uid}h)`}
-      />
+      <path d={PANCREAS_BODY_PATH} fill={`url(#${uid}h)`} />
     </OrganFrame>
   )
 }

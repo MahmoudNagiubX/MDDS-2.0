@@ -258,6 +258,13 @@ describe('AssessmentPages (Milestone 3)', () => {
     const { container } = renderAssessment('/assessments/heart')
 
     await screen.findByRole('heading', { name: 'Cardiovascular assessment' })
+    const banner = container.querySelector('.assessment-banner')
+    expect(banner).toBeInTheDocument()
+    const atmosphere = banner.querySelector('[data-testid="heartbeat-atmosphere"]')
+    expect(atmosphere).toBeInTheDocument()
+    expect(atmosphere).toHaveAttribute('aria-hidden', 'true')
+    expect(atmosphere).toHaveClass('is-banner')
+    expect(banner.querySelector('.banner-pulse-ring')).toBeInTheDocument()
     expect(screen.getByText('Profile')).toBeInTheDocument()
     expect(screen.getByText('Vitals')).toBeInTheDocument()
     expect(screen.getByText('Lifestyle')).toBeInTheDocument()
@@ -328,6 +335,8 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getByText('Cardiovascular disease label predicted')).toBeInTheDocument()
     expect(screen.getByText('0.710')).toBeInTheDocument()
     expect(screen.getByText('Model score (uncalibrated)')).toBeInTheDocument()
+    expect(screen.getByText('Reflects the dataset cardiovascular label rather than 10-year event risk.')).toBeInTheDocument()
+    expect(screen.queryByText(/not a diagnosis/i)).toBeNull()
     expect(screen.queryByText(/similar your inputs/i)).toBeNull()
     expect(screen.getByRole('meter')).toHaveAttribute('aria-valuenow', '0.71')
 
@@ -360,6 +369,10 @@ describe('AssessmentPages (Milestone 3)', () => {
     const { container } = renderAssessment('/assessments/diabetes')
 
     await screen.findByRole('heading', { name: 'Diabetes screening' })
+    expect(screen.queryByTestId('heartbeat-atmosphere')).toBeNull()
+    expect(container.querySelector('.banner-pulse-ring')).toBeNull()
+    expect(container.querySelector('.assessment-banner-svg clipPath')).toBeInTheDocument()
+    expect(container.querySelector('.assessment-banner-svg ellipse')).toBeInTheDocument()
     expect(screen.getByText('Step 1 of 3')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Profile/ })).toHaveAttribute('aria-current', 'step')
     expect(screen.getByRole('button', { name: /Health history/ })).toBeInTheDocument()
@@ -417,10 +430,14 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getByText('Step 2 of 3')).toBeInTheDocument()
     expect(container.querySelector('select[name="GenHlth"]')).toHaveValue('3')
     expect(container.querySelector('input[name="MentHlth"]')).toHaveValue(2)
-    fireEvent.click(screen.getByRole('button', { name: /Next/i }))
+    const step2NextBtn = screen.getByRole('button', { name: /Next/i })
+    fireEvent.click(step2NextBtn)
 
-    // Step 3: Lifestyle & access
+    // Step 3: Lifestyle & access (Next button must unmount rather than reuse DOM node as submit)
     expect(screen.getByText('Step 3 of 3')).toBeInTheDocument()
+    expect(step2NextBtn).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Run assessment/i })).not.toBe(step2NextBtn)
+    expect(container.querySelector('.validation-summary')).toBeNull()
     expect(container.querySelector('fieldset').firstElementChild.tagName).toBe('LEGEND')
     expect(container.querySelector('fieldset').firstElementChild).toHaveTextContent('Lifestyle & access')
 
@@ -471,6 +488,8 @@ describe('AssessmentPages (Milestone 3)', () => {
     const { container } = renderAssessment('/assessments/kidney')
 
     await screen.findByRole('heading', { name: 'Kidney health assessment' })
+    expect(screen.queryByTestId('heartbeat-atmosphere')).toBeNull()
+    expect(screen.getByText(/leave unknown values blank/i)).toBeInTheDocument()
     expect(screen.queryByText(/Keep NaN for CatBoost/i)).toBeNull()
     expect(container.querySelector('.completeness-note')).toBeNull()
     expect(screen.getByText('Step 1 of 4')).toBeInTheDocument()
@@ -664,6 +683,9 @@ describe('AssessmentPages (Milestone 3)', () => {
     renderAssessment('/results/diab-res-1')
 
     await screen.findByText('No diabetes/prediabetes survey label predicted')
+    expect(screen.getByText('Model score (uncalibrated)')).toBeInTheDocument()
+    expect(screen.getByText('Survey-based screening pattern rather than a blood glucose or HbA1c test.')).toBeInTheDocument()
+    expect(screen.queryByText(/clinical diagnosis/i)).toBeNull()
     expect(screen.queryByText(/Body mass index \(derived\)/i)).toBeNull()
     expect(screen.queryByText('Derived on server')).toBeNull()
     expect(screen.getAllByText('Body mass index (BMI)').length).toBeGreaterThanOrEqual(2)

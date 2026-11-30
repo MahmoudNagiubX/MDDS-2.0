@@ -23,10 +23,10 @@ import {
   ShieldCheck,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react'
 import { api, saveBlob } from '../api/client'
 import { Button, Card, EmptyState, IconButton, InlineError, LoadingState, MotionPage, Notice, StatusBadge } from '../components/common'
+import { BannerOrganMotion, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 import { BrainIllustration } from '../components/organs'
 
 const DEFAULT_MAX_BYTES = 7 * 1024 * 1024
@@ -135,7 +135,9 @@ export default function BrainPages({ viewer = false }) {
 function BrainUpload() {
   const inputId = useId()
   const inputRef = useRef(null)
+  const bannerRef = useRef(null)
   const navigate = useNavigate()
+  const { pointerX, pointerY, reducedMotion } = useHeartbeatMotionState(bannerRef)
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState('')
   const [dimensions, setDimensions] = useState(null)
@@ -254,7 +256,8 @@ function BrainUpload() {
 
   return (
     <MotionPage className="brain-page">
-      <section className="assessment-banner">
+      <section className="assessment-banner" ref={bannerRef}>
+        <HeartbeatAtmosphere pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} subtle />
         <div className="assessment-banner-copy">
           <div className="eyebrow">BRAIN MRI · CLASSIFICATION + SEGMENTATION</div>
           <h1>Brain MRI analysis</h1>
@@ -265,10 +268,9 @@ function BrainUpload() {
             </Link>
           </div>
         </div>
-        <div className="assessment-banner-art" aria-hidden="true">
-          <div className="assessment-banner-glow" />
+        <BannerOrganMotion pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion}>
           <BrainIllustration className="assessment-banner-svg" decorative />
-        </div>
+        </BannerOrganMotion>
       </section>
 
       <div className="brain-upload-layout">
@@ -406,20 +408,8 @@ function BrainUpload() {
               <li>
                 <Check size={16} aria-hidden="true" />
                 <span>
-                  <strong>Format:</strong> {formatsText}, single 2D slice (≥ {minW} × {minH} px, ≤ {maxMb} MB).
-                </span>
-              </li>
-              <li>
-                <Check size={16} aria-hidden="true" />
-                <span>
-                  <strong>Domain:</strong> 2D brain MRI slices only. Unsuitable images can still score, and a no-tumor
-                  output does not rule out disease.
-                </span>
-              </li>
-              <li className="is-unsupported">
-                <X size={16} aria-hidden="true" />
-                <span>
-                  <strong>Not supported:</strong> DICOM, CT, X-ray, 3D volumes, or screen photos.
+                  <strong>Supported domain:</strong> 2D brain MRI slices only — DICOM, CT, X-ray, 3D volumes, and
+                  non-MRI images are not supported.
                 </span>
               </li>
               <li className="is-privacy">
@@ -1164,7 +1154,7 @@ function BrainViewer({ assessmentId }) {
           <Card className="inspector-card">
             <div className="eyebrow">NEXT STEP</div>
             <p className="inspector-body">
-              Review the original scan and report with a qualified clinician. Not a clinical diagnosis.
+              Review the original scan and report with a qualified clinician.
             </p>
             <div className="inspector-actions">
               <Button variant="primary" loading={reportBusy} onClick={downloadReport}>
