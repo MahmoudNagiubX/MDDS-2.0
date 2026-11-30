@@ -147,6 +147,8 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
 
   await page.goto('/')
   await expect(page.getByRole('heading', { name: /Medical insight/ })).toBeVisible()
+  await expect(page.getByText(/Educational research prototype/i)).toHaveCount(0)
+  await expect(page.getByTestId('neural-background')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('landing-desktop.png'), fullPage: true })
   await page.getByRole('link', { name: 'Get started' }).first().click()
   await page.getByLabel('Username').fill(username)
@@ -158,6 +160,8 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page).toHaveURL(/onboarding/)
   await page.getByRole('button', { name: /Go to dashboard/ }).click()
   await expect(page.getByRole('heading', { name: /Your health workspace/ })).toBeVisible()
+  await expect(page.getByText(/Start a screening assessment or review earlier results in one private workspace/i)).toHaveCount(0)
+  await expect(page.getByTestId('neural-background')).toHaveCount(1)
   await expect(page.getByText('Your history starts here')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('dashboard-empty.png'), fullPage: true })
 
@@ -224,12 +228,14 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   const imagePath = path.join(projectRoot, 'data/raw/brisc2025/kaggle_v6/brisc2025', sample[imageColumn])
   expect(fs.existsSync(imagePath), 'The selected BRISC image must be present locally').toBe(true)
   await page.goto('/assessments/brain')
+  await expect(page.getByTestId('neural-background')).toHaveCount(1)
   await page.locator('input[type="file"]').setInputFiles(imagePath)
   await expect(page.getByAltText('Selected MRI image preview')).toBeVisible()
   await expect(page.getByRole('button', { name: /Analyze image/ })).toBeEnabled()
   await page.getByRole('button', { name: /Analyze image/ }).click()
   await expect(page).toHaveURL(/assessments\/brain\/.+\/viewer/, { timeout: 120_000 })
   await expect(page.getByRole('heading', { name: 'Interactive MRI viewer' })).toBeVisible()
+  await expect(page.getByTestId('neural-background')).toHaveCount(0)
   await expect(page.locator('.viewer-image')).toBeVisible()
   const brainId = page.url().split('/').at(-2)
   const gradcamTab = page.getByRole('tab', { name: 'Grad-CAM overlay' })
@@ -265,10 +271,16 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByText('Diabetes screening', { exact: true })).toBeVisible()
 
   await page.goto('/assistant')
+  await expect(page.getByTestId('neural-background')).toHaveCount(1)
+  await expect(page.getByRole('heading', { name: 'How can I help you today?' })).toBeVisible()
+  await expect(page.getByTestId('ai-doctor-illustration').first()).toBeVisible()
+  await expect(page.getByText(/For emergencies, call your local emergency number/i)).toHaveCount(0)
   await expect(page.getByLabel(/Allow saved profile and assessment context/)).not.toBeChecked()
   await expect(page.getByText(/Not configured/i).first()).toBeVisible()
   await page.getByRole('button', { name: /What should I discuss with my doctor/ }).click()
+  await expect(page.locator('.assistant-hero.is-compact')).toBeVisible()
   await expect(page.locator('.assistant-response').last()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.assistant-avatar [data-testid="ai-doctor-illustration"]').last()).toBeVisible()
   await expect(page.locator('.assistant-response').last()).toContainText(/not configured|unavailable/i)
   await expect(page.getByText('What should I discuss with my doctor?')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('assistant-unavailable.png'), fullPage: true })
@@ -307,6 +319,19 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByRole('heading', { name: /Your health workspace/ })).toBeVisible()
   await expect(page.locator('body')).not.toHaveCSS('overflow-x', 'scroll')
   await page.screenshot({ path: testInfo.outputPath('dashboard-mobile.png'), fullPage: true })
+
+  await page.goto('/assistant')
+  const mobileComposer = page.getByLabel('Your question')
+  await expect(mobileComposer).toBeVisible()
+  const composerMetrics = await mobileComposer.evaluate((el) => ({
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+    overflowX: document.documentElement.scrollWidth > window.innerWidth,
+  }))
+  expect(composerMetrics.overflowX).toBe(false)
+  expect(composerMetrics.clientHeight).toBeGreaterThanOrEqual(54)
+  expect(composerMetrics.scrollHeight).toBeLessThanOrEqual(composerMetrics.clientHeight + 2)
+  await page.screenshot({ path: testInfo.outputPath('assistant-mobile.png'), fullPage: true })
 
   await page.locator('.user-menu-button').click()
   await page.getByRole('menuitem', { name: /Sign out/ }).click()
