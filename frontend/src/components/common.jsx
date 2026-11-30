@@ -1,7 +1,7 @@
-import { cloneElement, useId } from 'react'
+import { cloneElement, useEffect, useId, useRef } from 'react'
 import { Link } from 'react-router'
 import { motion } from 'motion/react'
-import { AlertCircle, Check, LoaderCircle, Moon, Sun } from 'lucide-react'
+import { AlertCircle, Check, LoaderCircle, Moon, Sun, X } from 'lucide-react'
 import { useTheme } from '../context/ThemeContext'
 import { usePrefersReducedMotion } from './HeartbeatVisual'
 
@@ -221,4 +221,137 @@ export function MotionPage({ children, className = '' }) {
 
 export function StatusBadge({ children, tone = 'neutral' }) {
   return <span className={`status-badge status-${tone}`}>{children}</span>
+}
+
+export function Tabs({ tabs, value, onChange, label, idPrefix = 'tabs', className = '' }) {
+  const refs = useRef([])
+  function handleKeyDown(event, index) {
+    const enabled = tabs.map((tab, idx) => (!tab.disabled ? idx : -1)).filter((idx) => idx >= 0)
+    if (!enabled.length) return
+    const pos = enabled.indexOf(index)
+    let next = null
+    if (event.key === 'ArrowRight') next = enabled[(pos + 1) % enabled.length]
+    else if (event.key === 'ArrowLeft') next = enabled[(pos - 1 + enabled.length) % enabled.length]
+    else if (event.key === 'Home') next = enabled[0]
+    else if (event.key === 'End') next = enabled[enabled.length - 1]
+    if (next != null) {
+      event.preventDefault()
+      refs.current[next]?.focus()
+      onChange(tabs[next].value)
+    }
+  }
+  return (
+    <div className={`ui-tabs ${className}`.trim()} role="tablist" aria-label={label}>
+      {tabs.map((tab, index) => {
+        const active = tab.value === value
+        return (
+          <button
+            key={tab.value}
+            ref={(el) => {
+              refs.current[index] = el
+            }}
+            id={`${idPrefix}-tab-${tab.value}`}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            aria-controls={`${idPrefix}-panel-${tab.value}`}
+            tabIndex={active ? 0 : -1}
+            disabled={tab.disabled}
+            className={`ui-tab ${active ? 'is-active' : ''}`}
+            onClick={() => onChange(tab.value)}
+            onKeyDown={(event) => handleKeyDown(event, index)}
+          >
+            {tab.icon && <tab.icon size={16} aria-hidden="true" />}
+            <span>{tab.label}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+export function Dialog({ open, onClose, title, children, actions, className = '' }) {
+  const dialogRef = useRef(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const titleId = useId()
+  const reducedMotion = usePrefersReducedMotion()
+
+  useEffect(() => {
+    if (!open) return undefined
+    const previousFocus = document.activeElement
+    const timer = window.requestAnimationFrame(() => {
+      const container = dialogRef.current
+      if (!container) return
+      const firstFocusable = container.querySelector(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )
+      firstFocusable?.focus?.()
+    })
+
+    function onKeyDown(event) {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onCloseRef.current?.()
+        return
+      }
+      if (event.key === 'Tab' && dialogRef.current) {
+        const focusable = Array.from(
+          dialogRef.current.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        )
+        if (!focusable.length) return
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault()
+          last.focus()
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      window.cancelAnimationFrame(timer)
+      document.removeEventListener('keydown', onKeyDown)
+      if (previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
+        window.requestAnimationFrame(() => previousFocus.focus())
+      }
+    }
+  }, [open])
+
+  if (!open) return null
+
+  return (
+    <div
+      className="ui-dialog-backdrop"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <motion.div
+        ref={dialogRef}
+        className={`ui-dialog ${className}`.trim()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={reducedMotion ? { duration: 0 } : { duration: 0.18, ease: PAGE_EASE }}
+      >
+        <div className="ui-dialog-head">
+          <h2 id={titleId}>{title}</h2>
+          <IconButton label="Close dialog" onClick={onClose}>
+            <X size={18} aria-hidden="true" />
+          </IconButton>
+        </div>
+        <div className="ui-dialog-body">{children}</div>
+        {actions && <div className="ui-dialog-actions">{actions}</div>}
+      </motion.div>
+    </div>
+  )
 }

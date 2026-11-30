@@ -68,8 +68,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByText('Your history starts here')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('dashboard-empty.png'), fullPage: true })
 
-  // Save synthetic context consent; the chat still requires a separate turn-level choice.
+  // Save synthetic context consent; the chat still requires an in-chat opt-in.
   await page.goto('/profile')
+  await page.getByRole('tab', { name: 'Privacy' }).click()
   await page.getByLabel('Allow relevant profile context').check()
   await page.getByRole('button', { name: /Save profile/ }).click()
   await expect(page.getByText('Your profile has been updated.')).toBeVisible()
@@ -147,18 +148,18 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
 
   await page.goto('/history')
   await expect(page.getByText('4 saved')).toBeVisible()
-  await expect(page.getByText('Cardiovascular screening', { exact: true })).toBeVisible()
+  await expect(page.getByText('Cardiovascular assessment', { exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('history.png'), fullPage: true })
-  await page.getByRole('button', { name: 'Diabetes & prediabetes' }).click()
+  await page.getByRole('combobox', { name: 'Assessment' }).selectOption('diabetes')
   await expect(page.getByText('1 saved')).toBeVisible()
-  await expect(page.getByText('Diabetes & prediabetes', { exact: false }).first()).toBeVisible()
+  await expect(page.getByText('Diabetes screening', { exact: true })).toBeVisible()
 
   await page.goto('/assistant')
-  await expect(page.getByLabel(/For this message/)).not.toBeChecked()
-  await expect(page.getByText(/Service unavailable|Provider configuration/)).toBeVisible()
-  await page.getByRole('button', { name: /What does high blood pressure mean/ }).click()
+  await expect(page.getByLabel(/Allow saved profile and assessment context/)).not.toBeChecked()
+  await expect(page.getByText(/Service unavailable/i).first()).toBeVisible()
+  await page.getByRole('button', { name: /What should I discuss with my doctor/ }).click()
   await expect(page.getByText(/not configured|unavailable/i).last()).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText('What does high blood pressure mean?')).toBeVisible()
+  await expect(page.getByText('What should I discuss with my doctor?')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('assistant-unavailable.png'), fullPage: true })
 
   await page.getByRole('button', { name: 'Switch to dark theme' }).click()
@@ -172,7 +173,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.getByRole('button', { name: 'Switch to light theme' }).click()
 
   await page.locator('.user-menu-button').click()
-  await page.getByRole('button', { name: /Sign out/ }).click()
+  await page.getByRole('menuitem', { name: /Sign out/ }).click()
   await expect(page).toHaveURL(/signin/)
   await page.goto('/dashboard')
   await expect(page).toHaveURL(/signin/)

@@ -363,7 +363,7 @@ export function OnboardingPage() {
             MDDS provides educational screening outputs only — not a medical diagnosis.
           </Notice>
           <div className="onboarding-actions">
-            <Button type="button" variant="primary" onClick={() => continueTo('/profile')}>
+            <Button type="button" variant="primary" onClick={() => continueTo('/profile?tab=medical')}>
               Set up my profile <ArrowRight size={17} aria-hidden="true" />
             </Button>
             <Button type="button" variant="secondary" onClick={() => continueTo('/dashboard')}>

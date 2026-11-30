@@ -1,0 +1,561 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { AuthProvider } from '../context/AuthContext'
+import { ThemeProvider } from '../context/ThemeContext'
+import AssistantPage from './AssistantPage'
+import HistoryPage from './HistoryPage'
+import ProfilePage from './ProfilePage'
+import { OnboardingPage } from './PublicPages'
+import * as clientModule from '../api/client'
+
+function stubMedia({ reducedMotion = false } = {}) {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query) => ({
+      matches: query === '(prefers-reduced-motion: reduce)' && reducedMotion,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+    })),
+  )
+}
+
+function LocationProbe() {
+  const location = useLocation()
+  return <span data-testid="location-probe">{`${location.pathname}${location.search}`}</span>
+}
+
+function renderWorkspace(route, element) {
+  return render(
+    <ThemeProvider>
+      <AuthProvider>
+        <MemoryRouter initialEntries={[route]}>
+          <LocationProbe />
+          <Routes>
+            <Route path="/onboarding" element={<OnboardingPage />} />
+            <Route path="/assistant" element={<AssistantPage />} />
+            <Route path="/history" element={<HistoryPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/signin" element={<h1>Signed out target</h1>} />
+            <Route path="/dashboard" element={<h1>Dashboard target</h1>} />
+            <Route path="/results/:assessmentId" element={<h1>Result target</h1>} />
+            <Route path="/assessments/brain/:assessmentId/viewer" element={<h1>MRI viewer target</h1>} />
+            <Route path="/assessments/heart" element={<h1>Heart form target</h1>} />
+            {element}
+          </Routes>
+        </MemoryRouter>
+      </AuthProvider>
+    </ThemeProvider>,
+  )
+}
+
+const baseProfile = {
+  user_id: 1,
+  date_of_birth: '1980-05-12',
+  sex: 'female',
+  height_cm: 165,
+  weight_kg: 68,
+  smoking_status: 'never',
+  physical_activity: 'moderate',
+  medical_conditions: ['Hypertension'],
+  known_allergies: ['Penicillin'],
+  current_medications: ['Amlodipine'],
+  family_history: ['Type 2 diabetes'],
+  assistant_context_consent: true,
+}
+
+describe('Milestone 5 restored pages', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    delete document.documentElement.dataset.theme
+    stubMedia()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('AssistantPage keeps compact context panel, IME/Shift+Enter guard, error retry, reduced-motion scroll, consent persistence, and reopen reset', async () => {
+    stubMedia({ reducedMotion: true })
+    const scrollSpy = vi.fn()
+    Element.prototype.scrollTo = scrollSpy
+
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex', email: 'alex@example.test' } })
+      if (path === '/patient/profile') return Promise.resolve({ profile: { ...baseProfile, assistant_context_consent: true } })
+      if (path === '/ready') return Promise.resolve({ status: 'ready', medical_assistant: 'configured_unverified' })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const postSpy = vi
+      .spyOn(clientModule.api, 'post')
+      .mockResolvedValueOnce({
+        status: 'success',
+        response_type: 'medication_information',
+        urgency: 'routine',
+        summary: 'Ibuprofen is an OTC non-steroidal anti-inflammatory medicine.',
+        clarifying_questions: ['Do you have kidney disease or stomach ulcers?'],
+        key_points: [],
+        medication_information: [
+          {
+            generic_name: 'Ibuprofen',
+            brand_names: [],
+            medication_class: 'NSAID',
+            common_uses: ['Temporary relief of minor aches and pains'],
+            important_precautions: ['May affect kidney function or raise blood pressure'],
+            prescription_status: 'otc',
+            source_ids: ['dm-1'],
+            product_label_id: 'abc',
+            product_label_title: 'Ibuprofen Tablet Label',
+            label_updated: '2026-01-10',
+          },
+        ],
+        next_steps: ['Ask a pharmacist before taking it with blood-pressure medicines.'],
+        warning_signs: [],
+        sources: [
+          {
+            id: 'dm-1',
+            title: 'Ibuprofen Drug Information',
+            url: 'https://medlineplus.gov/druginfo/meds/a682159.html',
+            provider: 'MedlinePlus',
+            retrieved_at: '2026-11-28T10:00:00Z',
+          },
+          {
+            id: 'unsafe-1',
+            title: 'Unsafe HTTP link',
+            url: 'http://example.com/bad',
+            provider: 'Other',
+            retrieved_at: '2026-11-28T10:00:00Z',
+          },
+        ],
+        limitations: ['General labeling information only.'],
+        tools_used: ['lookup_medication'],
+      })
+      .mockRejectedValueOnce(new Error('Network timeout'))
+      .mockResolvedValueOnce({
+        status: 'success',
+        response_type: 'urgent_guidance',
+        urgency: 'urgent',
+        summary: 'Chest pain can require immediate emergency evaluation.',
+        clarifying_questions: [],
+        key_points: [],
+        medication_information: [],
+        next_steps: ['Contact local emergency services now.'],
+        warning_signs: ['Shortness of breath or fainting'],
+        sources: [],
+        limitations: ['Not a triage tool.'],
+        tools_used: [],
+      })
+
+    const { unmount } = renderWorkspace('/assistant')
+
+    await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
+    expect(screen.queryByText(/Off by default each turn/i)).toBeNull()
+    expect(screen.queryByText(/simulated/i)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Clear conversation' })).toBeNull()
+    expect(screen.queryByText(/What the assistant won’t do/i)).toBeNull()
+    expect(screen.queryByText(/Can I take ibuprofen/i)).toBeNull()
+    expect(screen.queryByText(/Provider is configured; live model availability is verified on send/i)).toBeNull()
+    expect(screen.getByText('Provider configured')).toBeInTheDocument()
+    expect(screen.getByText('Sources from MedlinePlus and DailyMed are retrieved when available.')).toBeInTheDocument()
+
+    const optIn = screen.getByLabelText('Allow saved profile and assessment context in this chat')
+    expect(optIn).not.toBeChecked()
+    fireEvent.click(optIn)
+    expect(optIn).toBeChecked()
+
+    // First message via starter chip
+    fireEvent.click(screen.getByRole('button', { name: 'Check medication information' }))
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenNthCalledWith(1, '/assistant/chat', {
+        message: 'Check medication information',
+        use_patient_context: true,
+      }),
+    )
+    expect(await screen.findByRole('link', { name: /Ibuprofen Drug Information/i })).toHaveAttribute(
+      'href',
+      'https://medlineplus.gov/druginfo/meds/a682159.html',
+    )
+    expect(screen.queryByText('Unsafe HTTP link')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull()
+    expect(scrollSpy).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'auto' }))
+
+    // IME composing Enter and Shift+Enter do not send
+    const composer = screen.getByLabelText('Your question')
+    fireEvent.change(composer, { target: { value: 'I have chest pain right now' } })
+    fireEvent.keyDown(composer, { key: 'Enter', keyCode: 229 })
+    fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })
+    expect(postSpy).toHaveBeenCalledTimes(1)
+
+    // Enter sends and fails -> Retry button appears -> Retry succeeds with urgent guidance
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    expect(await screen.findByText('Network timeout')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenNthCalledWith(3, '/assistant/chat', {
+        message: 'I have chest pain right now',
+        use_patient_context: true,
+      }),
+    )
+    expect(await screen.findByText(/Seek urgent medical care now/i)).toBeInTheDocument()
+    expect(optIn).toBeChecked()
+
+    // Reopening the page starts in-chat opt-in off again
+    unmount()
+    renderWorkspace('/assistant')
+    const reopenedOptIn = await screen.findByLabelText('Allow saved profile and assessment context in this chat')
+    expect(reopenedOptIn).not.toBeChecked()
+  })
+
+  it('AssistantPage gates requests off when saved consent is false and displays service-unavailable feedback', async () => {
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
+      if (path === '/patient/profile') return Promise.resolve({ profile: { ...baseProfile, assistant_context_consent: false } })
+      if (path === '/ready') return Promise.resolve({ status: 'degraded', medical_assistant: 'unavailable' })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const postSpy = vi.spyOn(clientModule.api, 'post').mockRejectedValueOnce(
+      new clientModule.ApiError('Unavailable', {
+        status: 503,
+        details: {
+          status: 'service_unavailable',
+          response_type: 'service_unavailable',
+          urgency: 'routine',
+          summary: 'The medical assistant is not configured right now.',
+          limitations: ['API configuration missing.'],
+        },
+      }),
+    )
+
+    renderWorkspace('/assistant')
+    await screen.findByText('Service unavailable')
+    expect(screen.getByRole('link', { name: /Profile & settings/i })).toHaveAttribute('href', '/profile?tab=privacy')
+    expect(screen.queryByLabelText('Allow saved profile and assessment context in this chat')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Understand my assessment' }))
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith('/assistant/chat', {
+        message: 'Understand my assessment',
+        use_patient_context: false,
+      }),
+    )
+    expect(await screen.findByText('The medical assistant is not configured right now.')).toBeInTheDocument()
+  })
+
+  it('AssistantPage scrolls newest urgent banner immediately to the top of the internal list without scrolling the window', async () => {
+    const windowScrollSpy = vi.fn()
+    vi.stubGlobal('scrollTo', windowScrollSpy)
+    const listScrollSpy = vi.fn(function ({ top }) {
+      this.scrollTop = top
+    })
+    Element.prototype.scrollTo = listScrollSpy
+
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
+      if (path === '/patient/profile') return Promise.resolve({ profile: baseProfile })
+      if (path === '/ready') return Promise.resolve({ status: 'ready', medical_assistant: 'configured_unverified' })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    vi.spyOn(clientModule.api, 'post')
+      .mockResolvedValueOnce({
+        status: 'success',
+        response_type: 'urgent_guidance',
+        urgency: 'urgent',
+        summary: 'Chest pain can be a medical emergency.',
+        clarifying_questions: [],
+        key_points: [],
+        medication_information: [],
+        next_steps: ['Call local emergency services now.'],
+        warning_signs: ['Sweating, shortness of breath, fainting.'],
+        sources: [],
+        limitations: ['Not a diagnosis.'],
+        tools_used: [],
+      })
+      .mockResolvedValueOnce({
+        status: 'success',
+        response_type: 'medical_information',
+        urgency: 'routine',
+        summary: 'Follow-up answer.',
+        clarifying_questions: [],
+        key_points: [],
+        medication_information: [],
+        next_steps: [],
+        warning_signs: [],
+        sources: [],
+        limitations: [],
+        tools_used: [],
+      })
+
+    renderWorkspace('/assistant')
+    const composer = await screen.findByLabelText('Your question')
+    const list = document.querySelector('.assistant-message-list')
+    Object.defineProperty(list, 'scrollHeight', { value: 920, configurable: true })
+
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      if (this === list) return { top: 170, bottom: 480, height: 310 }
+      if (this.classList?.contains('urgent-banner')) return { top: -173, bottom: -38, height: 135 }
+      return { top: 0, bottom: 0, height: 0 }
+    })
+
+    fireEvent.change(composer, { target: { value: 'I have chest pain right now.' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+
+    expect(await screen.findByText(/Seek urgent medical care now/i)).toBeInTheDocument()
+    expect(listScrollSpy).toHaveBeenLastCalledWith({ top: 569, behavior: 'instant' })
+    expect(windowScrollSpy).not.toHaveBeenCalled()
+
+    // Following normal turn returns to bottom scroll
+    fireEvent.change(composer, { target: { value: 'What should I ask next?' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    expect(await screen.findByText('Follow-up answer.')).toBeInTheDocument()
+    expect(listScrollSpy).toHaveBeenLastCalledWith({ top: 920, behavior: 'smooth' })
+    rectSpy.mockRestore()
+  })
+
+  it('HistoryPage keeps server-backed module filter, ignores stale overlapping loads, downloads PDFs, and steps back when deleting the last item on page 2', async () => {
+    let resolveSlowModule
+    const slowDiabetesPromise = new Promise((resolve) => {
+      resolveSlowModule = resolve
+    })
+
+    const getSpy = vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
+      if (path === '/assessments?page=1&per_page=10') {
+        return Promise.resolve({
+          assessments: {
+            items: [
+              {
+                id: 'brain-1',
+                module: 'brain',
+                created_at: '2026-11-26T16:30:00Z',
+                status: 'complete',
+                model: { id: 'brain-eb2', version: 'v1.0' },
+                result: { predicted_class: 'glioma', model_score: 0.942 },
+              },
+            ],
+            page: 1,
+            per_page: 10,
+            total: 2,
+            pages: 2,
+          },
+        })
+      }
+      if (path === '/assessments?page=2&per_page=10') {
+        return Promise.resolve({
+          assessments: {
+            items: [
+              {
+                id: 'kid-1',
+                module: 'kidney',
+                created_at: '2026-11-12T11:05:00Z',
+                status: 'indeterminate',
+                model: { id: 'kidney-cb', version: 'v1.0' },
+                result: { classification: 'indeterminate', model_score: null, reason: 'input outside reliable range' },
+              },
+            ],
+            page: 2,
+            per_page: 10,
+            total: 2,
+            pages: 2,
+          },
+        })
+      }
+      if (path === '/assessments?page=1&per_page=10&module=diabetes') {
+        return slowDiabetesPromise
+      }
+      if (path === '/assessments?page=1&per_page=10&module=cardiovascular') {
+        return Promise.resolve({
+          assessments: {
+            items: [
+              {
+                id: 'heart-1',
+                module: 'cardiovascular',
+                created_at: '2026-11-24T12:12:00Z',
+                status: 'complete',
+                model: { id: 'cardio-cb', version: 'v1.0' },
+                result: { classification: 'screen_positive', model_score: 0.71 },
+              },
+            ],
+            page: 1,
+            per_page: 10,
+            total: 1,
+            pages: 1,
+          },
+        })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const downloadSpy = vi.spyOn(clientModule.api, 'downloadReport').mockResolvedValue(new Blob(['%PDF']))
+    const saveBlobSpy = vi.spyOn(clientModule, 'saveBlob').mockImplementation(() => {})
+    const deleteSpy = vi.spyOn(clientModule.api, 'delete').mockResolvedValue({ status: 'success' })
+
+    renderWorkspace('/history')
+
+    await screen.findByText('Brain MRI analysis')
+    expect(screen.queryByLabelText('Date')).toBeNull()
+    expect(screen.queryByText(/Historical scores are shown as recorded/i)).toBeNull()
+    expect(screen.getByText('2 saved')).toBeInTheDocument()
+    expect(screen.getByText(/Glioma pattern · model score 0\.942/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Brain MRI analysis' })).toHaveAttribute(
+      'href',
+      '/assessments/brain/brain-1/viewer',
+    )
+
+    // Download PDF report
+    fireEvent.click(screen.getByRole('button', { name: 'Download report for Brain MRI analysis' }))
+    await waitFor(() => expect(downloadSpy).toHaveBeenCalledWith('brain-1'))
+    expect(saveBlobSpy).toHaveBeenCalled()
+
+    // Overlapping filter change: slow diabetes resolves after fast cardiovascular -> must not show stale diabetes row
+    fireEvent.change(screen.getByLabelText('Assessment'), { target: { value: 'diabetes' } })
+    fireEvent.change(screen.getByLabelText('Assessment'), { target: { value: 'cardiovascular' } })
+    await screen.findByText('Cardiovascular assessment')
+    resolveSlowModule({
+      assessments: {
+        items: [
+          {
+            id: 'diab-stale',
+            module: 'diabetes',
+            created_at: '2026-11-18T18:40:00Z',
+            status: 'complete',
+            result: { classification: 'screen_negative', model_score: 0.24 },
+          },
+        ],
+        page: 1,
+        per_page: 10,
+        total: 1,
+        pages: 1,
+      },
+    })
+    await waitFor(() => expect(screen.queryByText('Diabetes screening')).toBeNull())
+    expect(screen.getByText('Cardiovascular assessment')).toBeInTheDocument()
+
+    // Go back to All types, paginate to page 2, delete the only item on page 2 -> steps back to page 1
+    fireEvent.change(screen.getByLabelText('Assessment'), { target: { value: 'all' } })
+    await screen.findByText('Brain MRI analysis')
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
+    await screen.findByText('Kidney health assessment')
+    expect(screen.getByText(/No score — input outside reliable range/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Kidney health assessment' }))
+    const dialog = screen.getByRole('dialog', { name: 'Delete this assessment?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete assessment' }))
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/assessments/kid-1'))
+    await waitFor(() => expect(getSpy).toHaveBeenLastCalledWith('/assessments?page=1&per_page=10', expect.any(Object)))
+    expect(await screen.findByText('Brain MRI analysis')).toBeInTheDocument()
+  })
+
+  it('ProfilePage renders concise read-only account, medical save/cancel, theme switch, single Groq disclosure, and onboarding targets ?tab=medical', async () => {
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex', email: 'alex@example.test' } })
+      if (path === '/patient/profile') return Promise.resolve({ profile: baseProfile })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const patchSpy = vi.spyOn(clientModule.api, 'patch').mockResolvedValue({
+      profile: { ...baseProfile, weight_kg: 70, assistant_context_consent: false },
+    })
+    const deleteSpy = vi.spyOn(clientModule.api, 'delete').mockImplementation((path) => {
+      if (path === '/patient/profile') {
+        return Promise.resolve({
+          profile: {
+            ...baseProfile,
+            date_of_birth: null,
+            sex: null,
+            height_cm: null,
+            weight_kg: null,
+            smoking_status: null,
+            physical_activity: null,
+            medical_conditions: [],
+            known_allergies: [],
+            current_medications: [],
+            family_history: [],
+            assistant_context_consent: false,
+          },
+        })
+      }
+      if (path === '/patient/chat-history') return Promise.resolve({ status: 'success' })
+      return Promise.reject(new Error(`Unexpected DELETE ${path}`))
+    })
+    const postSpy = vi.spyOn(clientModule.api, 'post').mockResolvedValue({ status: 'success' })
+
+    const { unmount } = renderWorkspace('/onboarding')
+    await waitFor(() => expect(clientModule.api.get).toHaveBeenCalledWith('/auth/me'))
+    fireEvent.click(screen.getByRole('button', { name: /Set up my profile/ }))
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/profile?tab=medical')
+    expect(await screen.findByRole('tab', { name: 'Medical profile' })).toHaveAttribute('aria-selected', 'true')
+    unmount()
+
+    renderWorkspace('/profile')
+
+    // Account tab default shows real read-only username/email
+    await screen.findByRole('heading', { name: 'Profile & settings' })
+    expect(screen.getByLabelText('Username')).toBeDisabled()
+    expect(screen.getByLabelText('Username')).toHaveValue('alex')
+    expect(screen.getByLabelText('Email')).toBeDisabled()
+    expect(screen.getByLabelText('Email')).toHaveValue('alex@example.test')
+
+    // Medical profile tab edits & cancels, then edits & saves exact API payload
+    fireEvent.click(screen.getByRole('tab', { name: 'Medical profile' }))
+    const weightInput = screen.getByLabelText(/Weight/i)
+    expect(weightInput).toHaveValue(68)
+    fireEvent.change(weightInput, { target: { value: '70' } })
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(weightInput).toHaveValue(68)
+
+    fireEvent.change(weightInput, { target: { value: '70' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Privacy' }))
+    expect(screen.getByText(/sent to Groq only when both this setting and your in-chat opt-in are on/i)).toBeInTheDocument()
+    expect(screen.getByText(/MRI images are excluded/i)).toBeInTheDocument()
+
+    const consentCheckbox = screen.getByLabelText('Allow relevant profile context')
+    expect(consentCheckbox).toBeChecked()
+    fireEvent.click(consentCheckbox)
+    fireEvent.click(screen.getByRole('button', { name: /Save profile/ }))
+
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith('/patient/profile', {
+        date_of_birth: '1980-05-12',
+        sex: 'female',
+        height_cm: 165,
+        weight_kg: 70,
+        smoking_status: 'never',
+        physical_activity: 'moderate',
+        assistant_context_consent: false,
+        medical_conditions: ['Hypertension'],
+        known_allergies: ['Penicillin'],
+        current_medications: ['Amlodipine'],
+        family_history: ['Type 2 diabetes'],
+      }),
+    )
+    expect(await screen.findByText('Your profile has been updated.')).toBeInTheDocument()
+
+    // Clear health profile dialog & Delete assistant history dialog
+    fireEvent.click(screen.getByRole('button', { name: 'Clear health profile' }))
+    const clearDialog = screen.getByRole('dialog', { name: 'Clear your health profile?' })
+    fireEvent.click(within(clearDialog).getByRole('button', { name: 'Clear health profile' }))
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/patient/profile'))
+    expect(await screen.findByText('Your health profile was cleared. Assessment history was not deleted.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete assistant history' }))
+    const chatDialog = screen.getByRole('dialog', { name: 'Delete stored assistant chat history?' })
+    fireEvent.click(within(chatDialog).getByRole('button', { name: 'Delete assistant history' }))
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith('/patient/chat-history'))
+    expect(await screen.findByText('Stored assistant chat history was deleted.')).toBeInTheDocument()
+
+    // Appearance tab switches theme cleanly
+    fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+    expect(document.documentElement.dataset.theme).toBe('dark')
+
+    // Account tab Sign out works cleanly
+    fireEvent.click(screen.getByRole('tab', { name: 'Account' }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign out/ }))
+    await waitFor(() => expect(postSpy).toHaveBeenCalledWith('/auth/logout', {}))
+    expect(await screen.findByRole('heading', { name: 'Signed out target' })).toBeInTheDocument()
+  })
+})

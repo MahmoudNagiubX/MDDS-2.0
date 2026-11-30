@@ -1,31 +1,293 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
-import { AlertTriangle, ArrowRight, ArrowUp, BookOpen, Check, ExternalLink, LockKeyhole, MessageCircle, Pill, Sparkles, UserRound, WandSparkles } from 'lucide-react'
+import {
+  ArrowRight,
+  BookOpen,
+  BookX,
+  Check,
+  ExternalLink,
+  LockKeyhole,
+  MessageCircle,
+  Pill,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  Siren,
+  SlidersHorizontal,
+  Sparkles,
+  UserRound,
+} from 'lucide-react'
 import { api } from '../api/client'
-import { Button, Card, Field, InlineError, LoadingState, MotionPage, Notice, PageHeading, StatusBadge } from '../components/common'
+import { useAuth } from '../context/AuthContext'
+import { Button, Card, Dialog, InlineError, MotionPage, StatusBadge } from '../components/common'
+import { usePrefersReducedMotion } from '../components/HeartbeatVisual'
 
-const suggestions = ['What does high blood pressure mean?', 'What can a model screening score tell me?', 'How should I understand an MRI overlay?']
+const STARTERS = [
+  'Understand my MRI result',
+  'What should I discuss with my doctor?',
+  'Check medication information',
+  'Understand my assessment',
+]
+
+const TOOL_LABELS = {
+  search_medical_knowledge: 'MedlinePlus search',
+  lookup_medication: 'DailyMed label lookup',
+  get_patient_context: 'Saved health profile',
+  get_assessment_results: 'Saved screening outputs',
+}
+
+const RESPONSE_TYPE_LABELS = {
+  medical_information: 'Medical information',
+  clarification_required: 'Clarification required',
+  medication_information: 'Medication information',
+  assessment_explanation: 'Assessment explanation',
+  urgent_guidance: 'Urgent guidance',
+  insufficient_evidence: 'Insufficient evidence',
+  service_unavailable: 'Service unavailable',
+}
+
+function safeHttpsSources(sources) {
+  return (sources || []).filter((source) => {
+    try {
+      return new URL(source.url).protocol === 'https:'
+    } catch {
+      return false
+    }
+  })
+}
+
+function formatSourceDate(iso) {
+  if (!iso) return ''
+  const parsed = new Date(iso)
+  if (Number.isNaN(parsed.getTime())) return ''
+  return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+function isUrgentResponse(response) {
+  return response?.urgency === 'urgent' || response?.response_type === 'urgent_guidance'
+}
 
 function StructuredResponse({ response }) {
-  const sources = (response.sources || []).filter((source) => {
-    try { return new URL(source.url).protocol === 'https:' } catch { return false }
-  })
-  return <div className={`assistant-response ${response.urgency === 'urgent' ? 'assistant-response-urgent' : ''}`}>
-    <div className="assistant-response-head"><span className="assistant-avatar"><Sparkles size={16} /></span><StatusBadge tone={response.urgency === 'urgent' ? 'warning' : 'neutral'}>{response.urgency === 'urgent' ? 'Urgent guidance' : response.response_type?.replaceAll('_', ' ')}</StatusBadge></div>
-    {response.urgency === 'urgent' && <div className="urgent-banner"><AlertTriangle size={18} /><strong>Seek urgent medical evaluation now. Do not delay care to continue this chat.</strong></div>}
-    <p className="assistant-summary">{response.summary}</p>
-    {response.clarifying_questions?.length > 0 && <section className="assistant-content-section"><h4>Clarifying questions</h4><ul>{response.clarifying_questions.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
-    {response.key_points?.length > 0 && <section className="assistant-content-section"><h4>Key points</h4><ul>{response.key_points.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
-    {response.medication_information?.map((medication, index) => <Card key={`${medication.generic_name}-${index}`} className="medication-card"><div className="medication-card-title"><span className="medication-icon"><Pill size={17} /></span><div><h4>{medication.generic_name}</h4>{medication.medication_class && <small>{medication.medication_class}</small>}</div><StatusBadge>{medication.prescription_status}</StatusBadge></div>{medication.common_uses?.length > 0 && <div><strong>Label information</strong><ul>{medication.common_uses.map((use, useIndex) => <li key={useIndex}>{use}</li>)}</ul></div>}{medication.important_precautions?.length > 0 && <div><strong>Precautions</strong><ul>{medication.important_precautions.map((item, itemIndex) => <li key={itemIndex}>{item}</li>)}</ul></div>}{medication.product_label_title && <small className="label-meta">Product label: {medication.product_label_title}{medication.label_updated ? ` · updated ${medication.label_updated}` : ''}</small>}</Card>)}
-    {response.next_steps?.length > 0 && <section className="assistant-content-section"><h4>General next steps</h4><ul>{response.next_steps.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
-    {response.warning_signs?.length > 0 && <section className="assistant-content-section warning-list"><h4>Warning signs</h4><ul>{response.warning_signs.map((item, index) => <li key={index}>{item}</li>)}</ul></section>}
-    {sources.length > 0 && <section className="assistant-sources"><h4><BookOpen size={15} /> Sources</h4>{sources.map((source) => <a key={source.id} href={source.url} target="_blank" rel="noreferrer"><span><strong>{source.title}</strong><small>{source.provider} · retrieved {new Date(source.retrieved_at).toLocaleString()}</small></span><ExternalLink size={14} /></a>)}</section>}
-    {response.limitations?.length > 0 && <div className="assistant-limitations">{response.limitations.map((item, index) => <p key={index}>{item}</p>)}</div>}
-    {response.tools_used?.length > 0 && <div className="tools-used"><Check size={13} /> Used: {response.tools_used.join(', ')}</div>}
-  </div>
+  const sources = safeHttpsSources(response.sources)
+  const urgent = isUrgentResponse(response)
+  const unavailable = response.response_type === 'service_unavailable' || response.status === 'service_unavailable'
+  const insufficient = response.response_type === 'insufficient_evidence'
+  const badgeTone = urgent || unavailable ? 'warning' : 'neutral'
+  const badgeLabel = RESPONSE_TYPE_LABELS[response.response_type] || response.response_type?.replaceAll('_', ' ') || 'Response'
+
+  return (
+    <article className={`assistant-response ${urgent ? 'is-emergency' : ''}`}>
+      <div className="assistant-response-head">
+        <span className="assistant-avatar" aria-hidden="true">
+          <Sparkles size={16} />
+        </span>
+        <StatusBadge tone={badgeTone}>{badgeLabel}</StatusBadge>
+      </div>
+
+      {urgent && (
+        <div className="urgent-banner" role="alert">
+          <Siren size={18} aria-hidden="true" />
+          <strong>Seek urgent medical care now. Contact your local emergency service or nearest emergency department — do not delay care to continue this chat.</strong>
+        </div>
+      )}
+
+      {insufficient && sources.length === 0 && (
+        <p className="assistant-unverified">
+          <BookX size={16} aria-hidden="true" />
+          <span>Unable to verify a source for this request</span>
+        </p>
+      )}
+
+      <p className="assistant-summary">{response.summary}</p>
+
+      {response.clarifying_questions?.length > 0 && (
+        <section className="assistant-content-section">
+          <h4>To give safer information, it helps to know</h4>
+          <ul>
+            {response.clarifying_questions.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {response.key_points?.length > 0 && (
+        <section className="assistant-content-section">
+          <h4>Key points</h4>
+          <ul>
+            {response.key_points.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {response.medication_information?.map((medication, index) => (
+        <Card
+          key={`${medication.generic_name}-${index}`}
+          className="medication-card"
+          aria-label={`Medication information: ${medication.generic_name}`}
+        >
+          <div className="medication-card-title">
+            <span className="medication-icon" aria-hidden="true">
+              <Pill size={17} />
+            </span>
+            <div>
+              <h4>{medication.generic_name}</h4>
+              <small>{medication.medication_class || 'General label information'}</small>
+            </div>
+            <StatusBadge>{medication.prescription_status}</StatusBadge>
+          </div>
+          {medication.brand_names?.length > 0 && (
+            <p className="medication-brands">
+              <strong>Brand names:</strong> {medication.brand_names.join(', ')}
+            </p>
+          )}
+          {medication.common_uses?.length > 0 && (
+            <div className="medication-block">
+              <strong>Label uses</strong>
+              <ul>
+                {medication.common_uses.map((use, useIndex) => (
+                  <li key={useIndex}>{use}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {medication.important_precautions?.length > 0 && (
+            <div className="medication-block">
+              <strong>Relevant warnings &amp; precautions</strong>
+              <ul>
+                {medication.important_precautions.map((item, itemIndex) => (
+                  <li key={itemIndex}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {medication.product_label_title && (
+            <small className="label-meta">
+              Product label: {medication.product_label_title}
+              {medication.label_updated ? ` · updated ${medication.label_updated}` : ''}
+            </small>
+          )}
+          <small className="label-meta">
+            No dose is given here. A pharmacist or clinician can tell you if it suits you.
+          </small>
+        </Card>
+      ))}
+
+      {response.next_steps?.length > 0 && (
+        <section className="assistant-content-section">
+          <h4>Next steps</h4>
+          <ol>
+            {response.next_steps.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      {response.warning_signs?.length > 0 && (
+        <section className="assistant-content-section warning-list">
+          <h4>Warning signs</h4>
+          <ul>
+            {response.warning_signs.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {sources.length > 0 && (
+        <section className="assistant-sources">
+          <h4>
+            <BookOpen size={15} aria-hidden="true" /> Sources
+          </h4>
+          <div className="source-list">
+            {sources.map((source) => (
+              <a key={source.id} className="source-card" href={source.url} target="_blank" rel="noreferrer">
+                <span className="source-title">
+                  <span>{source.title}</span>
+                  <ExternalLink size={14} aria-hidden="true" />
+                </span>
+                <small>
+                  {source.provider}
+                  {formatSourceDate(source.retrieved_at) ? ` · retrieved ${formatSourceDate(source.retrieved_at)}` : ''}
+                </small>
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {response.limitations?.length > 0 && (
+        <div className="assistant-limitations">
+          <ShieldAlert size={15} aria-hidden="true" />
+          <div>
+            {response.limitations.map((item, index) => (
+              <p key={index}>{item}</p>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {response.tools_used?.length > 0 && (
+        <div className="tools-used">
+          <Check size={14} aria-hidden="true" />
+          <span>Used: {response.tools_used.map((tool) => TOOL_LABELS[tool] || tool).join(', ')}</span>
+        </div>
+      )}
+    </article>
+  )
+}
+
+function ContextPanel({ consentEnabled, useContext }) {
+  const sharingNow = Boolean(consentEnabled && useContext)
+  return (
+    <Card className="assistant-side-card">
+      <h2>Shared context</h2>
+
+      <dl className="ctx-status-list">
+        <div>
+          <dt>Saved profile consent</dt>
+          <dd>
+            <StatusBadge tone={consentEnabled ? 'success' : 'neutral'}>
+              {consentEnabled ? 'Enabled' : 'Off'}
+            </StatusBadge>
+          </dd>
+        </div>
+        <div>
+          <dt>In-chat opt-in</dt>
+          <dd>
+            <StatusBadge tone={sharingNow ? 'success' : 'neutral'}>
+              {sharingNow ? 'Active in this chat' : 'Off'}
+            </StatusBadge>
+          </dd>
+        </div>
+      </dl>
+
+      <p className="ctx-scope-note">
+        Context shares saved profile details and recent screening outputs only when both controls are on. Identifiers
+        and MRI images are excluded.
+      </p>
+
+      <Link to="/profile?tab=privacy" className="quiet-link">
+        Privacy settings <ArrowRight size={14} aria-hidden="true" />
+      </Link>
+
+      <div className="ctx-meta-footer">
+        <p className="ctx-sources-line">
+          <BookOpen size={14} aria-hidden="true" />
+          <span>Sources from MedlinePlus and DailyMed are retrieved when available.</span>
+        </p>
+      </div>
+    </Card>
+  )
 }
 
 export default function AssistantPage() {
+  const { user } = useAuth()
+  const reducedMotion = usePrefersReducedMotion()
   const [profile, setProfile] = useState(null)
   const [profileError, setProfileError] = useState('')
   const [messages, setMessages] = useState([])
@@ -34,49 +296,269 @@ export default function AssistantPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [availability, setAvailability] = useState(null)
+  const [ctxDrawerOpen, setCtxDrawerOpen] = useState(false)
   const listRef = useRef(null)
+  const lastQuestionRef = useRef('')
+  const lastScrollKeyRef = useRef('')
+  const turnConsentId = useId()
+  const turnConsentHintId = `${turnConsentId}-hint`
+
   useEffect(() => {
     let active = true
-    Promise.all([api.get('/patient/profile'), api.get('/ready').catch((failure) => ({ error: failure.message }))]).then(([profileResponse, ready]) => {
-      if (!active) return
-      setProfile(profileResponse.profile)
-      setAvailability(ready)
-    }).catch((failure) => { if (active) setProfileError(failure.message) })
-    return () => { active = false }
+    Promise.all([
+      api.get('/patient/profile'),
+      api.get('/ready').catch((failure) => ({ error: failure.message })),
+    ])
+      .then(([profileResponse, ready]) => {
+        if (!active) return
+        setProfile(profileResponse.profile)
+        setAvailability(ready)
+      })
+      .catch((failure) => {
+        if (active) setProfileError(failure.message)
+      })
+    return () => {
+      active = false
+    }
   }, [])
-  useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }) }, [messages, busy])
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || (messages.length === 0 && !busy)) return
+    const scrollKey = `${messages.length}:${busy}`
+    if (lastScrollKeyRef.current === scrollKey) return
+    lastScrollKeyRef.current = scrollKey
+
+    const newest = messages[messages.length - 1]
+    if (!busy && newest?.role === 'assistant' && isUrgentResponse(newest.response)) {
+      const rows = list.querySelectorAll('.chat-assistant-row')
+      const newestBanner = rows[rows.length - 1]?.querySelector('.urgent-banner')
+      if (newestBanner) {
+        const listRect = list.getBoundingClientRect()
+        const bannerRect = newestBanner.getBoundingClientRect()
+        const targetTop = Math.max(0, list.scrollTop + (bannerRect.top - listRect.top) - 8)
+        list.scrollTo?.({ top: targetTop, behavior: 'instant' })
+        return
+      }
+    }
+
+    list.scrollTo?.({
+      top: list.scrollHeight,
+      behavior: reducedMotion ? 'auto' : 'smooth',
+    })
+  }, [messages, busy, reducedMotion])
 
   const consentEnabled = profile?.assistant_context_consent === true
+  const assistantUnavailable = availability?.medical_assistant === 'unavailable' || Boolean(availability?.error)
+
   async function sendMessage(message = text) {
     const clean = message.trim()
     if (!clean || busy) return
-    setError(''); setText(''); setBusy(true)
-    const userMessage = { role: 'user', text: clean }
-    setMessages((items) => [...items, userMessage])
+    lastQuestionRef.current = clean
+    setError('')
+    setText('')
+    setBusy(true)
+    setMessages((items) => [...items, { role: 'user', text: clean }])
     try {
-      const response = await api.post('/assistant/chat', { message: clean, use_patient_context: Boolean(consentEnabled && useContext) })
+      const response = await api.post('/assistant/chat', {
+        message: clean,
+        use_patient_context: Boolean(consentEnabled && useContext),
+      })
       setMessages((items) => [...items, { role: 'assistant', response }])
     } catch (failure) {
-      if (failure.details?.response_type) setMessages((items) => [...items, { role: 'assistant', response: failure.details }])
-      else setError(failure.message)
-    } finally { setBusy(false) }
+      if (failure.details?.response_type) {
+        setMessages((items) => [...items, { role: 'assistant', response: failure.details }])
+      } else {
+        setError(failure.message || 'Could not reach the medical assistant.')
+      }
+    } finally {
+      setBusy(false)
+    }
   }
-  function submit(event) { event.preventDefault(); sendMessage() }
-  const assistantUnavailable = availability?.medical_assistant === 'unavailable' || availability?.error
 
-  return <MotionPage>
-    <PageHeading eyebrow="EVIDENCE-GROUNDED INFORMATION" title="Medical assistant" description="Ask general health questions, understand screening outputs, or explore medication label information." action={<StatusBadge tone={assistantUnavailable ? 'warning' : 'neutral'}>{assistantUnavailable ? 'Service unavailable' : 'Availability not verified'}</StatusBadge>} />
-    <div className="assistant-layout"><section className="assistant-chat-column"><Card className="assistant-chat-card"><div className="assistant-chat-top"><div><span className="assistant-avatar assistant-avatar-large"><WandSparkles size={18} /></span><div><strong>MDDS information assistant</strong><small>Evidence-based · Educational only</small></div></div><span className="assistant-status-dot" title="Service status is reported by Flask" /></div>
-      <div className="assistant-message-list" ref={listRef} aria-live="polite">
-        {messages.length === 0 ? <div className="assistant-welcome"><div className="assistant-welcome-icon"><MessageCircle size={23} /></div><h2>How can I help you understand?</h2><p>Ask about general health information, medication labeling, or what an MDDS screening result means.</p><div className="suggestion-list">{suggestions.map((suggestion) => <button key={suggestion} onClick={() => sendMessage(suggestion)}>{suggestion}<ArrowUp size={14} /></button>)}</div></div> : messages.map((message, index) => message.role === 'user' ? <div className="chat-user-row" key={`u-${index}`}><div className="chat-user-bubble">{message.text}</div><span className="chat-user-avatar"><UserRound size={16} /></span></div> : <div className="chat-assistant-row" key={`a-${index}`}><StructuredResponse response={message.response} /></div>)}
-        {busy && <div className="chat-thinking"><span><i /><i /><i /></span><small>Checking the available information…</small></div>}
+  function submit(event) {
+    event.preventDefault()
+    sendMessage()
+  }
+
+  const firstName = user?.username?.split(/[\s._-]+/)[0] || ''
+  const statusLabel =
+    availability == null
+      ? 'Checking status'
+      : assistantUnavailable
+        ? 'Service unavailable'
+        : 'Provider configured'
+
+  return (
+    <MotionPage className="assistant-page">
+      <div className="assistant-layout">
+        <section className="assistant-chat-column" aria-label="Medical assistant conversation">
+          <header className="assistant-chat-top">
+            <div className="assistant-chat-brand">
+              <h1>MDDS Medical Assistant</h1>
+            </div>
+            <div className="assistant-chat-controls">
+              <StatusBadge tone={assistantUnavailable ? 'warning' : 'neutral'}>{statusLabel}</StatusBadge>
+              <Button
+                type="button"
+                variant="ghost"
+                className="button-small assistant-ctx-toggle"
+                onClick={() => setCtxDrawerOpen(true)}
+              >
+                <SlidersHorizontal size={15} aria-hidden="true" />
+                <span>Context{consentEnabled && useContext ? ' (On)' : ''}</span>
+              </Button>
+            </div>
+          </header>
+
+          <div className="assistant-message-list" ref={listRef} aria-live="polite">
+            {messages.length === 0 ? (
+              <div className="assistant-welcome">
+                <div className="assistant-welcome-icon" aria-hidden="true">
+                  <MessageCircle size={22} />
+                </div>
+                <div className="eyebrow">{firstName ? `Hi ${firstName}` : 'Medical assistant'}</div>
+                <h2>How can I help you understand your health information?</h2>
+                <div className="suggestion-list">
+                  {STARTERS.map((suggestion) => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      className="starter-chip"
+                      onClick={() => sendMessage(suggestion)}
+                      disabled={busy}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              messages.map((message, index) =>
+                message.role === 'user' ? (
+                  <div className="chat-user-row" key={`u-${index}`}>
+                    <div className="chat-user-bubble">{message.text}</div>
+                    <span className="chat-user-avatar" aria-hidden="true">
+                      <UserRound size={16} />
+                    </span>
+                  </div>
+                ) : (
+                  <div className="chat-assistant-row" key={`a-${index}`}>
+                    <StructuredResponse response={message.response} />
+                  </div>
+                ),
+              )
+            )}
+
+            {busy && (
+              <div className="chat-thinking" role="status">
+                <span aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+                <small>Checking available information…</small>
+              </div>
+            )}
+          </div>
+
+          <div className="assistant-composer-dock">
+            {profileError && (
+              <div className="assistant-bar-alert">
+                <InlineError>{profileError}</InlineError>
+              </div>
+            )}
+
+            {!consentEnabled ? (
+              <div className="context-prompt">
+                <LockKeyhole size={16} aria-hidden="true" />
+                <span>
+                  Saved context is off. Enable it in <Link to="/profile?tab=privacy">Profile &amp; settings</Link> to opt
+                  in here.
+                </span>
+              </div>
+            ) : (
+              <div className="turn-consent">
+                <input
+                  id={turnConsentId}
+                  type="checkbox"
+                  checked={useContext}
+                  aria-describedby={turnConsentHintId}
+                  onChange={(event) => setUseContext(event.target.checked)}
+                />
+                <span className="turn-consent-copy">
+                  <label htmlFor={turnConsentId}>Allow saved profile and assessment context in this chat</label>
+                  <small id={turnConsentHintId}>
+                    Starts off on page open; stays until toggled or reopened. MRI images excluded.
+                  </small>
+                </span>
+              </div>
+            )}
+
+            {error && (
+              <div className="assistant-send-error">
+                <InlineError>{error}</InlineError>
+                {lastQuestionRef.current && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    className="button-small"
+                    disabled={busy}
+                    onClick={() => sendMessage(lastQuestionRef.current)}
+                  >
+                    <RotateCcw size={14} aria-hidden="true" /> Retry
+                  </Button>
+                )}
+              </div>
+            )}
+
+            <form className="assistant-composer" onSubmit={submit}>
+              <textarea
+                aria-label="Your question"
+                rows="2"
+                maxLength={4000}
+                placeholder="Ask about a result, a medicine, or what to discuss with your doctor…"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key === 'Enter' &&
+                    !event.shiftKey &&
+                    !event.nativeEvent?.isComposing &&
+                    event.keyCode !== 229
+                  ) {
+                    event.preventDefault()
+                    sendMessage()
+                  }
+                }}
+                disabled={busy}
+              />
+              <div className="composer-actions">
+                <span className="tnum">{text.length}/4000 · Avoid names and identifying details.</span>
+                <Button type="submit" loading={busy} disabled={!text.trim()} aria-label="Send message">
+                  Send <Send size={15} aria-hidden="true" />
+                </Button>
+              </div>
+            </form>
+          </div>
+
+          <p className="assistant-footer-note">
+            For emergencies, call your local emergency number. Not a substitute for a clinician.
+          </p>
+        </section>
+
+        <aside className="assistant-side" aria-label="Shared context">
+          <ContextPanel consentEnabled={consentEnabled} useContext={useContext} />
+        </aside>
       </div>
-      {!consentEnabled && <div className="context-prompt"><LockKeyhole size={16} /><span>Stored health context is off. You can enable saved consent in <Link to="/profile">Profile & privacy</Link>; the assistant still needs your opt-in for each message.</span></div>}
-      {consentEnabled && <label className="turn-consent"><input type="checkbox" checked={useContext} onChange={(event) => setUseContext(event.target.checked)} /><span>For this message, allow relevant saved profile and assessment context</span><small>Off by default each turn. MRI images are never shared.</small></label>}
-      {error && <div className="assistant-send-error" role="alert">{error}</div>}
-      <form className="assistant-composer" onSubmit={submit}><textarea aria-label="Your question" rows="2" maxLength={4000} placeholder="Ask a health information question…" value={text} onChange={(event) => setText(event.target.value)} disabled={busy} /><div className="composer-actions"><span>{text.length}/4000 · Avoid names and identifying details.</span><Button type="submit" loading={busy} disabled={!text.trim()} aria-label="Send message">Send <ArrowUp size={16} /></Button></div></form>
-    </Card><p className="assistant-footer-note">The assistant is not a clinician, does not diagnose, and cannot prescribe. Seek urgent medical care when needed.</p></section>
-      <aside className="assistant-side"><Card className="assistant-side-card"><div className="assistant-side-icon"><BookOpen size={19} /></div><div className="eyebrow">HOW IT WORKS</div><h3>Evidence before answers</h3><p>When configured, the assistant searches MedlinePlus or DailyMed and cites only sources retrieved for that response.</p><div className="evidence-provider"><span>MedlinePlus</span><small>General health information</small></div><div className="evidence-provider"><span>DailyMed</span><small>US medication labeling</small></div></Card><Card className="assistant-side-card privacy-side"><div className="assistant-side-icon"><LockKeyhole size={19} /></div><div className="eyebrow">YOUR PRIVACY</div><h3>Context stays optional</h3><p>Saved health context needs both your profile consent and a per-message opt-in. Never include personal identifiers in a question.</p><Link to="/profile" className="quiet-link">Privacy settings <ArrowRight size={14} /></Link></Card><div className="assistant-service-note"><span className={assistantUnavailable ? 'service-dot service-dot-off' : 'service-dot'} />{assistantUnavailable ? 'The assistant service is currently unavailable. Other workspace features remain available.' : 'Provider configuration alone does not confirm live model availability.'}</div></aside>
-    </div>{profileError && <InlineError>{profileError}</InlineError>}
-  </MotionPage>
+
+      <Dialog
+        open={ctxDrawerOpen}
+        onClose={() => setCtxDrawerOpen(false)}
+        title="Shared context"
+      >
+        <ContextPanel consentEnabled={consentEnabled} useContext={useContext} />
+      </Dialog>
+    </MotionPage>
+  )
 }
