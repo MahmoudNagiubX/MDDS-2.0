@@ -135,10 +135,6 @@
   --ecg-stroke: rgba(78, 81, 116, .16);
   --ecg-stroke-accent: rgba(217, 4, 41, .20);
   --ecg-grid: rgba(141, 153, 174, .12);
-  --neural-line: rgba(78, 81, 116, .085);
-  --neural-node: rgba(78, 81, 116, .20);
-  --neural-node-accent: rgba(164, 0, 56, .24);
-  --neural-glow: radial-gradient(closest-side, rgba(239, 35, 60, .055), rgba(149, 158, 201, .11) 54%, transparent 74%);
 }
 
 :root[data-theme="dark"] {
@@ -219,8 +215,4 @@
   --ecg-stroke: rgba(149, 158, 201, .20);
   --ecg-stroke-accent: rgba(239, 35, 60, .28);
   --ecg-grid: rgba(149, 158, 201, .08);
-  --neural-line: rgba(149, 158, 201, .105);
-  --neural-node: rgba(149, 158, 201, .24);
-  --neural-node-accent: rgba(239, 35, 60, .28);
-  --neural-glow: radial-gradient(closest-side, rgba(239, 35, 60, .09), rgba(78, 81, 116, .16) 54%, transparent 74%);
 }

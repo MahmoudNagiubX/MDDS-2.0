@@ -80,7 +80,6 @@ export function LandingPage() {
                 {user ? 'Start heart screening' : 'Sign in'}
               </Link>
             </div>
-            <p className="hero-footnote">Educational research prototype · Not a clinical diagnosis.</p>
           </motion.div>
 
           <motion.div

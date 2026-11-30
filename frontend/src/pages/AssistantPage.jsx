@@ -7,20 +7,19 @@ import {
   Check,
   ExternalLink,
   LockKeyhole,
-  MessageCircle,
   Pill,
   RotateCcw,
   Send,
   ShieldAlert,
   Siren,
   SlidersHorizontal,
-  Sparkles,
   UserRound,
 } from 'lucide-react'
 import { api } from '../api/client'
 import { useAuth } from '../context/AuthContext'
 import { Button, Card, Dialog, InlineError, MotionPage, StatusBadge } from '../components/common'
-import { NeuralPulseAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
+import { usePrefersReducedMotion } from '../components/HeartbeatVisual'
+import { AiDoctorIllustration } from '../components/DoctorIllustration'
 
 const STARTERS = [
   'Understand my MRI result',
@@ -63,8 +62,20 @@ function formatSourceDate(iso) {
   return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+const VALIDATION_FAILURE_LIMITATION = 'The model response or its citations did not pass validation.'
+
 function isUrgentResponse(response) {
   return response?.urgency === 'urgent' || response?.response_type === 'urgent_guidance'
+}
+
+function isValidationFailureResponse(response) {
+  if (!response) return false
+  const isServiceUnavailable =
+    response.response_type === 'service_unavailable' || response.status === 'service_unavailable'
+  if (!isServiceUnavailable) return false
+  return (response.limitations || []).some(
+    (item) => typeof item === 'string' && item.trim().toLowerCase() === VALIDATION_FAILURE_LIMITATION.toLowerCase(),
+  )
 }
 
 function resolveAvailability(availability) {
@@ -113,15 +124,22 @@ function StructuredResponse({ response, onRetry, retryDisabled = false }) {
   const sources = safeHttpsSources(response.sources)
   const urgent = isUrgentResponse(response)
   const unavailable = response.response_type === 'service_unavailable' || response.status === 'service_unavailable'
+  const validationFailed = !urgent && isValidationFailureResponse(response)
   const insufficient = response.response_type === 'insufficient_evidence'
   const badgeTone = urgent ? 'danger' : unavailable ? 'indigo' : 'neutral'
-  const badgeLabel = RESPONSE_TYPE_LABELS[response.response_type] || response.response_type?.replaceAll('_', ' ') || 'Response'
+  const badgeLabel = validationFailed
+    ? 'Answer not verified'
+    : RESPONSE_TYPE_LABELS[response.response_type] || response.response_type?.replaceAll('_', ' ') || 'Response'
+  const summaryText = validationFailed
+    ? 'I couldn’t verify a grounded answer. Please try again.'
+    : response.summary
+  const limitations = validationFailed ? [] : response.limitations || []
 
   return (
     <article className={`assistant-response ${urgent ? 'is-emergency' : ''}`}>
       <div className="assistant-response-head">
         <span className="assistant-avatar" aria-hidden="true">
-          <Sparkles size={15} />
+          <AiDoctorIllustration compact decorative className="assistant-avatar-svg" />
         </span>
         <StatusBadge tone={badgeTone} className="assistant-status-badge">{badgeLabel}</StatusBadge>
       </div>
@@ -140,7 +158,7 @@ function StructuredResponse({ response, onRetry, retryDisabled = false }) {
         </p>
       )}
 
-      <p className="assistant-summary">{response.summary}</p>
+      <p className="assistant-summary">{summaryText}</p>
 
       {response.clarifying_questions?.length > 0 && (
         <section className="assistant-content-section">
@@ -262,11 +280,11 @@ function StructuredResponse({ response, onRetry, retryDisabled = false }) {
         </section>
       )}
 
-      {response.limitations?.length > 0 && (
+      {limitations.length > 0 && (
         <div className="assistant-limitations">
           <ShieldAlert size={15} aria-hidden="true" />
           <div>
-            {response.limitations.map((item, index) => (
+            {limitations.map((item, index) => (
               <p key={index}>{item}</p>
             ))}
           </div>
@@ -322,28 +340,16 @@ function ContextPanel({ consentEnabled, useContext }) {
         </div>
       </dl>
 
-      <p className="ctx-scope-note">
-        Shares profile and recent screening summaries only when both controls are on. Identifiers and MRI images are
-        excluded.
-      </p>
-
       <Link to="/profile?tab=privacy" className="quiet-link">
         Privacy settings <ArrowRight size={14} aria-hidden="true" />
       </Link>
-
-      <div className="ctx-meta-footer">
-        <p className="ctx-sources-line">
-          <BookOpen size={14} aria-hidden="true" />
-          <span>Sources from MedlinePlus and DailyMed are retrieved when available.</span>
-        </p>
-      </div>
     </Card>
   )
 }
 
 export default function AssistantPage() {
   const { user } = useAuth()
-  const { pointerX, pointerY, reducedMotion, ref: assistantMotionRef } = useHeartbeatMotionState()
+  const reducedMotion = usePrefersReducedMotion()
   const [profile, setProfile] = useState(null)
   const [profileError, setProfileError] = useState('')
   const [messages, setMessages] = useState([])
@@ -443,64 +449,83 @@ export default function AssistantPage() {
   }
 
   const firstName = user?.username?.split(/[\s._-]+/)[0] || ''
+  const hasConversation = messages.length > 0 || busy
 
   return (
     <MotionPage className="assistant-page">
-      <div className="assistant-shell" ref={assistantMotionRef}>
-        <NeuralPulseAtmosphere pointerX={pointerX} pointerY={pointerY} reducedMotion={reducedMotion} variant="assistant" />
+      <div className="assistant-shell">
         <div className="assistant-layout">
           <section className="assistant-chat-column" aria-label="Medical assistant conversation">
-            <header className="assistant-chat-top">
-              <div className="assistant-chat-brand">
-                <h1>MDDS Medical Assistant</h1>
-              </div>
-              <div className="assistant-chat-controls">
-                <StatusBadge
-                  tone={availabilityInfo.tone}
-                  className="assistant-status-badge"
-                  title={availabilityInfo.hint}
-                >
-                  {availabilityInfo.label}
-                </StatusBadge>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="button-small assistant-ctx-toggle"
-                  onClick={() => setCtxDrawerOpen(true)}
-                >
-                  <SlidersHorizontal size={15} aria-hidden="true" />
-                  <span>Context{consentEnabled && useContext ? ' (On)' : ''}</span>
-                </Button>
-              </div>
-            </header>
-
-            <div className="assistant-message-list" ref={listRef} aria-live="polite">
-              {messages.length === 0 ? (
-                <div className="assistant-welcome">
-                  <div className={`assistant-welcome-icon ${availabilityInfo.state === 'configured' && !reducedMotion ? 'is-live-pulse' : ''}`} aria-hidden="true">
-                    <MessageCircle size={20} />
-                  </div>
-                  <div className="eyebrow">{firstName ? `Hi ${firstName}` : 'Medical assistant'}</div>
-                  <h2>How can I help you understand your health information?</h2>
-                  <p className="assistant-welcome-sub">
-                    Concise educational answers grounded in MedlinePlus and DailyMed when available.
-                  </p>
-                  <div className="suggestion-list">
-                    {STARTERS.map((suggestion) => (
-                      <button
-                        key={suggestion}
-                        type="button"
-                        className="starter-chip"
-                        onClick={() => sendMessage(suggestion)}
-                        disabled={busy}
-                      >
-                        {suggestion}
-                      </button>
-                    ))}
-                  </div>
+            <div className={`assistant-surface ${hasConversation ? 'has-conversation' : ''}`}>
+              <header className="assistant-chat-top">
+                <div className="assistant-chat-brand">
+                  <h1>MDDS Medical Assistant</h1>
                 </div>
-              ) : (
-                messages.map((message, index) =>
+                <div className="assistant-chat-controls">
+                  <StatusBadge
+                    tone={availabilityInfo.tone}
+                    className="assistant-status-badge"
+                    title={availabilityInfo.hint}
+                  >
+                    {availabilityInfo.label}
+                  </StatusBadge>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="button-small assistant-ctx-toggle"
+                    onClick={() => setCtxDrawerOpen(true)}
+                  >
+                    <SlidersHorizontal size={15} aria-hidden="true" />
+                    <span>Context{consentEnabled && useContext ? ' (On)' : ''}</span>
+                  </Button>
+                </div>
+              </header>
+
+              <section className={`assistant-hero ${hasConversation ? 'is-compact' : ''}`} aria-label="Assistant introduction">
+                <div className="assistant-doctor-stage" aria-hidden="true">
+                  <div className="assistant-doctor-glow" />
+                  <AiDoctorIllustration
+                    className="assistant-doctor-svg"
+                    compact={hasConversation}
+                    decorative
+                  />
+                </div>
+                <div className="assistant-hero-copy">
+                  {!hasConversation && (
+                    <div className="eyebrow">{firstName ? `Hi ${firstName}` : 'Medical assistant'}</div>
+                  )}
+                  <h2>How can I help you today?</h2>
+                  {!hasConversation ? (
+                    <>
+                      <p className="assistant-welcome-sub">
+                        Educational guidance on screening results, doctor visits, and medications.
+                      </p>
+                      <div className="suggestion-list">
+                        {STARTERS.map((suggestion) => (
+                          <button
+                            key={suggestion}
+                            type="button"
+                            className="starter-chip"
+                            onClick={() => sendMessage(suggestion)}
+                            disabled={busy}
+                          >
+                            {suggestion}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="assistant-compact-sub">Educational health &amp; screening guidance</p>
+                  )}
+                </div>
+              </section>
+
+              <div
+                className={`assistant-message-list ${hasConversation ? 'has-messages' : ''}`}
+                ref={listRef}
+                aria-live="polite"
+              >
+                {messages.map((message, index) =>
                   message.role === 'user' ? (
                     <div className="chat-user-row" key={`u-${index}`}>
                       <div className="chat-user-bubble">{message.text}</div>
@@ -523,104 +548,100 @@ export default function AssistantPage() {
                       />
                     </div>
                   ),
-                )
-              )}
+                )}
 
-              {busy && (
-                <div className="chat-thinking" role="status">
-                  <span aria-hidden="true">
-                    <i />
-                    <i />
-                    <i />
-                  </span>
-                  <small>Checking available information…</small>
-                </div>
-              )}
-            </div>
+                {busy && (
+                  <div className="chat-thinking" role="status">
+                    <span aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <small>Checking available information…</small>
+                  </div>
+                )}
+              </div>
 
-            <div className="assistant-composer-dock">
-              {profileError && (
-                <div className="assistant-bar-alert">
-                  <InlineError>{profileError}</InlineError>
-                </div>
-              )}
+              <div className="assistant-composer-dock">
+                {profileError && (
+                  <div className="assistant-bar-alert">
+                    <InlineError>{profileError}</InlineError>
+                  </div>
+                )}
 
-              {!consentEnabled ? (
-                <div className="context-prompt">
-                  <LockKeyhole size={15} aria-hidden="true" />
-                  <span>
-                    Saved context is off. Enable it in <Link to="/profile?tab=privacy">Profile &amp; settings</Link> to opt
-                    in here.
-                  </span>
-                </div>
-              ) : (
-                <div className="turn-consent">
-                  <input
-                    id={turnConsentId}
-                    type="checkbox"
-                    checked={useContext}
-                    aria-describedby={turnConsentHintId}
-                    onChange={(event) => setUseContext(event.target.checked)}
+                {!consentEnabled ? (
+                  <div className="context-prompt">
+                    <LockKeyhole size={15} aria-hidden="true" />
+                    <span>
+                      Saved context is off. Enable it in <Link to="/profile?tab=privacy">Profile &amp; settings</Link> to opt
+                      in here.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="turn-consent">
+                    <input
+                      id={turnConsentId}
+                      type="checkbox"
+                      checked={useContext}
+                      aria-describedby={turnConsentHintId}
+                      onChange={(event) => setUseContext(event.target.checked)}
+                    />
+                    <span className="turn-consent-copy">
+                      <label htmlFor={turnConsentId}>Allow saved profile and assessment context in this chat</label>
+                      <small id={turnConsentHintId}>
+                        Starts off on page open; MRI images excluded.
+                      </small>
+                    </span>
+                  </div>
+                )}
+
+                {error && (
+                  <div className="assistant-send-error">
+                    <InlineError>{error}</InlineError>
+                    {lastQuestionRef.current && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="button-small"
+                        disabled={busy}
+                        onClick={() => sendMessage(lastQuestionRef.current)}
+                      >
+                        <RotateCcw size={14} aria-hidden="true" /> Retry
+                      </Button>
+                    )}
+                  </div>
+                )}
+
+                <form className="assistant-composer" onSubmit={submit}>
+                  <textarea
+                    aria-label="Your question"
+                    rows="1"
+                    maxLength={4000}
+                    placeholder="Ask about a result, a medicine, or what to discuss with your doctor…"
+                    value={text}
+                    onChange={(event) => setText(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === 'Enter' &&
+                        !event.shiftKey &&
+                        !event.nativeEvent?.isComposing &&
+                        event.keyCode !== 229
+                      ) {
+                        event.preventDefault()
+                        sendMessage()
+                      }
+                    }}
+                    disabled={busy}
                   />
-                  <span className="turn-consent-copy">
-                    <label htmlFor={turnConsentId}>Allow saved profile and assessment context in this chat</label>
-                    <small id={turnConsentHintId}>
-                      Starts off on page open; MRI images excluded.
-                    </small>
-                  </span>
-                </div>
-              )}
-
-              {error && (
-                <div className="assistant-send-error">
-                  <InlineError>{error}</InlineError>
-                  {lastQuestionRef.current && (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      className="button-small"
-                      disabled={busy}
-                      onClick={() => sendMessage(lastQuestionRef.current)}
-                    >
-                      <RotateCcw size={14} aria-hidden="true" /> Retry
+                  <div className="composer-actions">
+                    <span className="tnum">{text.length}/4000</span>
+                    <Button type="submit" className="button-small" loading={busy} disabled={!text.trim()} aria-label="Send message">
+                      Send <Send size={14} aria-hidden="true" />
                     </Button>
-                  )}
-                </div>
-              )}
-
-              <form className="assistant-composer" onSubmit={submit}>
-                <textarea
-                  aria-label="Your question"
-                  rows="1"
-                  maxLength={4000}
-                  placeholder="Ask about a result, a medicine, or what to discuss with your doctor…"
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (
-                      event.key === 'Enter' &&
-                      !event.shiftKey &&
-                      !event.nativeEvent?.isComposing &&
-                      event.keyCode !== 229
-                    ) {
-                      event.preventDefault()
-                      sendMessage()
-                    }
-                  }}
-                  disabled={busy}
-                />
-                <div className="composer-actions">
-                  <span className="tnum">{text.length}/4000</span>
-                  <Button type="submit" className="button-small" loading={busy} disabled={!text.trim()} aria-label="Send message">
-                    Send <Send size={14} aria-hidden="true" />
-                  </Button>
-                </div>
-              </form>
+                  </div>
+                </form>
+              </div>
             </div>
-
-            <p className="assistant-footer-note">
-              For emergencies, call your local emergency number. Not a substitute for a clinician.
-            </p>
           </section>
 
           <aside className="assistant-side" aria-label="Shared context">

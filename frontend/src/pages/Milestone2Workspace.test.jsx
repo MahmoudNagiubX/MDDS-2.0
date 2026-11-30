@@ -42,6 +42,7 @@ describe('Milestone 2 workspace views and components', () => {
     localStorage.clear()
     delete document.documentElement.dataset.theme
     stubMatchMedia()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   })
 
   afterEach(() => {
@@ -207,7 +208,11 @@ describe('Milestone 2 workspace views and components', () => {
     }
 
     expect(screen.queryByText(/Demo scenario/i)).toBeNull()
-    expect(screen.getByTestId('neural-atmosphere')).toHaveClass('is-workspace')
+    const neuralCanvas = screen.getByTestId('neural-background')
+    expect(neuralCanvas.tagName).toBe('CANVAS')
+    expect(neuralCanvas).toHaveAttribute('aria-hidden', 'true')
+    expect(neuralCanvas.style.pointerEvents).toBe('none')
+    expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     const accountBtn = screen.getByRole('button', { name: 'Account menu for alex' })
     expect(accountBtn).toHaveAttribute('aria-expanded', 'false')
 
@@ -246,6 +251,7 @@ describe('Milestone 2 workspace views and components', () => {
     const { unmount } = renderWithProviders(<DashboardPage />)
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 1, name: /Your health workspace\./ })).toBeInTheDocument())
+    expect(screen.queryByText(/Start a screening assessment or review earlier results in one private workspace\./i)).toBeNull()
     expect(screen.getByTestId('heartbeat-atmosphere')).toBeInTheDocument()
     expect(document.querySelector('.organ-stage .banner-pulse-ring')).toBeInTheDocument()
     expect(screen.getByText('Your history starts here')).toBeInTheDocument()
@@ -323,23 +329,38 @@ describe('Milestone 2 workspace views and components', () => {
     expect(wrapper.style.opacity).not.toBe('0')
   })
 
-  it('suppresses AppShell workspace neural overlay on routes that manage their own atmosphere or MRI canvas', async () => {
+  it('renders single full-viewport NeuralBackground across internal routes and omits it on MRI viewer', async () => {
     vi.spyOn(api, 'get').mockResolvedValue({ user: { id: 1, username: 'alex', email: 'alex@example.test' } })
 
-    for (const route of ['/assessments/brain', '/assessments/brain/scan-1/viewer', '/assistant']) {
+    for (const route of ['/dashboard', '/assessments/heart', '/assessments/brain', '/assistant']) {
       cleanup()
       renderWithProviders(
         <Routes>
           <Route element={<AppShell />}>
+            <Route path="/dashboard" element={<div>Overview body</div>} />
+            <Route path="/assessments/heart" element={<div>Heart body</div>} />
             <Route path="/assessments/brain" element={<div>Brain body</div>} />
-            <Route path="/assessments/brain/:assessmentId/viewer" element={<div>Viewer body</div>} />
             <Route path="/assistant" element={<div>Assistant body</div>} />
           </Route>
         </Routes>,
         { initialEntries: [route] },
       )
       await waitFor(() => expect(api.get).toHaveBeenCalledWith('/auth/me'))
+      expect(screen.getAllByTestId('neural-background')).toHaveLength(1)
       expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     }
+
+    cleanup()
+    renderWithProviders(
+      <Routes>
+        <Route element={<AppShell />}>
+          <Route path="/assessments/brain/:assessmentId/viewer" element={<div>Viewer body</div>} />
+        </Route>
+      </Routes>,
+      { initialEntries: ['/assessments/brain/scan-1/viewer'] },
+    )
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith('/auth/me'))
+    expect(screen.queryByTestId('neural-background')).toBeNull()
+    expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
   })
 })

@@ -71,7 +71,9 @@ describe('LandingPage', () => {
     expect(container.querySelector('.hero-brain-svg')).toBeInTheDocument()
     expect(container.querySelector('.hero-art-visual')).toHaveAttribute('aria-hidden', 'true')
     expect(container.querySelector('.hero-overline')).toBeNull()
-    expect(screen.getByText(/Educational research prototype/i)).toBeInTheDocument()
+    expect(container.querySelector('.hero-footnote')).toBeNull()
+    expect(screen.queryByText(/Educational research prototype/i)).toBeNull()
+    expect(screen.queryByTestId('neural-background')).toBeNull()
 
     // Redundant below-fold marketing sections are removed
     expect(container.querySelector('.trust-strip')).toBeNull()

@@ -154,26 +154,40 @@ describe('Milestone 5 restored pages', () => {
     const { unmount } = renderWorkspace('/assistant')
 
     await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
+    expect(screen.getByRole('heading', { name: 'How can I help you today?' })).toBeInTheDocument()
+    expect(screen.getByTestId('ai-doctor-illustration')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Understand my MRI result' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'What should I discuss with my doctor?' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check medication information' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Understand my assessment' })).toBeInTheDocument()
+    expect(document.querySelector('.assistant-hero')).not.toHaveClass('is-compact')
+
     expect(screen.queryByText(/Off by default each turn/i)).toBeNull()
     expect(screen.queryByText(/simulated/i)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Clear conversation' })).toBeNull()
     expect(screen.queryByText(/What the assistant won’t do/i)).toBeNull()
     expect(screen.queryByText(/Can I take ibuprofen/i)).toBeNull()
     expect(screen.queryByText(/Provider is configured; live model availability is verified on send/i)).toBeNull()
+    expect(screen.queryByText(/For emergencies, call your local emergency number/i)).toBeNull()
+    expect(screen.queryByText(/Shares profile and recent screening summaries/i)).toBeNull()
+    expect(screen.queryByText(/Sources from MedlinePlus and DailyMed are retrieved when available/i)).toBeNull()
+    expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     expect(screen.getByText('Configured · ready to try')).toBeInTheDocument()
-    const neural = screen.getByTestId('neural-atmosphere')
-    expect(neural).toHaveAttribute('aria-hidden', 'true')
-    expect(neural).toHaveClass('is-assistant')
-    expect(neural).toHaveClass('is-reduced')
-    expect(screen.getByText('Sources from MedlinePlus and DailyMed are retrieved when available.')).toBeInTheDocument()
+    const aside = screen.getByRole('complementary', { name: 'Shared context' })
+    expect(within(aside).getByText('Saved profile consent')).toBeInTheDocument()
+    expect(within(aside).getByText('Enabled')).toBeInTheDocument()
+    expect(within(aside).getByText('In-chat opt-in')).toBeInTheDocument()
+    expect(within(aside).getByRole('link', { name: /Privacy settings/i })).toHaveAttribute('href', '/profile?tab=privacy')
 
     const optIn = screen.getByLabelText('Allow saved profile and assessment context in this chat')
     expect(optIn).not.toBeChecked()
     fireEvent.click(optIn)
     expect(optIn).toBeChecked()
+    expect(within(aside).getByText('Active in this chat')).toBeInTheDocument()
 
-    // First message via starter chip
+    // First message via starter chip compacts hero and reuses AI Doctor illustration as avatar
     fireEvent.click(screen.getByRole('button', { name: 'Check medication information' }))
+    expect(document.querySelector('.assistant-hero')).toHaveClass('is-compact')
     await waitFor(() =>
       expect(postSpy).toHaveBeenNthCalledWith(1, '/assistant/chat', {
         message: 'Check medication information',
@@ -184,6 +198,7 @@ describe('Milestone 5 restored pages', () => {
       'href',
       'https://medlineplus.gov/druginfo/meds/a682159.html',
     )
+    expect(document.querySelector('.assistant-avatar [data-testid="ai-doctor-illustration"]')).toBeInTheDocument()
     expect(screen.queryByText('Unsafe HTTP link')).toBeNull()
     expect(screen.queryByRole('button', { name: /Retry/i })).toBeNull()
     expect(scrollSpy).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'auto' }))
@@ -363,9 +378,7 @@ describe('Milestone 5 restored pages', () => {
 
     renderWorkspace('/assistant')
     expect(await screen.findByText('Checking status')).toBeInTheDocument()
-    const neural = screen.getByTestId('neural-atmosphere')
-    expect(neural).toHaveClass('is-assistant')
-    expect(neural).not.toHaveClass('is-reduced')
+    expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
 
     // /api/ready often returns HTTP 503 when an unrelated ML model is not loaded yet
     resolveReady(
@@ -402,6 +415,71 @@ describe('Milestone 5 restored pages', () => {
     renderWorkspace('/assistant')
     expect(await screen.findByText('Status unknown')).toBeInTheDocument()
     expect(screen.queryByText('Not configured')).toBeNull()
+  })
+
+  it('AssistantPage maps citation/response validation failures to a concise calm state while keeping Configured readiness and real Retry', async () => {
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
+      if (path === '/patient/profile') return Promise.resolve({ profile: baseProfile })
+      if (path === '/ready') {
+        return Promise.resolve({
+          status: 'ready',
+          medical_assistant: 'configured_unverified',
+          medical_assistant_live_verified: false,
+        })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    const postSpy = vi
+      .spyOn(clientModule.api, 'post')
+      .mockRejectedValueOnce(
+        new clientModule.ApiError('Validation failed', {
+          status: 503,
+          details: {
+            status: 'service_unavailable',
+            response_type: 'service_unavailable',
+            urgency: 'routine',
+            summary:
+              'I could not safely validate an evidence-grounded response this time. Please retry, or consult a qualified clinician for personal medical decisions.',
+            limitations: ['The model response or its citations did not pass validation.'],
+          },
+        }),
+      )
+      .mockResolvedValueOnce({
+        status: 'success',
+        response_type: 'medical_information',
+        urgency: 'routine',
+        summary: 'Grounded guidance after retry.',
+        clarifying_questions: [],
+        key_points: [],
+        medication_information: [],
+        next_steps: [],
+        warning_signs: [],
+        sources: [],
+        limitations: [],
+        tools_used: [],
+      })
+
+    renderWorkspace('/assistant')
+    expect(await screen.findByText('Configured · ready to try')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Understand my MRI result' }))
+
+    expect(await screen.findByText('Answer not verified')).toBeInTheDocument()
+    expect(screen.getByText('I couldn’t verify a grounded answer. Please try again.')).toBeInTheDocument()
+    expect(screen.queryByText('Service unavailable')).toBeNull()
+    expect(screen.queryByText(/could not safely validate an evidence-grounded response/i)).toBeNull()
+    expect(screen.queryByText(/The model response or its citations did not pass validation\./i)).toBeNull()
+    expect(screen.getByText('Configured · ready to try')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenNthCalledWith(2, '/assistant/chat', {
+        message: 'Understand my MRI result',
+        use_patient_context: false,
+      }),
+    )
+    expect(await screen.findByText('Grounded guidance after retry.')).toBeInTheDocument()
   })
 
   it('HistoryPage keeps server-backed module filter, ignores stale overlapping loads, downloads PDFs, and steps back when deleting the last item on page 2', async () => {

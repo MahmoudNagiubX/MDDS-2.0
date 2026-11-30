@@ -153,9 +153,6 @@ export default function DashboardPage() {
           <h1 id="dashboard-heading" className="dash-title">
             Your health workspace.
           </h1>
-          <p className="dash-lede">
-            Start a screening assessment or review earlier results in one private workspace.
-          </p>
           <div className="dash-cta-row">
             <Link className="button button-primary" to="/assessments/heart">
               Start assessment <ArrowRight size={17} aria-hidden="true" />
