@@ -228,3 +228,63 @@ def test_input_schema_surfaces_tightened_bounds_and_derived_constraints(service)
         "unit": "not specified by verified source",
     }
     assert kidney_fields["age"]["constraints"] == {"minimum": 0, "maximum": 120}
+
+
+def test_assess_tabular_rejects_mismatched_classes_and_invalid_probabilities(service, monkeypatch):
+    class BadClassModel:
+        classes_ = [1, 0]
+
+        def predict_proba(self, _pool):
+            return [[0.4, 0.6]]
+
+        def get_feature_importance(self, _pool, type=None):
+            return [[0.0] * 14]
+
+    monkeypatch.setattr(service.models, "get_catboost", lambda _model_id: BadClassModel())
+    with pytest.raises(RuntimeError, match="Output class schema mismatch"):
+        service.assess_tabular("cardiovascular", _valid_cardio())
+
+    class BadShapeModel:
+        classes_ = [0, 1]
+
+        def predict_proba(self, _pool):
+            return [[0.5]]
+
+    monkeypatch.setattr(service.models, "get_catboost", lambda _model_id: BadShapeModel())
+    with pytest.raises(RuntimeError, match="unexpected probability shape"):
+        service.assess_tabular("cardiovascular", _valid_cardio())
+
+    class BadProbModel:
+        classes_ = [0, 1]
+
+        def predict_proba(self, _pool):
+            return [[0.2, 0.2]]
+
+    monkeypatch.setattr(service.models, "get_catboost", lambda _model_id: BadProbModel())
+    with pytest.raises(RuntimeError, match="non-normalized"):
+        service.assess_tabular("cardiovascular", _valid_cardio())
+
+
+def test_frozen_catboost_models_preserve_expected_baseline_outputs(service):
+    pytest.importorskip("catboost")
+
+    cardio = service.assess_tabular("cardiovascular", _valid_cardio())
+    assert list(service.models.get_catboost("cardiovascular_catboost").classes_) == [0, 1]
+    assert cardio["result"]["classification"] == "screen_positive"
+    assert cardio["result"]["model_score"] == pytest.approx(0.5388654117307157)
+    assert cardio["result"]["decision_threshold"] == pytest.approx(0.37372343874295527)
+    assert [f["name"] for f in cardio["explanation"]["features"][:3]] == ["ap_hi", "age_years", "cholesterol"]
+
+    diabetes = service.assess_tabular("diabetes", _valid_diabetes(service))
+    assert list(service.models.get_catboost("diabetes_catboost").classes_) == [0, 1]
+    assert diabetes["result"]["classification"] == "screen_negative"
+    assert diabetes["result"]["model_score"] == pytest.approx(0.1396432420330099)
+    assert diabetes["result"]["decision_threshold"] == pytest.approx(0.49085744660095865)
+    assert [f["name"] for f in diabetes["explanation"]["features"][:3]] == ["CholCheck", "GenHlth", "HighChol"]
+
+    kidney = service.assess_tabular("kidney", _valid_kidney(service))
+    assert list(service.models.get_catboost("kidney_catboost").classes_) == [0, 1]
+    assert kidney["result"]["classification"] == "screen_positive"
+    assert kidney["result"]["model_score"] == pytest.approx(0.5953060167169528)
+    assert kidney["result"]["decision_threshold"] == pytest.approx(0.5837266230818311)
+    assert [f["name"] for f in kidney["explanation"]["features"][:3]] == ["rbc", "sc", "bgr"]

@@ -311,6 +311,36 @@ class SelectedAssessmentService:
             return [str(value) for value in raw.values()]
         return [str(item) for item in raw]
 
+    @staticmethod
+    def _positive_score(model: Any, probabilities: Any, metadata: Mapping[str, Any], model_id: str) -> float:
+        output_schema = metadata.get("output_schema") or {}
+        expected_classes = list(output_schema.get("classes") or [])
+        positive_class = output_schema.get("positive_class")
+        if len(expected_classes) != 2 or positive_class not in expected_classes:
+            raise RuntimeError(f"Output schema configuration is invalid for {model_id}.")
+
+        expected_positive_index = expected_classes.index(positive_class)
+        classes = getattr(model, "classes_", None)
+        if classes is not None:
+            actual_classes = [item.item() if hasattr(item, "item") else item for item in classes]
+            if actual_classes == expected_classes:
+                positive_index = expected_positive_index
+            elif expected_classes == ["notckd", "ckd"] and positive_class == "ckd" and actual_classes == [0, 1]:
+                positive_index = 1
+            else:
+                raise RuntimeError(f"Output class schema mismatch for {model_id}.")
+        else:
+            positive_index = expected_positive_index
+
+        if len(probabilities) != 1 or len(probabilities[0]) != 2:
+            raise RuntimeError("The model returned an unexpected probability shape.")
+        row = [float(probabilities[0][0]), float(probabilities[0][1])]
+        if not all(math.isfinite(value) and -1e-6 <= value <= 1.0 + 1e-6 for value in row):
+            raise RuntimeError("The model returned an invalid score.")
+        if abs(sum(row) - 1.0) > 1e-3:
+            raise RuntimeError("The model returned non-normalized class probabilities.")
+        return row[positive_index]
+
     def assess_tabular(self, module: str, data: Mapping[str, Any]) -> dict[str, Any]:
         if module not in MODEL_IDS:
             raise ValueError("Unknown tabular assessment module.")
@@ -325,12 +355,10 @@ class SelectedAssessmentService:
             values, completeness = self.prepare_kidney(data)
 
         model = self.models.get_catboost(model_id)
+        metadata = self.models.model_metadata(model_id)
         _, pool = self._pool(model_id, values)
         probabilities = model.predict_proba(pool)
-        score = float(probabilities[0][1])
-        if not math.isfinite(score):
-            raise RuntimeError("The model returned an invalid score.")
-        metadata = self.models.model_metadata(model_id)
+        score = self._positive_score(model, probabilities, metadata, model_id)
         threshold = float(metadata["threshold_metadata"]["threshold"])
         screening_result = "screen_positive" if score >= threshold else "screen_negative"
         module_label = {

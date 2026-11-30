@@ -213,3 +213,95 @@ def test_brain_upload_route_returns_415_unsupported_upload_without_loading_model
 def test_no_tumor_class_never_runs_segmentation():
     assert BrainAssessmentService.should_generate_segmentation("glioma") is True
     assert BrainAssessmentService.should_generate_segmentation("no_tumor") is False
+
+
+def test_brain_analyze_reports_empty_mask_factually_and_separates_gradcam():
+    torch = pytest.importorskip("torch")
+    from torch import nn
+
+    class StubClassifier(nn.Module):
+        def __init__(self, predicted_index: int):
+            super().__init__()
+            self.predicted_index = predicted_index
+            self.features = nn.Sequential(nn.Conv2d(3, 4, kernel_size=3, padding=1))
+
+        def forward(self, images):
+            feat = self.features(images)
+            scale = feat.mean() * 0.0
+            logits = torch.tensor([[-4.0, -4.0, -4.0, -4.0]], dtype=torch.float32) + scale
+            logits[0, self.predicted_index] = 4.0 + scale
+            return logits
+
+    class StubSegmenter(nn.Module):
+        def __init__(self, positive_mask: bool):
+            super().__init__()
+            self.positive_mask = positive_mask
+
+        def forward(self, images):
+            logits = torch.full((images.shape[0], 1, 256, 256), -10.0, dtype=torch.float32)
+            if self.positive_mask:
+                logits[:, :, 96:160, 96:160] = 6.0
+            return logits
+
+    class StubManager:
+        def __init__(self, predicted_index: int, positive_mask: bool):
+            self.predicted_index = predicted_index
+            self.positive_mask = positive_mask
+            self.seg_calls = 0
+
+        def model_metadata(self, model_id):
+            if model_id == "brain_unet_resnet34":
+                return {
+                    "architecture": "U-Net with ResNet34 encoder",
+                    "training_run_id": "test-seg-run",
+                    "threshold_calibration_metadata": {"threshold": 0.3},
+                }
+            return {
+                "architecture": "EfficientNet-B2",
+                "training_run_id": "test-cls-run",
+                "artifact_sha256": "0" * 64,
+                "limitations": ["Test limitation."],
+            }
+
+        def get_torch_model(self, model_id):
+            if model_id == "brain_efficientnet_b2":
+                model = StubClassifier(self.predicted_index)
+                model.eval()
+                return model, torch.device("cpu"), self.model_metadata(model_id)
+            self.seg_calls += 1
+            model = StubSegmenter(self.positive_mask)
+            model.eval()
+            return model, torch.device("cpu"), self.model_metadata(model_id)
+
+    mri_bytes = _image_bytes("PNG", size=(160, 120), mode="L")
+
+    # 1. Predicted tumor class with zero mask pixels -> status must be "empty_mask", not "available"
+    empty_manager = StubManager(predicted_index=0, positive_mask=False)
+    empty_result = BrainAssessmentService(manager=empty_manager).analyze(mri_bytes)
+    assert empty_result["status"] == "complete"
+    assert empty_result["result"]["predicted_class"] == "glioma"
+    assert empty_result["explanation"]["status"] == "available"
+    assert empty_result["explanation"]["kind"] == "Grad-CAM"
+    assert empty_result["segmentation"]["status"] == "empty_mask"
+    assert empty_result["segmentation"]["mask_pixel_count"] == 0
+    assert empty_result["segmentation"]["image_pixel_fraction"] == 0.0
+    assert empty_result["segmentation"]["threshold"] == pytest.approx(0.3)
+    assert empty_result["segmentation"]["mask_dimensions"] == {"width": 160, "height": 120}
+    assert set(empty_result["assets"]) == {"original", "gradcam", "gradcam_overlay"}
+
+    # 2. Predicted tumor class with non-empty mask -> status is "available" with overlay and mask assets
+    pos_manager = StubManager(predicted_index=3, positive_mask=True)
+    pos_result = BrainAssessmentService(manager=pos_manager).analyze(mri_bytes)
+    assert pos_result["result"]["predicted_class"] == "pituitary"
+    assert pos_result["segmentation"]["status"] == "available"
+    assert pos_result["segmentation"]["mask_pixel_count"] > 0
+    assert {"original", "gradcam", "gradcam_overlay", "mask", "segmentation_overlay"}.issubset(pos_result["assets"])
+
+    # 3. no_tumor prediction -> segmentation does not run
+    no_tumor_manager = StubManager(predicted_index=2, positive_mask=True)
+    no_tumor_result = BrainAssessmentService(manager=no_tumor_manager).analyze(mri_bytes)
+    assert no_tumor_result["result"]["predicted_class"] == "no_tumor"
+    assert no_tumor_manager.seg_calls == 0
+    assert no_tumor_result["segmentation"]["status"] == "not_run_no_tumor_class"
+    assert "mask" not in no_tumor_result["assets"]
+    assert "segmentation_overlay" not in no_tumor_result["assets"]

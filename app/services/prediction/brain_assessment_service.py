@@ -257,18 +257,28 @@ class BrainAssessmentService:
                 small_mask = (probability_map >= segmentation_threshold).astype(np.uint8)
                 mask_image = Image.fromarray(small_mask * 255, mode="L").resize(image.size, Image.Resampling.NEAREST)
                 full_mask = np.asarray(mask_image, dtype=np.uint8)
-                overlay_image = Image.blend(image, Image.new("RGB", image.size, (255, 40, 40)), 0.38)
-                overlay_image = Image.composite(overlay_image, image, mask_image)
-                assets["mask"] = _png_bytes(mask_image)
-                assets["segmentation_overlay"] = _png_bytes(overlay_image)
                 pixels = int((full_mask >= 128).sum())
+                if pixels > 0:
+                    overlay_image = Image.blend(image, Image.new("RGB", image.size, (255, 40, 40)), 0.38)
+                    overlay_image = Image.composite(overlay_image, image, mask_image)
+                    assets["mask"] = _png_bytes(mask_image)
+                    assets["segmentation_overlay"] = _png_bytes(overlay_image)
+                    segmentation_status = "available"
+                    segmentation_meaning = (
+                        "Research visualization of a model-predicted region; not a ground-truth annotation or physical tumor measurement."
+                    )
+                else:
+                    segmentation_status = "empty_mask"
+                    segmentation_meaning = (
+                        "The segmentation model ran, but no pixels exceeded the threshold; no region was highlighted."
+                    )
                 segmentation = {
-                    "status": "available",
+                    "status": segmentation_status,
                     "threshold": segmentation_threshold,
                     "mask_dimensions": {"width": image.width, "height": image.height},
                     "mask_pixel_count": pixels,
                     "image_pixel_fraction": pixels / float(image.width * image.height),
-                    "meaning": "Research visualization of a model-predicted region; not a ground-truth annotation or physical tumor measurement.",
+                    "meaning": segmentation_meaning,
                     "model": {"id": "brain_unet_resnet34", "version": segmentation_meta["training_run_id"]},
                 }
             except Exception as error:
