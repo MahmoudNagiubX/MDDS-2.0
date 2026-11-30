@@ -623,12 +623,13 @@ function BrainViewer({ assessmentId }) {
         enabled = segmentationAvailable && hasUrl && !restricted && !mismatched
         if (restricted) reason = 'Segmentation is not displayed for a no-tumor class prediction.'
         else if (mismatched) reason = 'Segmentation dimensions do not match the original image.'
+        else if (segmentation.status === 'empty_mask') reason = 'No region was highlighted for this scan.'
         else if (!segmentationAvailable || !hasUrl) reason = 'Segmentation visualization is not available for this assessment.'
       }
       entries[key] = { enabled, reason, restricted, mismatched }
     }
     return entries
-  }, [assetUrls, mismatchByAsset, isNoTumor, gradcamAvailable, segmentationAvailable])
+  }, [assetUrls, mismatchByAsset, isNoTumor, gradcamAvailable, segmentationAvailable, segmentation.status])
 
   useEffect(() => {
     if (activeView !== 'original' && !tabAvailability[activeView]?.enabled) {
@@ -735,8 +736,32 @@ function BrainViewer({ assessmentId }) {
     )
   }
 
-  const scores = assessment.result?.class_scores || {}
-  const sortedScores = Object.entries(scores).sort((a, b) => Number(b[1]) - Number(a[1]))
+  const rawScores = assessment.result?.class_scores
+  const scoreEntries =
+    rawScores && typeof rawScores === 'object' && !Array.isArray(rawScores)
+      ? Object.entries(rawScores)
+      : []
+  const scoreValues = scoreEntries.map(([, value]) => Number(value))
+  const scoreTotal = scoreValues.reduce((sum, value) => sum + value, 0)
+  const scoreClass = assessment.result?.predicted_class
+  const scoreClassValue = Number(rawScores?.[scoreClass])
+  const hasValidClassScores =
+    scoreEntries.length === Object.keys(CLASS_INFO).length &&
+    scoreEntries.every(
+      ([name, value]) =>
+        Object.hasOwn(CLASS_INFO, name) &&
+        Number.isFinite(Number(value)) &&
+        Number(value) >= 0 &&
+        Number(value) <= 1,
+    ) &&
+    Math.abs(scoreTotal - 1) <= 1e-3 &&
+    Number.isFinite(scoreClassValue) &&
+    scoreValues.every((value) => scoreClassValue >= value) &&
+    (assessment.result?.model_score == null || Math.abs(scoreClassValue - Number(assessment.result.model_score)) <= 1e-6)
+  const sortedScores = hasValidClassScores
+    ? scoreEntries.sort((a, b) => Number(b[1]) - Number(a[1]))
+    : []
+  const hasKnownPrediction = Object.hasOwn(CLASS_INFO, assessment.result?.predicted_class)
   const isCalibrated = Boolean(assessment.result?.calibrated)
 
   const isOverlayView = activeView === 'segmentation_overlay' || activeView === 'gradcam_overlay'
@@ -753,15 +778,14 @@ function BrainViewer({ assessmentId }) {
     (segmentation.mask_pixel_count ?? 0) > 0
   const noTumorDisagrees = isNoTumor && hasAnySegEvidence
   const tumorEmptyMask =
-    !isNoTumor && segmentationAvailable && segmentation.mask_pixel_count === 0
+    !isNoTumor &&
+    (segmentation.status === 'empty_mask' || (segmentationAvailable && segmentation.mask_pixel_count === 0))
   const emptyMaskOverlay =
     (activeView === 'segmentation_overlay' || activeView === 'mask') &&
     segmentation.mask_pixel_count === 0
 
   const imgWidth = originalLoadedDims?.width || assessment.result?.image?.width || assetMap.original?.width || '—'
   const imgHeight = originalLoadedDims?.height || assessment.result?.image?.height || assetMap.original?.height || '—'
-  const classifierName = assessment.model?.architecture || 'EfficientNet-B2'
-  const segmenterName = segmentation.model?.id ? 'U-Net/ResNet34' : null
   const canReset = zoom > ZOOM_MIN || pan.x !== 0 || pan.y !== 0
 
   return (
@@ -775,8 +799,7 @@ function BrainViewer({ assessmentId }) {
           </nav>
           <h1>Interactive MRI viewer</h1>
           <p className="result-meta-line tnum">
-            {formatDateTime(assessment.created_at)} · {classifierName}
-            {segmenterName ? ` + ${segmenterName}` : ''}
+            {formatDateTime(assessment.created_at)}
           </p>
         </div>
         <div className="viewer-header-actions">
@@ -1006,7 +1029,11 @@ function BrainViewer({ assessmentId }) {
               {assessment.status === 'partial' && <StatusBadge tone="indigo">Partial analysis</StatusBadge>}
             </div>
 
-            <h2 className="inspector-finding">{formatClassificationHeading(assessment.result?.predicted_class)}</h2>
+            <h2 className="inspector-finding">
+              {hasKnownPrediction
+                ? formatClassificationHeading(assessment.result?.predicted_class)
+                : 'Classification unavailable'}
+            </h2>
 
             <span
               className="score-kind-pill"
@@ -1056,17 +1083,19 @@ function BrainViewer({ assessmentId }) {
 
             {isNoTumor ? (
               noTumorDisagrees ? (
-                <Notice tone="warning">
-                  <strong>Segmentation hidden by policy</strong>
+                <div className="inspector-body">
+                  <strong>Segmentation hidden</strong>
                   <p className="notice-subcopy">
                     Classifier predicted “No tumor”, so segmentation overlays are disabled.
                   </p>
-                </Notice>
+                </div>
               ) : (
                 <p className="inspector-body">
                   Segmentation is not displayed when the classifier predicts “No tumor”.
                 </p>
               )
+            ) : tumorEmptyMask ? (
+              <p className="inspector-body">No region was highlighted by the segmentation model.</p>
             ) : segmentationAvailable && !hasSegMismatch ? (
               tumorEmptyMask ? (
                 <p className="inspector-body">
@@ -1133,6 +1162,8 @@ function BrainViewer({ assessmentId }) {
                   <StatusBadge tone={segmentationAvailable && !isNoTumor && !hasSegMismatch ? 'success' : 'neutral'}>
                     {isNoTumor
                       ? 'Not run by policy'
+                      : tumorEmptyMask
+                        ? 'No region highlighted'
                       : segmentationAvailable && !hasSegMismatch
                         ? 'Available'
                         : 'Unavailable'}

@@ -344,7 +344,7 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.getByText('0.402')).toBeInTheDocument()
     expect(screen.queryByText('Uncertain classification')).toBeNull()
     expect(screen.queryByText(/Lower margin/i)).toBeNull()
-    expect(screen.getByText('Segmentation hidden by policy')).toBeInTheDocument()
+    expect(screen.getByText('Segmentation hidden')).toBeInTheDocument()
     expect(screen.getByText('Grad-CAM unavailable')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Segmentation overlay' })).toBeDisabled()
     expect(screen.getByRole('tab', { name: 'Grad-CAM overlay' })).toBeDisabled()
@@ -375,7 +375,7 @@ describe('BrainPages (Milestone 4)', () => {
     const { unmount: unmountEmpty } = renderBrainRoute('/assessments/brain/brain-empty-mask/viewer')
 
     await screen.findByRole('heading', { name: 'Pituitary pattern' })
-    expect(screen.getByText(/The segmentation mask is empty/i)).toBeInTheDocument()
+    expect(screen.getByText(/No region was highlighted by the segmentation model/i)).toBeInTheDocument()
     expect(screen.queryByText(/Outputs disagree/i)).toBeNull()
     expect(screen.queryByText(/Uncertain classification/i)).toBeNull()
 

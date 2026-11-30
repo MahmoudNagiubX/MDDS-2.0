@@ -9,7 +9,6 @@ import {
   InlineError,
   LoadingState,
   MotionPage,
-  Notice,
   PageHeading,
   StatusBadge,
 } from '../components/common'
@@ -92,6 +91,38 @@ const configs = {
       { title: 'Medical history', subtitle: 'Recorded conditions and symptoms', fields: ['htn', 'dm', 'cad', 'appet', 'pe', 'ane'] },
     ],
   },
+}
+
+const resultInputKeys = {
+  cardiovascular: new Set(['age_years', 'ap_hi', 'ap_lo', 'bmi', 'cholesterol', 'gluc']),
+  diabetes: new Set(['bmi', 'highbp', 'highchol', 'cholcheck', 'genhlth', 'heartdiseaseorattack', 'physactivity']),
+  kidney: new Set(['sc', 'bu', 'hemo', 'pcv', 'bgr', 'bp', 'sg', 'al']),
+}
+const hiddenDiabetesExplanationKeys = new Set(['age', 'sex', 'education', 'income'])
+
+const brainClasses = new Set(['glioma', 'meningioma', 'pituitary', 'no_tumor'])
+
+function normalizeResultInputKey(key) {
+  return String(key || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+}
+
+function hasValidBrainScores(result) {
+  const scores = result?.class_scores
+  if (!scores || typeof scores !== 'object' || Array.isArray(scores)) return true
+  const entries = Object.entries(scores)
+  if (entries.length !== brainClasses.size || entries.some(([key, value]) => !brainClasses.has(key))) return false
+  const values = entries.map(([, value]) => Number(value))
+  if (values.some((value) => !Number.isFinite(value) || value < 0 || value > 1)) return false
+  if (Math.abs(values.reduce((sum, value) => sum + value, 0) - 1) > 1e-3) return false
+
+  const predictedClass = result.predicted_class
+  const predictedScore = Number(scores[predictedClass])
+  const modelScore = result.model_score == null ? null : Number(result.model_score)
+  return (
+    Number.isFinite(predictedScore) &&
+    entries.every(([, value]) => predictedScore >= Number(value)) &&
+    (modelScore == null || (Number.isFinite(modelScore) && Math.abs(predictedScore - modelScore) <= 1e-6))
+  )
 }
 
 const labelOverrides = {
@@ -1136,22 +1167,51 @@ function ResultsPage({ assessmentId }) {
   const status = assessment.status || 'completed'
   const classification = assessment.result?.classification
   const isFailed = status === 'failed' || classification === 'failed'
+  const positive = classification === 'screen_positive'
+  const rawScore = assessment.result?.model_score
+  const numericScore = rawScore == null || rawScore === '' ? Number.NaN : Number(rawScore)
+  const hasNumericScore = Number.isFinite(numericScore) && numericScore >= 0 && numericScore <= 1
+  const score = hasNumericScore ? numericScore : null
+  const clampedScore = score != null ? Math.min(1, Math.max(0, score)) : 0
+  const rawThreshold = assessment.result?.decision_threshold
+  const numericThreshold = rawThreshold == null || rawThreshold === '' ? Number.NaN : Number(rawThreshold)
+  const hasValidThreshold = Number.isFinite(numericThreshold) && numericThreshold >= 0 && numericThreshold <= 1
+  const threshold = hasValidThreshold ? numericThreshold : null
+  const knownTabularClass = classification === 'screen_positive' || classification === 'screen_negative'
+  const knownBrainClass = brainClasses.has(assessment.result?.predicted_class)
+  const hasClassScores = Boolean(assessment.result?.class_scores)
+  const thresholdMismatch =
+    !brain &&
+    knownTabularClass &&
+    hasNumericScore &&
+    hasValidThreshold &&
+    (numericScore >= numericThreshold) !== (classification === 'screen_positive')
+  const invalidTabularOutput =
+    !brain &&
+    (!knownTabularClass || !hasNumericScore || (rawThreshold != null && !hasValidThreshold) || thresholdMismatch)
+  const invalidBrainOutput =
+    brain &&
+    (!knownBrainClass ||
+      (rawScore != null && !hasNumericScore) ||
+      (hasClassScores && !hasValidBrainScores(assessment.result)))
   const isIndeterminate =
     !isFailed &&
     (status === 'indeterminate' ||
       classification === 'indeterminate' ||
-      (!brain && assessment.result?.model_score == null))
-  const positive = classification === 'screen_positive'
-  const rawScore = assessment.result?.model_score
-  const hasNumericScore = rawScore != null && Number.isFinite(Number(rawScore))
-  const score = hasNumericScore ? Number(rawScore) : null
-  const clampedScore = score != null ? Math.min(1, Math.max(0, score)) : 0
-  const threshold =
-    assessment.result?.decision_threshold != null && Number.isFinite(Number(assessment.result.decision_threshold))
-      ? Number(assessment.result.decision_threshold)
-      : null
+      invalidTabularOutput ||
+      invalidBrainOutput)
 
-  const shap = !isFailed ? assessment.explanation?.features || [] : []
+  const shap = !isFailed && !isIndeterminate && Array.isArray(assessment.explanation?.features)
+    ? assessment.explanation.features
+        .filter((item) => item?.contribution != null && Number.isFinite(Number(item.contribution)))
+        .filter(
+          (item) =>
+            assessment.module !== 'diabetes' ||
+            !hiddenDiabetesExplanationKeys.has(normalizeResultInputKey(item.name)),
+        )
+        .sort((a, b) => Math.abs(Number(b.contribution)) - Math.abs(Number(a.contribution)))
+        .slice(0, 5)
+    : []
   const maxAbsShap = Math.max(...shap.map((item) => Math.abs(Number(item.contribution) || 0)), 0.0001)
 
   const moduleConfig = configs[assessment.module]
@@ -1163,7 +1223,6 @@ function ResultsPage({ assessmentId }) {
   const findingTone = isFailed || isIndeterminate ? 'indeterminate' : brain ? 'brain' : positive ? 'positive' : 'negative'
   const findingTitle = getFindingHeading({ brain, isFailed, isIndeterminate, positive, assessment })
   const interpretation = getInterpretationText({ brain, isFailed, isIndeterminate, assessment })
-  const serverLabel = assessment.result?.label
   const nextStepText = isFailed
     ? null
     : assessment.result?.next_steps?.find(Boolean) ||
@@ -1171,10 +1230,10 @@ function ResultsPage({ assessmentId }) {
         ? 'Share this scan and summary with a neurologist or radiologist.'
         : 'Share this output with a clinician.')
 
-  const totalProvidedCount =
-    assessment.module === 'kidney'
-      ? (assessment.input_completeness?.observed ?? enteredEntries.length)
-      : enteredEntries.length
+  const visibleInputKeys = resultInputKeys[assessment.module] || new Set()
+  const relevantInputEntries = [...enteredEntries, ...derivedEntries].filter((item) =>
+    visibleInputKeys.has(normalizeResultInputKey(item.key))
+  )
 
   return (
     <MotionPage className="result-page">
@@ -1185,7 +1244,7 @@ function ResultsPage({ assessmentId }) {
             <span aria-hidden="true">/</span>
             <span>Result</span>
           </nav>
-          <h1>{brain ? 'Assessment result' : 'Screening model output'}</h1>
+          <h1>Assessment result</h1>
           <p className="result-meta-line">
             {moduleName(assessment.module)} · Completed {new Date(assessment.created_at).toLocaleString()}
           </p>
@@ -1208,7 +1267,6 @@ function ResultsPage({ assessmentId }) {
 
           <div className="result-finding-head">
             <div className="eyebrow">MODEL FINDING</div>
-            {serverLabel && <span className="result-label-chip">{serverLabel}</span>}
           </div>
 
           <h2 className="result-finding-title">{findingTitle}</h2>
@@ -1364,61 +1422,21 @@ function ResultsPage({ assessmentId }) {
 
       {brain && <BrainResultAssets assessment={assessment} />}
 
-      <Card className="result-panel inputs-summary-card">
-        <div className="panel-heading">
-          <h3>{totalProvidedCount > 0 || derivedEntries.length > 0 ? 'Inputs you provided' : 'Assessment details'}</h3>
-          {assessment.module === 'kidney' && totalProvidedCount > 0 && (
-            <span className="inputs-count-pill tnum">{totalProvidedCount} of 24 provided</span>
-          )}
-        </div>
-
-        {totalProvidedCount > 0 || derivedEntries.length > 0 ? (
-          <>
-            {enteredEntries.length > 0 && (
-              <dl className="inputs-summary-grid">
-                {enteredEntries.map((item) => (
-                  <div className="input-summary-item" key={item.key}>
-                    <dt>{item.label}</dt>
-                    <dd className="tnum">{item.value}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-
-            {derivedEntries.length > 0 && (
-              <div className="derived-inputs-section">
-                <div className="derived-inputs-heading">
-                  <span>Derived on server</span>
-                  <small>Calculated from your entered measurements</small>
-                </div>
-                <dl className="inputs-summary-grid">
-                  {derivedEntries.map((item) => (
-                    <div className="input-summary-item is-derived" key={`derived-${item.key}`}>
-                      <dt>{item.label}</dt>
-                      <dd className="tnum">{item.value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            )}
-          </>
-        ) : (
-          <div className="detail-list">
-            <div>
-              <span>Module</span>
-              <strong>{moduleName(assessment.module)}</strong>
-            </div>
-            <div>
-              <span>Completed</span>
-              <strong>{new Date(assessment.created_at).toLocaleString()}</strong>
-            </div>
-            <div>
-              <span>Assessment status</span>
-              <StatusBadge tone={statusTone}>{status}</StatusBadge>
-            </div>
+      {!brain && relevantInputEntries.length > 0 && (
+        <Card className="result-panel inputs-summary-card">
+          <div className="panel-heading">
+            <h3>Key inputs</h3>
           </div>
-        )}
-      </Card>
+          <dl className="inputs-summary-grid">
+            {relevantInputEntries.map((item) => (
+              <div className="input-summary-item" key={item.key}>
+                <dt>{item.label}</dt>
+                <dd className="tnum">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </Card>
+      )}
 
       <footer className="result-actions">
         <div className="result-actions-left">
@@ -1451,6 +1469,7 @@ function ResultsPage({ assessmentId }) {
 
 function BrainResultAssets({ assessment }) {
   const assets = assessment.assets || []
+  const segmentationStatus = assessment.segmentation?.status
   return (
     <Card className="result-panel brain-assets-panel">
       <div className="panel-heading">
@@ -1466,18 +1485,20 @@ function BrainResultAssets({ assessment }) {
         {['original', 'gradcam_overlay', 'segmentation_overlay'].map((assetType) => (
           <div className="asset-status" key={assetType}>
             <span>{assetType.replaceAll('_', ' ')}</span>
-            <StatusBadge tone={assets.some((asset) => asset.asset_type === assetType) ? 'success' : 'neutral'}>
-              {assets.some((asset) => asset.asset_type === assetType) ? 'Available' : 'Not available'}
+            <StatusBadge
+              tone={assets.some((asset) => asset.asset_type === assetType) ? 'success' : 'neutral'}
+            >
+              {assetType === 'segmentation_overlay' && segmentationStatus === 'empty_mask'
+                ? 'No region highlighted'
+                : assetType === 'segmentation_overlay' && segmentationStatus === 'not_run_no_tumor_class'
+                  ? 'Not run'
+                  : assets.some((asset) => asset.asset_type === assetType)
+                    ? 'Available'
+                    : 'Unavailable'}
             </StatusBadge>
           </div>
         ))}
       </div>
-      {assessment.result?.predicted_class === 'no_tumor' && (
-        <Notice>
-          A no-tumor classification does not rule out disease. Segmentation absence behavior has not been
-          validated.
-        </Notice>
-      )}
     </Card>
   )
 }

@@ -334,7 +334,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     )
 
     // Navigated to result page
-    await screen.findByRole('heading', { name: 'Screening model output' })
+    await screen.findByRole('heading', { name: 'Assessment result' })
     expect(screen.getByText('Cardiovascular disease label predicted')).toBeInTheDocument()
     expect(screen.getByText('0.710')).toBeInTheDocument()
     expect(screen.getByText('Model score (uncalibrated)')).toBeInTheDocument()
@@ -347,15 +347,15 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.queryByText('Ap Hi')).toBeNull()
     expect(screen.queryByText('Ap Lo')).toBeNull()
     expect(screen.queryByText('Age Years')).toBeNull()
-    expect(screen.getAllByText('Systolic blood pressure').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getAllByText('Diastolic blood pressure').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Systolic blood pressure').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText('Diastolic blood pressure').length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Body mass index (derived)')).toBeInTheDocument()
-    expect(screen.getByText('Pulse pressure (derived)')).toBeInTheDocument()
+    expect(screen.queryByText('Pulse pressure (derived)')).toBeNull()
 
     // Derived values formatted sensibly (26.9 kg/m², not 26.92743764172336) and separated from entered values
     expect(screen.queryByText(/26\.9274/)).toBeNull()
     expect(screen.getAllByText('26.9 kg/m²').length).toBeGreaterThanOrEqual(2)
-    expect(screen.getByText('Derived on server')).toBeInTheDocument()
+    expect(screen.queryByText('Derived on server')).toBeNull()
 
     // Concise clinician next step kept; raw limitations and provenance disclosure removed
     expect(screen.getByText('Share this output with a clinician.')).toBeInTheDocument()
@@ -605,11 +605,11 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     renderAssessment('/results/kid-ind')
 
-    await screen.findByText('Indeterminate — output withheld')
+    await screen.findByText(/Indeterminate.*output withheld/)
     expect(screen.getByText('No score shown')).toBeInTheDocument()
     expect(screen.queryByText('0.000')).toBeNull()
     expect(screen.getByText('No explanation for this output')).toBeInTheDocument()
-    expect(screen.getByText('3 of 24 provided')).toBeInTheDocument()
+    expect(screen.getByText('Key inputs')).toBeInTheDocument()
     expect(screen.queryByText('Not provided')).toBeNull()
     expect(screen.getByText('Ask whether an eGFR test is needed.')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Limitations' })).toBeNull()
@@ -617,6 +617,63 @@ describe('AssessmentPages (Milestone 3)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Download report/i }))
     await waitFor(() => expect(downloadSpy).toHaveBeenCalledWith('kid-ind'))
     expect(saveBlobSpy).toHaveBeenCalled()
+  })
+
+  it('withholds tabular results when the saved class conflicts with its threshold', async () => {
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessments/cardio-mismatch') {
+        return Promise.resolve({
+          assessment: {
+            id: 'cardio-mismatch',
+            module: 'cardiovascular',
+            status: 'completed',
+            created_at: '2026-11-24T12:12:00+00:00',
+            inputs: { age_years: 48, ap_hi: 122, ap_lo: 80 },
+            result: {
+              classification: 'screen_positive',
+              model_score: 0.24,
+              decision_threshold: 0.5,
+              calibrated: false,
+            },
+            explanation: { features: [{ name: 'ap_hi', contribution: 0.2 }] },
+          },
+        })
+      }
+      if (path === '/assessment-schemas') return Promise.resolve({ schemas: mockSchemas })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+
+    renderAssessment('/results/cardio-mismatch')
+
+    await screen.findByText('Indeterminate — output withheld')
+    expect(screen.getByText('No score shown')).toBeInTheDocument()
+    expect(screen.queryByText('Cardiovascular disease label predicted')).toBeNull()
+    expect(screen.queryByText('Model score (uncalibrated)')).toBeNull()
+    expect(screen.getByText('No explanation for this output')).toBeInTheDocument()
+  })
+
+  it('withholds an MRI finding when the class score map contradicts the predicted class', async () => {
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({
+      assessment: {
+        id: 'brain-mismatch',
+        module: 'brain',
+        status: 'completed',
+        created_at: '2026-11-24T12:12:00+00:00',
+        result: {
+          predicted_class: 'no_tumor',
+          classification: 'no_tumor_pattern_predicted',
+          model_score: 0.8,
+          class_scores: { no_tumor: 0.2, glioma: 0.7, meningioma: 0.05, pituitary: 0.05 },
+        },
+      },
+    })
+
+    renderAssessment('/results/brain-mismatch')
+
+    await screen.findByText(/Indeterminate.*output withheld/)
+    expect(screen.getByText('No score shown')).toBeInTheDocument()
+    expect(screen.queryByText('No tumor pattern predicted')).toBeNull()
+    expect(screen.queryByText('0.800')).toBeNull()
   })
 
   it('preserves BrainResultAssets on brain assessment results', async () => {
@@ -627,10 +684,12 @@ describe('AssessmentPages (Milestone 3)', () => {
         status: 'partial',
         created_at: '2026-11-24T12:12:00+00:00',
         model: { id: 'brain-densenet', version: 'v1.0' },
+        segmentation: { status: 'empty_mask', mask_pixel_count: 0, image_pixel_fraction: 0 },
         result: {
           predicted_class: 'no_tumor',
           label: 'Brain MRI classification',
           model_score: 0.91,
+          class_scores: { no_tumor: 0.91, glioma: 0.04, meningioma: 0.03, pituitary: 0.02 },
           calibrated: false,
         },
         assets: [{ asset_type: 'original' }, { asset_type: 'gradcam_overlay' }],
@@ -644,8 +703,9 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getByText('No tumor pattern predicted')).toBeInTheDocument()
     expect(screen.getByText('Available image views')).toBeInTheDocument()
     expect(screen.getAllByText('Available')).toHaveLength(2)
-    expect(screen.getByText('Not available')).toBeInTheDocument()
-    expect(screen.getByText(/Segmentation absence behavior has not been validated/)).toBeInTheDocument()
+    expect(screen.getByText('No region highlighted')).toBeInTheDocument()
+    expect(screen.getByText('No region highlighted')).toBeInTheDocument()
+    expect(screen.queryByText(/Segmentation absence behavior has not been validated/)).toBeNull()
     expect(screen.getByRole('link', { name: /Open MRI viewer/i })).toHaveAttribute(
       'href',
       '/assessments/brain/brain-1/viewer'
@@ -662,7 +722,7 @@ describe('AssessmentPages (Milestone 3)', () => {
             status: 'completed',
             created_at: '2026-11-18T18:40:00+00:00',
             model: { id: 'diabetes-catboost', version: 'v1.0' },
-            inputs: { Sex: 0, BMI: 29.4, HighBP: 1 },
+            inputs: { Sex: 0, Age: 8, Education: 5, Income: 6, BMI: 29.4, HighBP: 1 },
             result: {
               classification: 'screen_negative',
               label: 'Diabetes & Prediabetes Screening',
@@ -692,6 +752,10 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.queryByText(/Body mass index \(derived\)/i)).toBeNull()
     expect(screen.queryByText('Derived on server')).toBeNull()
     expect(screen.getAllByText('Body mass index (BMI)').length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('Age group')).toBeNull()
+    expect(screen.queryByText('Sex category')).toBeNull()
+    expect(screen.queryByText('Income bracket')).toBeNull()
+    expect(screen.queryByText('Highest education level')).toBeNull()
     expect(screen.getAllByText('29.4 kg/m²').length).toBeGreaterThanOrEqual(2)
   })
 
