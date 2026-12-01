@@ -33,3 +33,13 @@ Backend implementation commits: 51965e45edc5069754fcf51df299d48088d57a40 and 889
 - Failed: Playwright main authenticated flow stopped at an assertion that excludes any Model score text. Two other Playwright scenarios passed. The new consent and MRI memory acceptance flows, retry verification in the browser, and screenshot delivery remain open.
 - Hydrogen XHigh was still active at the last check. Its frontend edits remain local and uncommitted pending browser verification.
 - Backend commit: c87917730aeb7c72216ae5e482b2c2f12427d2a1.
+
+## Browser acceptance update
+
+- Hydrogen XHigh finished the frontend implementation. Independent verification passed 53 frontend tests and the production build.
+- The first real MRI chat on a fresh server exposed lazy tool initialization after the saved-record path. Moving initialization before that path allows saved-result explanations to work independently of Groq. Context-aware reassurance and segmentation wording now pass the scope guard.
+- Passed: all 3 Playwright scenarios. The authenticated scenario verifies exact record IDs for new-chat MRI, three MRI follow-ups, another new MRI chat, and separate Heart, Diabetes, and Kidney explanations. Revoking consent in Profile & Settings changed the header to Context: Off and the API returned no assessment reference or retrieval tools.
+- Passed with limitations: the quick-topic request reached the API and displayed the expected provider-unavailable response in the isolated browser server. The historic invalid-request trigger was not reproduced. Retry is covered by frontend tests. A browser retry capture, post-login consent recheck, and rendering a live Groq answer in the browser were not verified.
+- MRI follow-ups reuse the canonical saved interpretation and next steps. The fixture had a classification finding plus a highlighted region. This run did not exercise a disagreement fixture in the browser.
+- Inspected screenshots: [initial / Context On](screenshots/medical-agent-final-completion/assistant-initial-no-steps.png), [MRI in a new chat](screenshots/medical-agent-final-completion/assistant-mri-new-chat.png), [follow-up](screenshots/medical-agent-final-completion/assistant-mri-follow-up.png), [Heart explanation](screenshots/medical-agent-final-completion/assistant-heart-context.png), and [Context Off after revocation](screenshots/medical-agent-final-completion/assistant-context-off.png).
+- Integration commits before this report: c879177, 1cd9ae7, and ab04e3d. The final delivery commit is the revision containing this section.

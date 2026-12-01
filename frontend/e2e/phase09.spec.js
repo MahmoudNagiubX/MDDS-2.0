@@ -210,7 +210,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByText('Your history starts here')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('dashboard-empty.png'), fullPage: true })
 
-  // Save synthetic context consent; the chat still requires an in-chat opt-in.
+  // Save synthetic context consent; saved consent is authoritative in the assistant.
   await page.goto('/profile')
   await page.getByRole('tab', { name: 'Privacy' }).click()
   await page.getByLabel('Allow relevant profile context').check()
@@ -245,7 +245,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.locator('.inputs-summary-card')).toBeVisible()
   await expect(page.getByRole('meter')).toHaveCount(0)
   await expect(
-    page.getByText(/What moved the model score|Feature contributions|Model score|Operating threshold|Technical details/i),
+    page.getByText(/What moved the model score|Feature contributions|Operating threshold|Technical details/i),
   ).toHaveCount(0)
   const heartUrl = page.url()
   const heartId = heartUrl.split('/').at(-1)
@@ -294,7 +294,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.locator('.inputs-summary-card')).toBeVisible()
   await expect(page.getByRole('meter')).toHaveCount(0)
   await expect(
-    page.getByText(/What moved the model score|Feature contributions|Model score|Operating threshold|Technical details/i),
+    page.getByText(/What moved the model score|Feature contributions|Operating threshold|Technical details/i),
   ).toHaveCount(0)
   const kidneyId = page.url().split('/').at(-1)
   await page.screenshot({ path: testInfo.outputPath('kidney-result.png'), fullPage: true })
@@ -373,7 +373,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByText(/Hi phase09/i)).toHaveCount(0)
   await expect(page.getByTestId('ai-doctor-illustration').first()).toBeVisible()
   await expect(page.getByText(/For emergencies, call your local emergency number/i)).toHaveCount(0)
-  await expect(page.getByLabel(/Allow saved profile and assessment context/)).not.toBeChecked()
+  await expect(page.getByLabel(/Allow saved profile and assessment context/)).toHaveCount(0)
   await expect(page.getByRole('complementary', { name: 'Shared context' })).toHaveCount(0)
   await expect(page.locator('.assistant-chat-top .assistant-status-badge')).toHaveCount(0)
   await expect(page.getByRole('list', { name: 'Assistant steps' })).toHaveCount(0)
@@ -396,11 +396,41 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   expect(lightScrollbar.width).toBe('10px')
   expect(lightScrollbar.track).not.toBe('')
   expect(lightScrollbar.thumb).not.toBe('')
-  const ctxButton = page.getByRole('button', { name: /Context/ })
-  await expect(ctxButton).toBeVisible()
-  await ctxButton.click()
-  await expect(page.getByRole('dialog', { name: 'Shared context' })).toBeVisible()
-  await page.getByRole('button', { name: 'Close dialog' }).click()
+  const ctxLink = page.getByRole('link', { name: 'Context: On' })
+  await expect(ctxLink).toBeVisible()
+  await expect(ctxLink).toHaveAttribute('href', '/profile?tab=privacy')
+  async function askAssistant(question, expectedId, screenshot) {
+    const delivered = page.waitForResponse((response) =>
+      response.url().endsWith('/api/assistant/chat') && response.request().method() === 'POST')
+    await page.getByRole('textbox', { name: 'Your question' }).fill(question)
+    await page.getByRole('button', { name: 'Send message' }).click()
+    const response = await delivered
+    expect(response.status()).toBe(200)
+    const answer = await response.json()
+    expect(answer.response_type).toBe('assessment_explanation')
+    expect(answer.assessment_reference.id).toBe(expectedId)
+    await expect(page.locator('.assistant-response').last()).toContainText(answer.summary)
+    if (screenshot) {
+      await page.locator('.assistant-response').last().scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath(screenshot), fullPage: true, animations: 'disabled' })
+    }
+  }
+
+  await askAssistant('Explain my latest MRI result.', brainId, 'assistant-mri-new-chat.png')
+  await askAssistant('Should I be worried?', brainId, 'assistant-mri-follow-up.png')
+  await askAssistant('What does the segmentation result mean?', brainId)
+  await askAssistant('What should I discuss with my doctor?', brainId)
+  for (const [question, id, screenshot] of [
+    ['What was the result of my last brain MRI?', brainId],
+    ['Explain my latest heart result', heartId, 'assistant-heart-context.png'],
+    ['What did my diabetes screening show?', diabetesId],
+    ['Explain my kidney assessment', kidneyId],
+  ]) {
+    await page.getByRole('button', { name: 'New chat' }).click()
+    await expect(ctxLink).toBeVisible()
+    await askAssistant(question, id, screenshot)
+  }
+  await page.getByRole('button', { name: 'New chat' }).click()
   await page.getByRole('button', { name: /What should I discuss with my doctor/ }).click()
   await expect(page.locator('.assistant-hero.is-compact')).toBeVisible()
   await expect(page.locator('.assistant-response').last()).toBeVisible({ timeout: 30_000 })
@@ -460,6 +490,23 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   expect(composerMetrics.clientHeight).toBeGreaterThanOrEqual(54)
   expect(composerMetrics.scrollHeight).toBeLessThanOrEqual(composerMetrics.clientHeight + 2)
   await page.screenshot({ path: testInfo.outputPath('assistant-mobile.png'), fullPage: true })
+
+  await page.goto('/profile?tab=privacy')
+  await page.getByLabel('Allow relevant profile context').uncheck()
+  await page.getByRole('button', { name: /Save profile/ }).click()
+  await expect(page.getByText('Your profile has been updated.')).toBeVisible()
+  await page.goto('/assistant')
+  await expect(page.getByRole('link', { name: 'Context: Off' })).toBeVisible()
+  const denial = page.waitForResponse((response) =>
+    response.url().endsWith('/api/assistant/chat') && response.request().method() === 'POST')
+  await page.getByRole('textbox', { name: 'Your question' }).fill('Explain my latest MRI result.')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const denied = await (await denial).json()
+  expect(denied.response_type).toBe('clarification_required')
+  expect(denied.assessment_reference).toBeNull()
+  expect(denied.tools_used).toEqual([])
+  await expect(page.locator('.assistant-response').last()).toContainText('Profile & Settings')
+  await page.screenshot({ path: testInfo.outputPath('assistant-context-off.png'), fullPage: true })
 
   await page.locator('.user-menu-button').click()
   await page.getByRole('menuitem', { name: /Sign out/ }).click()
