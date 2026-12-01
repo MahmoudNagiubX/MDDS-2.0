@@ -84,10 +84,10 @@ _MEDICAL_DOMAIN = re.compile(
     r"\b(?:health|medical|doctor|clinician|hospital|clinic|appointment|symptom|disease|illness|"
     r"condition|diagnos\w*|treatment|screening|assessment|blood test|lab test|medication|medicine|"
     r"drug|prescription|dosage|dose|side effect|interaction|allerg\w*|pain|fever|cough|headache|"
-    r"breath\w*|chest|heart|cardiac|blood pressure|hypertension|hypotension|stroke|brain|mri|tumou?r|cancer|kidney|renal|"
+    r"breath\w*|chest|heart|cardiac|blood pressure|hypertension|hypotension|stroke|brain|mris?|tumou?r|cancer|kidney|renal|"
     r"diabetes|prediabetes|glucose|insulin|cholesterol|pregnan\w*|vaccine|vaccination|infection|rash|"
     r"nausea|vomit\w*|dizz\w*|fatigue|mental health|anxiety|depression|nutrition|diet|"
-    r"radiolog\w*|scan|imaging|segmentation|test result|my result|my assessment)\b",
+    r"radiolog\w*|scans?|imaging|segmentation|test results?|my results?|my assessments?)\b",
     re.I,
 )
 _COMMON_MEDICATION_NAMES = re.compile(
@@ -109,8 +109,8 @@ _UNRELATED_TASK = re.compile(
     re.I,
 )
 _ASSESSMENT_QUESTION = re.compile(
-    r"\b(?:my|latest|most recent|previous|earlier|this|that)\b.{0,60}\b(?:assessment|screening|result|report|mri|scan)\b|"
-    r"\b(?:assessment|screening|result|report|mri|scan)\b.{0,60}\b(?:my|mean|explain|why|what|show)\b|"
+    r"\b(?:my|latest|most recent|previous|earlier|this|that)\b.{0,60}\b(?:assessments?|screenings?|results?|reports?|mris?|scans?)\b|"
+    r"\b(?:assessments?|screenings?|results?|reports?|mris?|scans?)\b.{0,60}\b(?:my|mean|explain|why|what|show)\b|"
     r"\b(?:what does|what did|what was|explain|interpret|why did)\b.{0,50}\b(?:my|this|that|latest|previous)\b.{0,50}\b(?:result|assessment|screening|report|mri|scan)\b",
     re.I,
 )
@@ -118,9 +118,9 @@ _ASSESSMENT_MODULE_PATTERNS = {
     "cardiovascular": re.compile(r"\b(?:cardiovascular|heart|blood pressure|cardiac)\b", re.I),
     "diabetes": re.compile(r"\b(?:diabetes|prediabetes|blood sugar|glucose)\b", re.I),
     "kidney": re.compile(r"\b(?:kidney|renal|ckd)\b", re.I),
-    "brain": re.compile(r"\b(?:brain|mri|scan|tumou?r|glioma|meningioma|pituitary)\b", re.I),
+    "brain": re.compile(r"\b(?:brain|mris?|scans?|tumou?r|glioma|meningioma|pituitary)\b", re.I),
 }
-_SHORT_FOLLOW_UP = re.compile(r"\b(?:what does that mean|should i be worried|should i be concerned|why|how so|what next|and then|tell me more|can you explain that)\b", re.I)
+_SHORT_FOLLOW_UP = re.compile(r"\b(?:what does that mean|should i be worried|should i be concerned|what changed|why|how so|what next|and then|tell me more|can you explain that)\b", re.I)
 _LATEST_ASSESSMENT = re.compile(r"\b(?:latest|most recent|current|last)\b", re.I)
 
 

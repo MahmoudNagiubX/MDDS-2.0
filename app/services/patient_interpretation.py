@@ -14,9 +14,13 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
     reliability = reliability if isinstance(reliability, Mapping) else {}
     state = reliability.get("state")
     predicted = result.get("predicted_class")
+    predicted = predicted if isinstance(predicted, str) else None
     segmentation = result.get("segmentation")
     segmentation = segmentation if isinstance(segmentation, Mapping) else {}
     segmentation_status = segmentation.get("status")
+    category = {"glioma": "Glioma", "meningioma": "Meningioma", "pituitary": "Pituitary tumor"}.get(
+        predicted
+    )
 
     if state == "unsupported":
         return {
@@ -47,12 +51,19 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
         and predicted in {"glioma", "meningioma", "pituitary"}
         and segmentation_status != "available"
     ):
+        empty_mask = segmentation_status == "empty_mask"
+        explanation = (
+            "The classifier flagged a pattern, but segmentation did not highlight a region."
+            if empty_mask
+            else "The classifier flagged a pattern, but a segmentation result was unavailable."
+        )
         return {
             "state": "disagreement",
+            "leading_pattern": category,
             "main_finding": "The image result is inconclusive.",
-            "what_it_means": "The image check flagged a pattern, but the separate highlight check did not show a region. This result cannot confirm or rule out a tumor.",
+            "what_it_means": explanation + " This result cannot confirm or rule out a tumor.",
             "what_to_do_next": ["Have the MRI reviewed by a radiologist."],
-            "important_note": "An empty highlighted region does not rule out a tumor.",
+            "important_note": "An empty highlighted region does not rule out a tumor." if empty_mask else None,
         }
     if predicted == "no_tumor":
         return {

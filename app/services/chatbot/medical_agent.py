@@ -520,7 +520,8 @@ class MedicalAgent:
             return None
         message = request_data.message
         module = assessment_module(message)
-        compare = bool(re.search(r"\bcompar(?:e|ing|ison)\b", message, re.I))
+        compare_from_anchor = bool(re.search(r"\bwhat (?:has )?changed\b", message, re.I))
+        compare = compare_from_anchor or bool(re.search(r"\bcompar(?:e|ing|ison)\b", message, re.I))
         previous = bool(re.search(r"\b(?:previous|prior|earlier)\b", message, re.I))
         latest = asks_for_latest_assessment(message)
         assessment_id = request_data.assessment_id
@@ -531,7 +532,7 @@ class MedicalAgent:
                 anchor_items = anchor.get("results") or []
                 if anchor_items:
                     anchor_module = anchor_items[0].get("assessment_type")
-                    if previous and (module is None or module == anchor_module):
+                    if (previous or compare_from_anchor) and (module is None or module == anchor_module):
                         previous_anchor = assessment_id
                     module = module or anchor_module
                 if latest or compare or previous or (
@@ -581,14 +582,28 @@ class MedicalAgent:
                     status="insufficient_evidence",
                 )
             if compare:
+                pair = items[:2]
+                if compare_from_anchor and previous_anchor:
+                    index = next(
+                        (index for index, item in enumerate(items) if item.get("id") == previous_anchor),
+                        len(items),
+                    )
+                    pair = items[index:index + 2]
+                if len(pair) < 2:
+                    return safe_response(
+                        "I could not find an earlier result to compare with this assessment.",
+                        response_type="insufficient_evidence",
+                        status="insufficient_evidence",
+                    )
                 findings = [
                     f"{item.get('assessment_date', '')[:10]}: "
                     f"{item.get('patient_interpretation', {}).get('main_finding', 'Finding unavailable.')}"
-                    for item in items[:2]
+                    for item in pair
                 ]
                 return AssistantResponse(
                     status="success", response_type="assessment_explanation", urgency="routine",
-                    summary="Here are your two most recent saved results.",
+                    summary=("Here is how the saved findings compare." if compare_from_anchor
+                             else "Here are your two most recent saved results."),
                     key_points=findings, clarifying_questions=[], medication_information=[],
                     next_steps=[], warning_signs=[], sources=[], limitations=[],
                     tools_used=["get_assessment_results"],
@@ -629,7 +644,13 @@ class MedicalAgent:
 
         what_it_means = interpretation.get("what_it_means")
         key_points = [what_it_means] if isinstance(what_it_means, str) and what_it_means else []
-        if re.search(r"\b(?:why|because|factor|contribut|influenc)\b", request_data.message, re.I):
+        if interpretation.get("state") == "disagreement" and interpretation.get("leading_pattern") in {
+            "Glioma", "Meningioma", "Pituitary tumor",
+        }:
+            key_points.insert(0, f"Leading classifier pattern: {interpretation['leading_pattern']}.")
+        if selected.get("assessment_type") != "brain" and re.search(
+            r"\b(?:why|because|factors?|contribut\w*|influenc\w*)\b", message, re.I
+        ):
             recorded = selected.get("relevant_recorded_information")
             if isinstance(recorded, dict) and recorded:
                 summary = "; ".join(f"{key}: {value}" for key, value in list(recorded.items())[:4])

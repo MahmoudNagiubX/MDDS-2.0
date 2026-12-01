@@ -570,6 +570,26 @@ def test_comparing_latest_mris_ignores_a_pinned_older_result(monkeypatch):
         "2026-11-30: Inconclusive. Automated checks disagree.",
         "2026-11-28: No screening signal detected.",
     ]
+    anchored = agent.respond(
+        17, "What changed since my previous assessment?",
+        use_patient_context=True, assessment_id=older_id,
+    )
+    assert anchored.response_type == "insufficient_evidence"
+
+
+def test_saved_assessment_starter_and_plural_requests_are_recognized():
+    from app.services.chatbot.medical_safety import assessment_module, assessment_question
+
+    for question, module in (
+        ("Understand my MRI result", "brain"),
+        ("Compare my last two MRIs", "brain"),
+        ("Explain my kidney results", "kidney"),
+        ("What did my last diabetes screening show?", "diabetes"),
+        ("Explain my latest heart assessment", "cardiovascular"),
+    ):
+        assert assessment_question(question)
+        assert assessment_module(question) == module
+
 
 
 def test_common_screening_conditions_pass_the_medical_scope_guard():

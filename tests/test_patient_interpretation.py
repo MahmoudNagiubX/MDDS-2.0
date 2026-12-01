@@ -44,6 +44,7 @@ def test_mri_high_score_and_empty_mask_are_inconclusive():
     assert "does not rule out" in interpretation["important_note"]
     assert "0.972" not in str(interpretation)
     assert "pituitary" not in interpretation["main_finding"].lower()
+    assert interpretation["leading_pattern"] == "Pituitary tumor"
 
 
 def test_mri_low_classifier_score_is_uncertain_even_when_segmentation_is_empty():
