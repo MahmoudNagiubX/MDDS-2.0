@@ -570,3 +570,10 @@ def test_comparing_latest_mris_ignores_a_pinned_older_result(monkeypatch):
         "2026-11-30: Inconclusive. Automated checks disagree.",
         "2026-11-28: No screening signal detected.",
     ]
+
+
+def test_common_screening_conditions_pass_the_medical_scope_guard():
+    from app.services.chatbot.medical_safety import medical_scope_response
+
+    for condition in ("hypertension", "hypotension", "prediabetes"):
+        assert medical_scope_response(f"What is {condition}?") is None

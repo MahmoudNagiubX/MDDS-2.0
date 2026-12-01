@@ -84,8 +84,8 @@ _MEDICAL_DOMAIN = re.compile(
     r"\b(?:health|medical|doctor|clinician|hospital|clinic|appointment|symptom|disease|illness|"
     r"condition|diagnos\w*|treatment|screening|assessment|blood test|lab test|medication|medicine|"
     r"drug|prescription|dosage|dose|side effect|interaction|allerg\w*|pain|fever|cough|headache|"
-    r"breath\w*|chest|heart|cardiac|blood pressure|stroke|brain|mri|tumou?r|cancer|kidney|renal|"
-    r"diabetes|glucose|insulin|cholesterol|pregnan\w*|vaccine|vaccination|infection|rash|"
+    r"breath\w*|chest|heart|cardiac|blood pressure|hypertension|hypotension|stroke|brain|mri|tumou?r|cancer|kidney|renal|"
+    r"diabetes|prediabetes|glucose|insulin|cholesterol|pregnan\w*|vaccine|vaccination|infection|rash|"
     r"nausea|vomit\w*|dizz\w*|fatigue|mental health|anxiety|depression|nutrition|diet|"
     r"radiolog\w*|scan|imaging|test result|my result|my assessment)\b",
     re.I,
