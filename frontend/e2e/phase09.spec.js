@@ -293,6 +293,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: 'Assessment result', exact: true })).toBeVisible()
   await expect(page.locator('.result-finding-card .result-finding-title')).toBeVisible()
+  await expect(page.locator('.result-finding-card .result-finding-title')).toHaveText(
+    /^(Heart Risk Detected|No Heart Risk Detected|Inconclusive Heart Result)$/,
+  )
   await expect(page.locator('.result-finding-card')).toContainText(/cardiovascular|heart|screening/i)
   await expect(page.getByRole('heading', { name: 'What this means' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'What to do next' })).toBeVisible()
@@ -317,6 +320,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: 'Assessment result', exact: true })).toBeVisible()
   await expect(page.locator('.result-finding-card .result-finding-title')).toBeVisible()
+  await expect(page.locator('.result-finding-card .result-finding-title')).toHaveText(
+    /^(Diabetes Detected|No Diabetes Detected|Inconclusive Diabetes Result)$/,
+  )
   await expect(page.locator('.result-finding-card')).toContainText(/diabetes|prediabetes|blood sugar|glucose/i)
   await expect(page.getByRole('heading', { name: 'What this means' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'What to do next' })).toBeVisible()
@@ -342,6 +348,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.getByRole('button', { name: /Run assessment|Run screening/ }).click()
   await expect(page.getByRole('heading', { name: 'Assessment result', exact: true })).toBeVisible()
   await expect(page.locator('.result-finding-card .result-finding-title')).toBeVisible()
+  await expect(page.locator('.result-finding-card .result-finding-title')).toHaveText(
+    /^(Kidney Concern Detected|No Kidney Concern Detected|Inconclusive Kidney Result)$/,
+  )
   await expect(page.locator('.result-finding-card')).toContainText(/kidney|renal|screening/i)
   await expect(page.getByRole('heading', { name: 'What this means' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'What to do next' })).toBeVisible()
@@ -374,6 +383,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByRole('heading', { name: 'Interactive MRI viewer' })).toBeVisible()
   await expect(page.locator('.viewer-header .result-meta-line')).not.toContainText(/EfficientNet|ResNet34/i)
   await expect(page.locator('.inspector-summary-card .inspector-finding')).toBeVisible()
+  await expect(page.locator('.inspector-summary-card .inspector-finding')).toHaveText(
+    /^(Tumor Detected|No Tumor Detected|Inconclusive MRI Result)$/,
+  )
   await expect(page.getByRole('heading', { name: 'What this means' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'What to do next' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Technical details/i })).toHaveCount(0)
@@ -424,6 +436,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page).toHaveURL(new RegExp(`/results/${brainId}$`))
   await expect(page.getByRole('heading', { name: 'Assessment result', exact: true })).toBeVisible()
   await expect(page.locator('.result-finding-card .result-finding-title')).toBeVisible()
+  await expect(page.locator('.result-finding-card .result-finding-title')).toHaveText(
+    /^(Tumor Detected|No Tumor Detected|Inconclusive MRI Result)$/,
+  )
   await expect(page.locator('.brain-assets-panel')).toBeVisible()
   await expect(page.getByText(/Technical details|What moved the model score|Feature contributions/i)).toHaveCount(0)
 
@@ -457,8 +472,8 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
     }),
   )
   await page.goto(`/results/${disagreementFixtureId}`)
-  await expect(page.getByRole('heading', { name: 'Inconclusive result' })).toBeVisible()
-  await expect(page.getByText('Leading pattern: Pituitary tumor')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Inconclusive MRI Result' })).toBeVisible()
+  await expect(page.getByText('Tumor Type: Pituitary Tumor')).toBeVisible()
   await expect(page.getByText(/no matching region was highlighted/i)).toBeVisible()
   await expect(page.getByText('0.972')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('mri-disagreement-ui-fixture.png'), fullPage: true })

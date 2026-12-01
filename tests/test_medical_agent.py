@@ -508,9 +508,9 @@ def test_understand_my_mri_starter_retrieves_and_explains_classifier_segmentatio
                     "assessment_date": "2026-11-30T10:00:00+00:00",
                     "patient_interpretation": {
                         "state": "disagreement",
-                        "main_finding": "Inconclusive result",
-                        "leading_pattern": "Pituitary tumor",
-                        "what_it_means": "The classifier flagged a possible pituitary tumor pattern, but no matching region was highlighted. The automated checks do not confirm or rule out a tumor.",
+                        "main_finding": "Inconclusive MRI Result",
+                        "leading_pattern": "Pituitary Tumor",
+                        "what_it_means": "The image check flagged a possible pituitary tumor finding, but no matching region was highlighted. The automated checks do not confirm or rule out a tumor.",
                         "what_to_do_next": ["Have the full MRI reviewed by a radiologist."],
                         "important_note": None,
                     },
@@ -528,8 +528,8 @@ def test_understand_my_mri_starter_retrieves_and_explains_classifier_segmentatio
     response = agent.respond(17, "Understand my MRI result", use_patient_context=True)
 
     assert response.response_type == "assessment_explanation"
-    assert response.summary == "Inconclusive result"
-    assert response.key_points[0] == "Leading pattern: Pituitary tumor."
+    assert response.summary == "Inconclusive MRI Result"
+    assert response.key_points[0] == "Tumor Type: Pituitary Tumor."
     assert "no matching region was highlighted" in response.key_points[1].lower()
     assert "report" not in response.summary.lower()
     assert response.assessment_reference.id == assessment_id

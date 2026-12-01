@@ -9,7 +9,7 @@ import { HeartIllustration, organFor } from '../components/organs'
 import {
   getAssessmentSummaryText,
   getInterpretationStateMeta,
-  INTERPRETATION_STATES,
+  resolvePatientInterpretation,
 } from '../utils/patientInterpretation'
 
 const PATHWAYS = [
@@ -41,18 +41,11 @@ function formatDate(iso, withTime = false) {
 }
 
 function recentStatusBadge(item) {
-  const state = item?.patient_interpretation?.state
-  if (INTERPRETATION_STATES.has(state)) {
-    return getInterpretationStateMeta(state)
-  }
-  if (item?.status === 'indeterminate' || item?.result?.classification === 'indeterminate') {
-    return { label: 'Uncertain', tone: 'indigo' }
-  }
-  if (item?.status === 'partial') return { label: 'Partial', tone: 'indigo' }
   if (item?.status === 'failed' || item?.result?.classification === 'failed') {
     return { label: 'Incomplete', tone: 'danger' }
   }
-  return { label: 'Completed', tone: 'success' }
+  const interpretation = resolvePatientInterpretation(item, { summaryMode: true })
+  return getInterpretationStateMeta(interpretation.state, item?.module || item?.assessment_type)
 }
 
 export default function DashboardPage() {

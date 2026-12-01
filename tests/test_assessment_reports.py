@@ -122,7 +122,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Inconclusive result"
+    assert heading == "Inconclusive Heart Result"
     assert not positive
 
     heading, _, positive = service._finding_summary(
@@ -136,7 +136,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Inconclusive result"
+    assert heading == "Inconclusive Diabetes Result"
     assert not positive
 
     heading, _, positive = service._finding_summary(
@@ -150,7 +150,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "No heart screening signal detected"
+    assert heading == "No Heart Risk Detected"
     assert not positive
 
     heading, meaning, positive = service._finding_summary(
@@ -164,7 +164,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "No diabetes screening signal detected"
+    assert heading == "No Diabetes Detected"
     assert "cannot rule out diabetes" in meaning.lower()
     assert not positive
 
@@ -179,7 +179,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "No kidney screening signal detected"
+    assert heading == "No Kidney Concern Detected"
     assert not positive
 
     # Legacy brain tumor prediction with missing/unavailable or empty segmentation resolves as inconclusive/disagreement
@@ -195,7 +195,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Inconclusive result"
+    assert heading == "Inconclusive MRI Result"
     assert "reliable patient-facing summary" in meaning.lower()
     assert not positive
 
@@ -213,9 +213,9 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
         }
     )
     assert empty_seg_tumor["state"] == "disagreement"
-    assert empty_seg_tumor["main_finding"] == "Inconclusive result"
-    assert empty_seg_tumor["leading_pattern"] == "Pituitary tumor"
-    assert "pituitary tumor pattern" in empty_seg_tumor["what_it_means"].lower()
+    assert empty_seg_tumor["main_finding"] == "Inconclusive MRI Result"
+    assert empty_seg_tumor["leading_pattern"] == "Pituitary Tumor"
+    assert "pituitary tumor finding" in empty_seg_tumor["what_it_means"].lower()
 
     # Non-empty available segmentation allows everyday-worded screening finding with visual-aid caveat
     heading, meaning, positive = service._finding_summary(
@@ -231,7 +231,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             "segmentation": {"status": "available", "mask_pixel_count": 320},
         },
     )
-    assert heading == "Meningioma-like pattern detected"
+    assert heading == "Tumor Detected"
     assert "does not confirm a tumor" in meaning.lower()
     assert positive
 
@@ -253,7 +253,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
         }
     )
     assert incomplete_segmentation["state"] == "uncertain"
-    assert incomplete_segmentation["leading_pattern"] == "Pituitary tumor"
+    assert incomplete_segmentation["leading_pattern"] == "Pituitary Tumor"
     assert "incomplete" in incomplete_segmentation["what_it_means"].lower()
 
     no_tumor_interp = service._resolve_patient_interpretation(
@@ -269,7 +269,8 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
         }
     )
     assert no_tumor_interp["state"] == "no_pattern_detected"
-    assert "does not rule out a tumor" in no_tumor_interp["what_it_means"].lower()
+    assert no_tumor_interp["main_finding"] == "No Tumor Detected"
+    assert "cannot rule out a tumor" in no_tumor_interp["what_it_means"].lower()
 
 
 def test_brain_report_uses_top_level_empty_mask_status_without_technical_metrics():
@@ -328,8 +329,8 @@ def test_report_uses_patient_interpretation_and_omits_scores_thresholds_and_shap
         service._styles(),
     )
     summary_text = " ".join(_paragraph_texts(summary_story))
-    assert "Heart screening signal detected" in summary_text
-    assert "Some entered details matched a pattern this screen flags for review" in summary_text
+    assert "Heart Risk Detected" in summary_text
+    assert "This screening found a heart-health concern for review" in summary_text
     assert "Review your blood pressure and cholesterol" in summary_text
     assert "0.742" not in summary_text
     assert "0.3737" not in summary_text
@@ -360,8 +361,8 @@ def test_report_uses_patient_interpretation_and_omits_scores_thresholds_and_shap
             )
         )
     )
-    assert "Inconclusive result" in brain_summary_text
-    assert "Leading pattern: Glioma" in brain_summary_text
+    assert "Inconclusive MRI Result" in brain_summary_text
+    assert "Tumor Type: Glioma" in brain_summary_text
     assert "0.61" not in brain_summary_text
 
 

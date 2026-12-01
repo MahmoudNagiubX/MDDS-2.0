@@ -671,10 +671,12 @@ class MedicalAgent:
 
         what_it_means = interpretation.get("what_it_means")
         key_points = [what_it_means] if isinstance(what_it_means, str) and what_it_means else []
-        if interpretation.get("state") == "disagreement" and interpretation.get("leading_pattern") in {
-            "Glioma", "Meningioma", "Pituitary tumor",
-        }:
-            key_points.insert(0, f"Leading pattern: {interpretation['leading_pattern']}.")
+        leading_pattern = interpretation.get("leading_pattern")
+        if selected.get("assessment_type") == "brain" and isinstance(leading_pattern, str) and leading_pattern.lower() in {
+            "glioma", "meningioma", "pituitary tumor",
+        } and interpretation.get("state") in {"screening_finding", "disagreement", "uncertain"}:
+            tumor_type = "Pituitary Tumor" if leading_pattern.lower() == "pituitary tumor" else leading_pattern.title()
+            key_points.insert(0, f"Tumor Type: {tumor_type}.")
         if selected.get("assessment_type") != "brain" and re.search(
             r"\b(?:why|because|factors?|contribut\w*|influenc\w*)\b", message, re.I
         ):

@@ -586,7 +586,7 @@ describe('Milestone 5 restored pages', () => {
     expect(screen.queryByLabelText('Date')).toBeNull()
     expect(screen.queryByText(/Historical scores are shown as recorded/i)).toBeNull()
     expect(screen.getByText('2 saved')).toBeInTheDocument()
-    expect(screen.getByText('Inconclusive result')).toBeInTheDocument()
+    expect(screen.getByText(/Inconclusive MRI Result · Tumor Type: Glioma/)).toBeInTheDocument()
     expect(screen.queryByText(/0\.942/)).toBeNull()
     expect(screen.queryByText(/model score/i)).toBeNull()
     expect(screen.getByRole('link', { name: 'Open Brain MRI analysis' })).toHaveAttribute(
@@ -622,7 +622,7 @@ describe('Milestone 5 restored pages', () => {
     })
     await waitFor(() => expect(screen.queryByText('Diabetes screening')).toBeNull())
     expect(screen.getByText('Cardiovascular assessment')).toBeInTheDocument()
-    expect(screen.getByText('Heart screening signal detected')).toBeInTheDocument()
+    expect(screen.getByText('Heart Risk Detected')).toBeInTheDocument()
     expect(screen.queryByText(/0\.71/)).toBeNull()
 
     // Go back to All types, paginate to page 2, delete the only item on page 2 -> steps back to page 1
@@ -630,7 +630,7 @@ describe('Milestone 5 restored pages', () => {
     await screen.findByText('Brain MRI analysis')
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }))
     await screen.findByText('Kidney health assessment')
-    expect(screen.getByText('Inconclusive result')).toBeInTheDocument()
+    expect(screen.getByText('Inconclusive Kidney Result')).toBeInTheDocument()
     expect(screen.queryByText(/No score/i)).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete Kidney health assessment' }))
@@ -981,7 +981,7 @@ describe('Milestone 5 restored pages', () => {
       <Route path="/review-result/:assessmentId" element={<AssessmentPages result />} />,
     )
 
-    await screen.findByRole('heading', { name: 'Heart screening signal detected' })
+    await screen.findByRole('heading', { name: 'Heart Risk Detected' })
     fireEvent.click(screen.getByRole('link', { name: /Discuss with assistant/i }))
 
     await screen.findByRole('link', { name: 'Context: On' })

@@ -310,8 +310,8 @@ describe('Milestone 2 workspace views and components', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
 
     await waitFor(() => expect(screen.getByText('132/84')).toBeInTheDocument())
-    expect(screen.getByText('Inconclusive result')).toBeInTheDocument()
-    expect(screen.getAllByText(/Heart screening signal detected/)).toHaveLength(2)
+    expect(screen.getByText('Inconclusive MRI Result')).toBeInTheDocument()
+    expect(screen.getAllByText(/Heart Risk Detected/)).toHaveLength(2)
     expect(screen.queryByText(/Pattern suggestive pattern predicted/i)).toBeNull()
     expect(screen.queryByText(/0\.94/)).toBeNull()
     expect(screen.queryByText(/0\.71/)).toBeNull()
@@ -351,8 +351,8 @@ describe('Milestone 2 workspace views and components', () => {
       return Promise.reject(new Error(`Unexpected GET ${path}`))
     })
     renderWithProviders(<DashboardPage />)
-    await waitFor(() => expect(screen.getByText('Inconclusive result')).toBeInTheDocument())
-    expect(screen.queryByText(/glioma/i)).toBeNull()
+    await waitFor(() => expect(screen.getByText(/Inconclusive MRI Result · Tumor Type: Glioma/)).toBeInTheDocument())
+    expect(screen.queryByText(/0\.62/)).toBeNull()
     expect(screen.queryByText(/0\.62/)).toBeNull()
   })
 

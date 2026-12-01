@@ -1102,7 +1102,7 @@ function ResultsPage({ assessmentId }) {
 
   const brain = assessment.module === 'brain'
   const interpretation = resolvePatientInterpretation(assessment)
-  const stateMeta = getInterpretationStateMeta(interpretation.state)
+  const stateMeta = getInterpretationStateMeta(interpretation.state, assessment.module)
 
   const moduleConfig = configs[assessment.module]
   const backRoute = brain ? '/assessments/brain' : moduleConfig?.route || '/assessments/heart'
@@ -1160,7 +1160,7 @@ function ResultsPage({ assessmentId }) {
 
           <h2 className="result-finding-title">{interpretation.main_finding}</h2>
           {interpretation.leading_pattern && (
-            <p className="result-leading-pattern">Leading pattern: <strong>{interpretation.leading_pattern}</strong></p>
+            <p className="result-leading-pattern">Tumor Type: <strong>{interpretation.leading_pattern}</strong></p>
           )}
 
           <div className="result-copy-section">

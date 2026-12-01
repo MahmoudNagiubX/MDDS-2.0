@@ -200,22 +200,37 @@ _FIELD_LABELS = {
 _BRAIN_CLASS_LABELS = {
     "glioma": "Glioma",
     "meningioma": "Meningioma",
-    "pituitary": "Pituitary tumor",
+    "pituitary": "Pituitary Tumor",
     "no_tumor": "No tumor",
 }
 
-_BRAIN_LEGACY_FINDINGS = {
-    "glioma": "Possible glioma-like pattern noted on this MRI slice",
-    "meningioma": "Possible meningioma-like pattern noted on this MRI slice",
-    "pituitary": "Possible pituitary-region pattern noted on this MRI slice",
-    "no_tumor": "No tumor pattern detected on this MRI slice",
+_PATIENT_RESULT_LABELS = {
+    "cardiovascular": {
+        "screening_finding": "Heart Risk Detected",
+        "no_pattern_detected": "No Heart Risk Detected",
+        "inconclusive": "Inconclusive Heart Result",
+    },
+    "diabetes": {
+        "screening_finding": "Diabetes Detected",
+        "no_pattern_detected": "No Diabetes Detected",
+        "inconclusive": "Inconclusive Diabetes Result",
+    },
+    "kidney": {
+        "screening_finding": "Kidney Concern Detected",
+        "no_pattern_detected": "No Kidney Concern Detected",
+        "inconclusive": "Inconclusive Kidney Result",
+    },
+    "brain": {
+        "screening_finding": "Tumor Detected",
+        "no_pattern_detected": "No Tumor Detected",
+        "inconclusive": "Inconclusive MRI Result",
+    },
 }
 
-_BRAIN_PATTERN_PHRASE = {
-    "glioma": "a glioma-like pattern (a type of tumor starting in brain support cells)",
-    "meningioma": "a meningioma-like pattern (a type of tumor on the membranes covering the brain)",
-    "pituitary": "a pituitary-region pattern (an abnormal growth near the pituitary gland at the base of the brain)",
-}
+
+def _patient_result_label(module: str, state: str) -> str:
+    result_state = state if state in {"screening_finding", "no_pattern_detected"} else "inconclusive"
+    return _PATIENT_RESULT_LABELS.get(module, {}).get(result_state, "Inconclusive Result")
 
 
 def _finite_number(value: Any) -> float | None:
@@ -720,7 +735,7 @@ class ReportService:
         if status == "failed" or classification == "failed":
             return {
                 "state": "uncertain",
-                "main_finding": "Screening could not be completed",
+                "main_finding": _patient_result_label(module, "uncertain"),
                 "what_it_means": "No result is available because this screening did not finish.",
                 "what_to_do_next": ["Review the entered information or scan and try again."],
                 "important_note": None,
@@ -728,7 +743,7 @@ class ReportService:
         if status == "indeterminate" or classification == "indeterminate":
             return {
                 "state": "uncertain",
-                "main_finding": "Inconclusive result",
+                "main_finding": _patient_result_label(module, "uncertain"),
                 "what_it_means": "The saved information does not support a reliable summary.",
                 "what_to_do_next": ["Review the recorded information with a healthcare professional."],
                 "important_note": None,
@@ -744,7 +759,7 @@ class ReportService:
             ):
                 return {
                     "state": "uncertain",
-                    "main_finding": "Inconclusive result",
+                    "main_finding": _patient_result_label(module, "uncertain"),
                     "what_it_means": "The saved MRI output could not be summarized consistently.",
                     "what_to_do_next": ["Have the original scan reviewed by a radiologist."],
                     "important_note": None,
@@ -786,7 +801,7 @@ class ReportService:
         ):
             return {
                 "state": "uncertain",
-                "main_finding": "Inconclusive result",
+                "main_finding": _patient_result_label(module, "uncertain"),
                 "what_it_means": "The saved result could not be verified for a reliable summary.",
                 "what_to_do_next": ["Review your recorded health details with a healthcare professional."],
                 "important_note": None,
@@ -812,7 +827,7 @@ class ReportService:
         ):
             return {
                 "state": "disagreement",
-                "main_finding": "Inconclusive result",
+                "main_finding": _patient_result_label(module, "uncertain"),
                 "leading_pattern": None,
                 "what_it_means": "No region was highlighted, and the saved summary lacks the classification needed to resolve this check.",
                 "what_to_do_next": ["Have the original scan reviewed by a radiologist."],
@@ -824,22 +839,7 @@ class ReportService:
             raw_finding = _clean_text(raw.get("main_finding"))
             if raw_state in _INTERPRETATION_STATES or raw_finding:
                 state = raw_state if raw_state in _INTERPRETATION_STATES else "uncertain"
-                main_finding = raw_finding
-                if not main_finding:
-                    if module == "brain" and state in _RESTRICTED_BRAIN_STATES:
-                        main_finding = {
-                            "disagreement": "Automated MRI checks did not agree",
-                            "unsupported": "Unsupported MRI input",
-                            "poor_quality": "MRI image quality is too limited to interpret",
-                        }.get(state, "MRI screening result is uncertain")
-                    elif state == "no_pattern_detected":
-                        main_finding = "No screening pattern noted"
-                    elif state == "unsupported":
-                        main_finding = "Unsupported screening input"
-                    elif state == "poor_quality":
-                        main_finding = "Input quality issue"
-                    else:
-                        main_finding = "Screening result summary"
+                main_finding = _patient_result_label(module, state)
 
                 what_it_means = (
                     _clean_text(raw.get("what_it_means"))
@@ -857,16 +857,17 @@ class ReportService:
 
                 note_val = raw.get("important_note")
                 important_note = _clean_text(note_val) or None if isinstance(note_val, str) else None
+                raw_leading = _clean_text(raw.get("leading_pattern")).lower()
+                leading_pattern = {
+                    "glioma": "Glioma",
+                    "meningioma": "Meningioma",
+                    "pituitary tumor": "Pituitary Tumor",
+                }.get(raw_leading) if module == "brain" and state in {"screening_finding", "disagreement", "uncertain"} else None
 
                 return {
                     "state": state,
                     "main_finding": main_finding,
-                    "leading_pattern": (
-                        raw.get("leading_pattern")
-                        if module == "brain" and state == "disagreement"
-                        and raw.get("leading_pattern") in ("Glioma", "Meningioma", "Pituitary tumor")
-                        else None
-                    ),
+                    "leading_pattern": leading_pattern,
                     "what_it_means": what_it_means,
                     "what_to_do_next": what_to_do_next,
                     "important_note": important_note,
@@ -952,7 +953,7 @@ class ReportService:
         styles: dict[str, ParagraphStyle],
     ) -> list[Any]:
         state = interpretation["state"]
-        state_label, card_bg, card_border, eyebrow_color = _STATE_META.get(state, _STATE_META["uncertain"])
+        _, card_bg, card_border, eyebrow_color = _STATE_META.get(state, _STATE_META["uncertain"])
         eyebrow_style = ParagraphStyle(
             "MddsStateEyebrow",
             parent=styles["eyebrow"],
@@ -960,7 +961,7 @@ class ReportService:
         )
 
         finding_inner: list[Any] = [
-            Paragraph(_xml_text(state_label), eyebrow_style),
+            Paragraph("ASSESSMENT RESULT", eyebrow_style),
             Paragraph(_xml_text(interpretation["main_finding"]), styles["finding"]),
             Paragraph("What this means", styles["subhead"]),
             Paragraph(_xml_text(interpretation["what_it_means"]), styles["body"]),
@@ -968,7 +969,7 @@ class ReportService:
         if interpretation.get("leading_pattern"):
             finding_inner.insert(
                 2, Paragraph(
-                    "Leading pattern: " + _xml_text(interpretation["leading_pattern"]),
+                    "Tumor Type: " + _xml_text(interpretation["leading_pattern"]),
                     styles["subhead"],
                 ),
             )
@@ -1258,15 +1259,11 @@ class ReportService:
         )
 
         interpretation = self._resolve_patient_interpretation(assessment)
-        state_label = _STATE_META.get(interpretation["state"], _STATE_META["uncertain"])[0].title()
-
         meta_parts = [f"Recorded {created_text}"]
         if patient_name:
             meta_parts.append(f"Patient: {patient_name}")
         if short_id:
             meta_parts.append(f"Record {short_id}")
-        meta_parts.append(state_label)
-
         buffer = BytesIO()
         usable_width = A4[0] - 30 * mm
         doc = SimpleDocTemplate(
@@ -1342,9 +1339,9 @@ class ReportService:
             "patient_interpretation": {
                 "state": "screening_finding" if positive else "no_pattern_detected",
                 "main_finding": (
-                    "Cardiovascular screening finding noted"
+                    "Heart Risk Detected"
                     if positive
-                    else "This check did not flag a cardiovascular screening pattern"
+                    else "No Heart Risk Detected"
                 ),
                 "what_it_means": (
                     "Based on this saved screening record, a pattern was flagged for clinical follow-up. It is not a medical diagnosis."

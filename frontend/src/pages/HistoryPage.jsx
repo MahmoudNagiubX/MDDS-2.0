@@ -20,7 +20,7 @@ import { Button, Card, Dialog, EmptyState, IconButton, InlineError, LoadingState
 import {
   getAssessmentSummaryText,
   getInterpretationStateMeta,
-  INTERPRETATION_STATES,
+  resolvePatientInterpretation,
 } from '../utils/patientInterpretation'
 
 const MODULE_OPTIONS = [
@@ -54,17 +54,11 @@ function formatDateTime(iso) {
 }
 
 function statusMeta(item) {
-  const state = item?.patient_interpretation?.state
-  if (INTERPRETATION_STATES.has(state)) {
-    return getInterpretationStateMeta(state)
+  if (item?.status === 'failed' || item?.result?.classification === 'failed') {
+    return { label: 'Incomplete', tone: 'danger' }
   }
-  const classification = item.result?.classification
-  if (item.status === 'indeterminate' || classification === 'indeterminate') {
-    return { label: 'Uncertain', tone: 'indigo' }
-  }
-  if (item.status === 'partial') return { label: 'Partial', tone: 'indigo' }
-  if (item.status === 'failed' || classification === 'failed') return { label: 'Failed', tone: 'danger' }
-  return { label: 'Completed', tone: 'info' }
+  const interpretation = resolvePatientInterpretation(item, { summaryMode: true })
+  return getInterpretationStateMeta(interpretation.state, item?.module || item?.assessment_type)
 }
 
 export default function HistoryPage() {

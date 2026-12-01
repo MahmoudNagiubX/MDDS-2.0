@@ -13,8 +13,19 @@ from typing import Any, Mapping
 _BRAIN_CATEGORIES = {
     "glioma": "Glioma",
     "meningioma": "Meningioma",
-    "pituitary": "Pituitary tumor",
+    "pituitary": "Pituitary Tumor",
 }
+
+_INCONCLUSIVE_FINDINGS = {
+    "cardiovascular": "Inconclusive Heart Result",
+    "diabetes": "Inconclusive Diabetes Result",
+    "kidney": "Inconclusive Kidney Result",
+    "brain": "Inconclusive MRI Result",
+}
+
+
+def _inconclusive_finding(module: Any) -> str:
+    return _INCONCLUSIVE_FINDINGS.get(str(module or "").lower(), "Inconclusive Result")
 
 
 def _summary(
@@ -63,21 +74,21 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
     if state == "unsupported":
         return _summary(
             "unsupported",
-            "Inconclusive result",
+            _inconclusive_finding("brain"),
             "This image did not meet the checks needed for a reliable brain MRI review.",
             "Use a supported brain MRI image or ask a radiologist to review the scan.",
         )
     if state == "poor_quality":
         return _summary(
             "poor_quality",
-            "Inconclusive result",
+            _inconclusive_finding("brain"),
             "The image quality was too limited for a reliable review.",
             "Use a clearer MRI image or ask a radiologist to review the scan.",
         )
     if state == "uncertain":
         return _summary(
             "uncertain",
-            "Inconclusive result",
+            _inconclusive_finding("brain"),
             "The available image checks do not support a reliable conclusion.",
             next_step,
         )
@@ -88,16 +99,16 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
     if checks_conflict:
         if predicted in _BRAIN_CATEGORIES:
             if empty_mask:
-                detail = f"The image classification flagged a possible {category.lower()} pattern, but no matching region was highlighted."
+                detail = f"The image classification flagged a possible {category.lower()} finding, but no matching region was highlighted."
             elif nonempty_mask:
-                detail = f"The image classification flagged a possible {category.lower()} pattern, but the highlighted region gave a conflicting signal."
+                detail = f"The image classification flagged a possible {category.lower()} finding, but the highlighted region gave a conflicting signal."
             else:
-                detail = f"The image classification flagged a possible {category.lower()} pattern, but the region check was unavailable."
+                detail = f"The image classification flagged a possible {category.lower()} finding, but the region check was unavailable."
         else:
             detail = "The image classification and region check gave conflicting signals."
         return _summary(
             "disagreement",
-            "Inconclusive result",
+            _inconclusive_finding("brain"),
             f"{detail} The automated checks do not confirm or rule out a tumor.",
             next_step,
             leading_pattern=category,
@@ -106,25 +117,27 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
     if predicted == "no_tumor":
         return _summary(
             "no_pattern_detected",
-            "No tumor-like pattern detected",
-            "This single 2D slice did not flag the tumor patterns checked; it does not rule out a tumor or another brain condition.",
+            "No Tumor Detected",
+            "This slice did not flag one of the tumor types checked, but a single image cannot rule out a tumor or another brain condition.",
             next_step,
         )
 
     if predicted in _BRAIN_CATEGORIES and segmentation_status == "available" and nonempty_mask:
         return _summary(
             "screening_finding",
-            f"{category}-like pattern detected",
-            "This image check and highlighted region support the pattern on one slice, but this does not confirm a tumor.",
+            "Tumor Detected",
+            f"The MRI checks flagged a possible {category} finding on this slice; this does not confirm a tumor.",
             next_step,
+            note="This screening result is not a confirmed diagnosis.",
+            leading_pattern=category,
         )
 
     meaning = "The saved image output does not support a reliable patient-facing summary."
     if predicted in _BRAIN_CATEGORIES and segmentation_status == "available" and mask_pixels is None:
-        meaning = "The classification flagged a possible " + category.lower() + " pattern, but the saved region details are incomplete. This result cannot confirm or rule out a tumor."
+        meaning = "The classification flagged a possible " + category + " finding, but the saved region details are incomplete. This result cannot confirm or rule out a tumor."
     return _summary(
         "uncertain",
-        "Inconclusive result",
+        _inconclusive_finding("brain"),
         meaning,
         next_step,
         leading_pattern=category if predicted in _BRAIN_CATEGORIES else None,
@@ -145,7 +158,7 @@ def patient_interpretation(assessment: Mapping[str, Any]) -> dict[str, Any]:
     if not (positive or negative):
         return _summary(
             "uncertain",
-            "Inconclusive result",
+            _inconclusive_finding(module),
             "This saved output cannot be matched to a supported result category.",
             "Review the assessment with a healthcare professional.",
         )
@@ -153,37 +166,37 @@ def patient_interpretation(assessment: Mapping[str, Any]) -> dict[str, Any]:
     messages = {
         "cardiovascular": {
             True: (
-                "Heart screening signal detected",
-                "Some entered details matched a pattern this screen flags for review; it does not estimate long-term risk.",
+                "Heart Risk Detected",
+                "This screening found a heart-health concern for review; it does not confirm heart disease or estimate long-term risk.",
                 "Review your blood pressure and cholesterol with a healthcare professional.",
             ),
             False: (
-                "No heart screening signal detected",
-                "This screen did not flag a pattern in the details provided; it cannot rule out heart or blood-vessel conditions.",
+                "No Heart Risk Detected",
+                "This screen did not flag a heart concern, but it cannot rule out heart or blood-vessel conditions.",
                 "Discuss your routine heart-health checks with a healthcare professional.",
             ),
         },
         "diabetes": {
             True: (
-                "Diabetes screening signal detected",
-                "Your survey answers matched a pattern linked with diabetes or prediabetes; blood testing is needed to evaluate it.",
+                "Diabetes Detected",
+                "This screening result needs confirmation with blood testing and is not a diagnosis.",
                 "Ask a healthcare professional about blood-sugar testing.",
             ),
             False: (
-                "No diabetes screening signal detected",
-                "Your answers did not flag a pattern; this survey cannot rule out diabetes or prediabetes.",
+                "No Diabetes Detected",
+                "This survey did not flag diabetes, but it cannot rule out diabetes or prediabetes.",
                 "Follow routine screening advice from a healthcare professional.",
             ),
         },
         "kidney": {
             True: (
-                "Kidney screening signal detected",
-                "The entered information matched a pattern flagged for review; this screen does not measure kidney function or establish kidney disease.",
+                "Kidney Concern Detected",
+                "This screening found information that needs review; it does not diagnose kidney disease or measure kidney function.",
                 "Review recent blood and urine tests with a healthcare professional.",
             ),
             False: (
-                "No kidney screening signal detected",
-                "This screen did not flag a pattern in the entered details; it cannot rule out kidney disease.",
+                "No Kidney Concern Detected",
+                "This screening did not flag a kidney concern, but it cannot rule out kidney disease.",
                 "Continue routine kidney checks if your clinician recommends them.",
             ),
         },
@@ -192,7 +205,7 @@ def patient_interpretation(assessment: Mapping[str, Any]) -> dict[str, Any]:
     if selected is None:
         return _summary(
             "uncertain",
-            "Inconclusive result",
+            _inconclusive_finding(module),
             "This saved output cannot be matched to a supported assessment type.",
             "Review the assessment with a healthcare professional.",
         )
