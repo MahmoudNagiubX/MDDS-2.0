@@ -712,7 +712,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(saveBlobSpy).toHaveBeenCalled()
   })
 
-  it('renders patient-facing kidney summary labels without unverified unit placeholders while keeping values and filtering', async () => {
+  it('renders patient-facing kidney summary labels without unverified unit placeholders or coded albumin while keeping supported values and filtering', async () => {
     const kidneySchemaWithPlaceholders = {
       ...mockSchemas.kidney,
       fields: mockSchemas.kidney.fields.map((field) =>
@@ -745,7 +745,7 @@ describe('AssessmentPages (Milestone 3)', () => {
               pot: 4.5,
               pcv: 40,
               sg: '1.015',
-              al: '2',
+              al: '0',
             },
             result: {
               classification: 'screen_positive',
@@ -785,12 +785,13 @@ describe('AssessmentPages (Milestone 3)', () => {
       ['Hemoglobin', '10.8'],
       ['Packed cell volume', '40'],
       ['Specific gravity', '1.015'],
-      ['Albumin', '2'],
     ])
 
     const pageText = container.textContent || ''
     expect(pageText).not.toMatch(/source unit not specified/i)
     expect(pageText).not.toMatch(/not specified by verified source/i)
+    expect(screen.queryByText('Albumin')).toBeNull()
+    expect(screen.queryByText('0')).toBeNull()
     expect(screen.queryByText('Age')).toBeNull()
     expect(screen.queryByText('Sodium')).toBeNull()
     expect(screen.queryByText('Potassium')).toBeNull()
@@ -888,7 +889,23 @@ describe('AssessmentPages (Milestone 3)', () => {
     )
   })
 
-  it('keeps entered diabetes BMI labeled Body mass index (BMI) and omits excluded demographics and raw scores', async () => {
+  it('keeps entered diabetes BMI labeled Body mass index (BMI), maps GenHlth codes to words, and omits excluded demographics and raw scores', async () => {
+    const diabetesNumericGenHlthSchema = {
+      ...mockSchemas.diabetes,
+      fields: mockSchemas.diabetes.fields.map((field) =>
+        field.name === 'GenHlth'
+          ? {
+              name: 'GenHlth',
+              label: 'Self-rated general health (1 excellent to 5 poor)',
+              type: 'number',
+              required: true,
+              categories: null,
+              constraints: { minimum: 1, maximum: 5, integer: true },
+            }
+          : field
+      ),
+    }
+
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/assessments/diab-res-1') {
         return Promise.resolve({
@@ -898,7 +915,7 @@ describe('AssessmentPages (Milestone 3)', () => {
             status: 'completed',
             created_at: '2026-11-18T18:40:00+00:00',
             model: { id: 'diabetes-catboost', version: 'v1.0' },
-            inputs: { Sex: 0, Age: 8, Education: 5, Income: 6, BMI: 29.4, HighBP: 1 },
+            inputs: { Sex: 0, Age: 8, Education: 5, Income: 6, BMI: 29.4, HighBP: 1, GenHlth: 3 },
             result: {
               classification: 'screen_negative',
               label: 'Diabetes & Prediabetes Screening',
@@ -915,13 +932,28 @@ describe('AssessmentPages (Milestone 3)', () => {
           },
         })
       }
-      if (path === '/assessment-schemas') return Promise.resolve({ schemas: mockSchemas })
+      if (path === '/assessments/diab-legacy-genhlth') {
+        return Promise.resolve({
+          assessment: {
+            id: 'diab-legacy-genhlth',
+            module: 'diabetes',
+            status: 'completed',
+            created_at: '2026-11-18T18:40:00+00:00',
+            inputs: { BMI: 29.4, GenHlth: 9 },
+            result: { classification: 'screen_negative', model_score: 0.24, decision_threshold: 0.5 },
+          },
+        })
+      }
+      if (path === '/assessment-schemas') {
+        return Promise.resolve({ schemas: { ...mockSchemas, diabetes: diabetesNumericGenHlthSchema } })
+      }
       return Promise.reject(new Error(`Unexpected GET ${path}`))
     })
 
-    renderAssessment('/results/diab-res-1')
+    const { container } = renderAssessment('/results/diab-res-1')
 
     await screen.findByRole('heading', { name: 'Your answers did not flag a diabetes or prediabetes pattern' })
+    await waitFor(() => expect(screen.getByText('Yes')).toBeInTheDocument())
     expect(screen.queryByText(/No diabetes or prediabetes survey pattern/i)).toBeNull()
     expect(screen.queryByText('Model score (uncalibrated)')).toBeNull()
     expect(screen.queryByText('0.240')).toBeNull()
@@ -935,6 +967,28 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.queryByText('Income bracket')).toBeNull()
     expect(screen.queryByText('Highest education level')).toBeNull()
     expect(screen.getByText('29.4 kg/m²')).toBeInTheDocument()
+
+    const summaryPairs = Array.from(container.querySelectorAll('.inputs-summary-grid .input-summary-item')).map(
+      (item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent]
+    )
+    expect(summaryPairs).toEqual([
+      ['Body mass index (BMI)', '29.4 kg/m²'],
+      ['Told you have high blood pressure', 'Yes'],
+      ['Self-rated general health', 'Good'],
+    ])
+    expect(screen.queryByText('3')).toBeNull()
+
+    // Legacy out-of-range GenHlth code is omitted rather than exposing raw code
+    cleanup()
+    const legacyView = renderAssessment('/results/diab-legacy-genhlth')
+    await screen.findByRole('heading', { name: 'Your answers did not flag a diabetes or prediabetes pattern' })
+    await waitFor(() => expect(screen.getByText('Body mass index (BMI)')).toBeInTheDocument())
+    const legacyPairs = Array.from(
+      legacyView.container.querySelectorAll('.inputs-summary-grid .input-summary-item')
+    ).map((item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent])
+    expect(legacyPairs).toEqual([['Body mass index (BMI)', '29.4 kg/m²']])
+    expect(screen.queryByText('Self-rated general health')).toBeNull()
+    expect(screen.queryByText('9')).toBeNull()
 
     // Negative cardiovascular & kidney legacy fallbacks use plain "This check did not flag..." wording
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {

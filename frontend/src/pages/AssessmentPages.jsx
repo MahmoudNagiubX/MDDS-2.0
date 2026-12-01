@@ -106,7 +106,7 @@ const configs = {
 const resultInputKeys = {
   cardiovascular: new Set(['ageyears', 'aphi', 'aplo', 'bmi', 'cholesterol', 'gluc']),
   diabetes: new Set(['bmi', 'highbp', 'highchol', 'genhlth', 'heartdiseaseorattack', 'physactivity']),
-  kidney: new Set(['sc', 'bu', 'hemo', 'pcv', 'bgr', 'bp', 'sg', 'al']),
+  kidney: new Set(['sc', 'bu', 'hemo', 'pcv', 'bgr', 'bp', 'sg']),
 }
 
 function normalizeResultInputKey(key) {
@@ -928,6 +928,14 @@ function isDerivedKey(key, module) {
   return norm === 'pulse_pressure' || norm === 'pp'
 }
 
+const DIABETES_GEN_HLTH_LABELS = {
+  1: 'Excellent',
+  2: 'Very good',
+  3: 'Good',
+  4: 'Fair',
+  5: 'Poor',
+}
+
 function formatInputEntry(key, rawValue, module, schemaFields, { stripDerivedTag = false } = {}) {
   const normKey = String(key || '').toLowerCase()
   const derived = isDerivedKey(key, module)
@@ -944,6 +952,15 @@ function formatInputEntry(key, rawValue, module, schemaFields, { stripDerivedTag
 
   if (rawValue === '__MISSING__') {
     return { key, label, value: 'Not provided' }
+  }
+
+  if (module === 'diabetes' && normKey === 'genhlth') {
+    if (typeof rawValue === 'boolean' || (typeof rawValue === 'string' && rawValue.trim() === '')) {
+      return null
+    }
+    const code = Number(rawValue)
+    const mapped = Number.isInteger(code) ? DIABETES_GEN_HLTH_LABELS[code] : null
+    return mapped ? { key, label, value: mapped } : null
   }
 
   const entries = field ? getFieldEntries(field) : []
@@ -1067,7 +1084,7 @@ function ResultsPage({ assessmentId }) {
       )
     }
 
-    return { enteredEntries: entered, derivedEntries: derived }
+    return { enteredEntries: entered.filter(Boolean), derivedEntries: derived.filter(Boolean) }
   }, [assessment, rawInputs, derivedSource, schemaFields])
 
   if (busy) return <LoadingState label="Retrieving your saved result…" />
