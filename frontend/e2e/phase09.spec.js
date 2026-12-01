@@ -245,7 +245,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.locator('.inputs-summary-card')).toBeVisible()
   await expect(page.getByRole('meter')).toHaveCount(0)
   await expect(
-    page.getByText(/What moved the model score|Feature contributions|Operating threshold|Technical details/i),
+    page.getByText(/What moved the model score|Feature contributions|Model score|Operating threshold|Technical details/i),
   ).toHaveCount(0)
   const heartUrl = page.url()
   const heartId = heartUrl.split('/').at(-1)
@@ -294,7 +294,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.locator('.inputs-summary-card')).toBeVisible()
   await expect(page.getByRole('meter')).toHaveCount(0)
   await expect(
-    page.getByText(/What moved the model score|Feature contributions|Operating threshold|Technical details/i),
+    page.getByText(/What moved the model score|Feature contributions|Model score|Operating threshold|Technical details/i),
   ).toHaveCount(0)
   const kidneyId = page.url().split('/').at(-1)
   await page.screenshot({ path: testInfo.outputPath('kidney-result.png'), fullPage: true })
@@ -395,15 +395,19 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   const lightScrollbar = await readScrollbarTokens()
   expect(lightScrollbar.width).toBe('10px')
   expect(lightScrollbar.track).not.toBe('')
-  expect(lightScrollbar.thumb).not.toBe('')
+  expect(lightScrollbar.thumb).toBe('#fff')
   const ctxLink = page.getByRole('link', { name: 'Context: On' })
   await expect(ctxLink).toBeVisible()
   await expect(ctxLink).toHaveAttribute('href', '/profile?tab=privacy')
   async function askAssistant(question, expectedId, screenshot) {
     const delivered = page.waitForResponse((response) =>
       response.url().endsWith('/api/assistant/chat') && response.request().method() === 'POST')
-    await page.getByRole('textbox', { name: 'Your question' }).fill(question)
-    await page.getByRole('button', { name: 'Send message' }).click()
+    if (question === 'Understand my MRI result') {
+      await page.getByRole('button', { name: question, exact: true }).click()
+    } else {
+      await page.getByRole('textbox', { name: 'Your question' }).fill(question)
+      await page.getByRole('button', { name: 'Send message' }).click()
+    }
     const response = await delivered
     expect(response.status()).toBe(200)
     const answer = await response.json()
@@ -416,8 +420,25 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
     }
   }
 
-  await askAssistant('Explain my latest MRI result.', brainId, 'assistant-mri-new-chat.png')
-  await askAssistant('Should I be worried?', brainId, 'assistant-mri-follow-up.png')
+  await askAssistant('Understand my MRI result', brainId, 'assistant-mri-new-chat.png')
+  await page.route('**/api/assistant/chat', (route) => route.abort('failed'), { times: 1 })
+  await page.getByRole('textbox', { name: 'Your question' }).fill('Should I be worried?')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const retryButton = page.getByRole('button', { name: 'Retry', exact: true })
+  await expect(retryButton).toBeVisible()
+  const retriedResponse = page.waitForResponse((response) =>
+    response.url().endsWith('/api/assistant/chat') && response.request().method() === 'POST')
+  await retryButton.click()
+  const retried = await retriedResponse
+  expect(retried.status()).toBe(200)
+  expect(retried.request().postDataJSON()).toMatchObject({
+    message: 'Should I be worried?',
+    assessment_id: brainId,
+    use_patient_context: true,
+  })
+  expect((await retried.json()).assessment_reference.id).toBe(brainId)
+  await expect(page.locator('.chat-user-bubble').filter({ hasText: 'Should I be worried?' })).toHaveCount(1)
+  await askAssistant('Why was this MRI result flagged?', brainId, 'assistant-mri-follow-up.png')
   await askAssistant('What does the segmentation result mean?', brainId)
   await askAssistant('What should I discuss with my doctor?', brainId)
   for (const [question, id, screenshot] of [
@@ -439,12 +460,14 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByText('What should I discuss with my doctor?')).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('assistant-conversation-no-steps.png'), fullPage: true })
 
+
+
   await page.getByRole('button', { name: 'Switch to dark theme' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.locator('.theme-pill-toggle')).toHaveCSS('background-color', 'rgb(29, 31, 51)')
   const darkScrollbar = await readScrollbarTokens()
   expect(darkScrollbar.track).not.toBe(lightScrollbar.track)
-  expect(darkScrollbar.thumb).not.toBe(lightScrollbar.thumb)
+  expect(darkScrollbar.thumb).toBe('#fff')
   await page.screenshot({ path: testInfo.outputPath('assistant-dark.png'), fullPage: true })
 
   await page.goto('/dashboard')
@@ -513,6 +536,12 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page).toHaveURL(/signin/)
   await page.goto('/dashboard')
   await expect(page).toHaveURL(/signin/)
+  await page.getByLabel('Email or username').fill(email)
+  await page.locator('input[autocomplete="current-password"]').fill(password)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page).toHaveURL(/dashboard/)
+  await page.goto('/assistant')
+  await expect(page.getByRole('link', { name: 'Context: Off' })).toBeVisible()
   expect(pageErrors).toEqual([])
 
   // Keep IDs referenced in assertions so the workflow explicitly verifies each real record.
