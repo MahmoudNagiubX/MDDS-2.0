@@ -1,77 +1,108 @@
-# MDDS 2.0 — Model Results, PDFs, and Assistant Rail
+﻿# MDDS 2.0 — Model Results, MRI Reliability, and Patient-Friendly Outputs
 
-**Branch:** `feature/assistant-validation-background-pass`
+**Verification date:** 1 December 2026
+**Branch:** `feature/brain-reliability-medical-assistant`
+**Implementation HEAD before evidence:** `d4cf48a`
 
-**Scope:** cardiovascular, diabetes, kidney, and Brain MRI result presentation; generated PDF reports; removal of the Medical Assistant step rail.
+## Summary
 
-## Findings and output integrity
+The result screens, workspace summaries, assistant context, and generated reports now use a shared, module-specific patient interpretation. The primary result view emphasizes the finding, a plain-language explanation, and a practical next step. Kidney input summaries no longer expose source-unit placeholders. The frozen tabular models and their input schemas were not changed.
 
-- The tabular models continue using their existing frozen CatBoost artifacts, feature order, preprocessing, class thresholds, and API contracts. No models were retrained and no threshold or inference preprocessing was changed.
-- Tabular positive-score mapping now checks the selected model's `classes_` order against the manifest output schema. Kidney's `notckd`/`ckd` mapping is handled explicitly for the classifier's `[0, 1]` class order. Unexpected classes, probability shapes, non-finite/out-of-range values, and non-normalized probability rows are rejected before a result is stored.
-- Regression fixtures lock the existing model outputs for a fixed valid input: cardiovascular score `0.5388654117` at threshold `0.3737234387`; diabetes `0.1396432420` at `0.4908574466`; kidney `0.5953060167` at `0.5837266231`. These remain uncalibrated model scores, not clinical risk estimates.
-- Cardiovascular results identify the cross-sectional dataset label and do not call it a 5- or 10-year risk. Diabetes results identify the self-reported survey target. Kidney results do not invent CKD stage or eGFR.
-- Diabetes' income, education, age-band, and sex fields remain in the model input schema and inference. They are omitted from the primary result summary and hidden from the SHAP list; the model was not changed to make the screen shorter.
-- MRI class scores are shown only when class names, ranges, normalized sum, predicted-class maximum, and `model_score` agree. The four displayed classes remain the model's raw, uncalibrated softmax outputs.
-- Segmentation masks with zero highlighted pixels now return `empty_mask` and omit mask/overlay assets. The UI and PDF say no region was highlighted; Grad-CAM remains separate. Existing mask dimensions and private asset authorization remain unchanged.
+MRI outputs have conservative quality checks, selective prediction, and explicit classification/segmentation disagreement states. This reduces confident presentation when evidence is inconclusive; it does not establish general-purpose MRI OOD detection or clinical validity.
 
-## Result screens
+## Model-output audit
 
-- Cardiovascular, diabetes, and kidney share a clearer result hierarchy: finding first, accurately labeled score and threshold, up to five SHAP contributions, and a compact module-specific key-input list.
-- Irrelevant dataset demographics, full-form dumps, repeated metadata, and secondary technical details were removed from primary result content. SHAP bars remain directional model contributions, with a concise note that they are not causal.
-- The MRI viewer keeps the original image, view tabs, zoom/pan/reset, opacity controls, classification scores, segmentation state, and download action. The architecture names were removed from its header. An empty segmentation is not presented as a successful region.
-- The Medical Assistant's top workflow/progress rail and its derived state were removed. Suggestions, consent, conversation, response rendering, and composer remain in place.
-- A narrow-screen result header was adjusted so its title can shrink beside the theme and account controls.
+| Module | Verified meaning and display behavior | Changes to inference |
+|---|---|---|
+| Cardiovascular | A dataset screening label is described as a heart-health pattern for review. It is not described as 10-year risk. The result view does not show the raw score or SHAP values. | Existing artifact, feature order, preprocessing, and threshold retained. |
+| Diabetes | The selected model's self-reported survey target is described as a diabetes-related screening pattern. Results do not claim a laboratory diagnosis. The recorded general-health code is translated to its documented phrase (for example, `3` to “Good”); out-of-range legacy codes are omitted. | Existing artifact, input schema, preprocessing, and threshold retained. |
+| Kidney | The binary CKD screening output is described as a kidney-health pattern for review. No CKD stage, eGFR, kidney function estimate, or missing laboratory result is inferred. Unknown units are omitted rather than guessed, and the untranslatable albumin category is omitted from patient summaries. | Existing artifact, input schema, preprocessing, and threshold retained. |
+| Brain MRI | The four manifest classes and their order are checked against the selected classifier output. The 2D classification, segmentation mask, and Grad-CAM remain distinct outputs. An empty mask does not mean disease is absent; a non-empty overlay is a visual aid, not confirmation. | No model weights were retrained or replaced. Calibration/acceptance metadata was added to the selected classifier manifest. |
 
-## PDF reports
+Existing tabular inference fixtures and response validation cover feature ordering, class mapping, score range/normalization, thresholds, and saved result interpretation. This pass did not retrain or re-evaluate the cardiovascular, diabetes, or kidney models.
 
-All four reports now use MDDS branding, consistent typography and spacing, a prominent finding, a score/threshold indicator where meaningful, concise key inputs, and SHAP or class-score visualizations when supported. Brain MRI reports include the original image and the actual Grad-CAM/segmentation assets when available, preserve their aspect ratios, and distinguish an empty mask from an available region. Each verified browser-generated PDF is one A4 page with a numbered footer.
+## MRI reliability and uncertainty
 
-The Diabetes report no longer includes income, education, age band, or sex in its key-input summary. It retains the actual model result and concise target description. No generated PDF is a raw dump of every submitted field.
+- Existing image decoding and suitability checks reject obvious blank/low-quality inputs and colorful poster/screenshot-like assets before inference; the upload route returns HTTP 415 for a clearly unsupported colorful PNG.
+- The reported 554 × 554 case (pituitary score 0.972 with an empty mask) is handled as inconclusive/disagreement when the scan source is unavailable. It must not be presented as a confident tumor finding. The original image was not available to reproduce that exact case; automated regression tests cover the high-classification/empty-segmentation behavior.
+- Classifier preprocessing was audited: RGB, bilinear resize to 260 × 260, and ImageNet mean/std normalization. The manifest mapping is `glioma`, `meningioma`, `no_tumor`, `pituitary` for indices 0–3.
+- Temperature scaling was fit on the existing BRISC validation split (`T = 1.884336`). The selective acceptance threshold is `0.993997`, selected on validation for the highest coverage meeting the specified validation accuracy rule. This score is not a clinical probability.
+- On the 703-item validation split, accuracy remained 0.9957; NLL changed from 0.0388 to 0.0269 and 15-bin ECE from 0.00478 to 0.00227. Selective coverage was 87.8%, with 100% accuracy among accepted items.
+- On the 984-item duplicate-clean test split, accuracy remained 0.9522; NLL changed from 0.2524 to 0.1566 and ECE from 0.0369 to 0.0246. Selective coverage was 81.8%, with 99.38% accuracy among accepted items.
+- These are dataset-split results only. Trustworthy patient IDs were unavailable, patient-level independence is not established, and the test split is not external or clinical validation. Temperature scaling is not an OOD detector. No representative CT, X-ray, photograph, screenshot, or unsupported-anatomy corpus was available to validate general input-domain detection; no claim of reliable general OOD detection is made.
+- The model checkpoint was not changed. Its SHA-256 remains `5cd851bac9cbc14d81b45827ca4c6f8b856e24a253d5847040461a6fd38f6bc7`.
 
-## Browser evidence
+## Patient-facing presentation and PDFs
 
-The Chromium E2E workflow exercised the real Flask endpoints and frozen model artifacts. Result layouts were checked at 1440×900, 1280×800, 1024×768, 768×900, and 390×844; the four result/viewer pages passed horizontal-overflow checks at the responsive widths. Light results, a dark result, assistant initial/conversation/dark/mobile states, and all four actual downloaded PDFs were captured.
+A canonical server interpretation is attached to current and legacy assessment records and is reused by result views, dashboard/history summaries, reports, and assistant retrieval. It contains a state, main finding, short meaning, relevant next steps, and an optional note. Client fallback wording follows the same safeguards for older records.
 
-Committed screen and PDF-page captures:
+The result screens prioritize the finding and its everyday meaning; raw model scores, thresholds, SHAP values, dataset metadata, and training statistics are not the primary patient presentation. MRI keeps the original image and working viewer controls while presenting classification, attention, and segmentation evidence separately.
 
-| Evidence | Screenshot |
-|---|---|
-| Cardiovascular result, desktop | [1440×900](screenshots/final-model-results-overhaul/heart-result-1440x900.png) |
-| Cardiovascular result, mobile | [390px](screenshots/final-model-results-overhaul/heart-result-390.png) |
-| Cardiovascular result, dark | [1440×900](screenshots/final-model-results-overhaul/heart-result-dark-1440x900.png) |
-| Diabetes result | [Desktop](screenshots/final-model-results-overhaul/diabetes-result-1440x900.png) · [390px](screenshots/final-model-results-overhaul/diabetes-result-390.png) |
-| Kidney result | [Desktop](screenshots/final-model-results-overhaul/kidney-result-1440x900.png) · [390px](screenshots/final-model-results-overhaul/kidney-result-390.png) |
-| Medical Assistant | [Initial](screenshots/final-model-results-overhaul/assistant-initial-1440x900.png) · [Conversation](screenshots/final-model-results-overhaul/assistant-conversation-1440x900.png) · [Dark](screenshots/final-model-results-overhaul/assistant-dark-1440x900.png) · [390px](screenshots/final-model-results-overhaul/assistant-390.png) |
-| Generated cardiovascular PDF page | [PDF render](screenshots/final-model-results-overhaul/report-cardiovascular.png) |
-| Generated diabetes PDF page | [PDF render](screenshots/final-model-results-overhaul/report-diabetes.png) |
-| Generated kidney PDF page | [PDF render](screenshots/final-model-results-overhaul/report-kidney.png) |
+All four PDF reports were downloaded through the authenticated application workflow and inspected from the generated files. Cardiovascular, diabetes, and kidney reports each fit on one page with a finding, meaning, next step, and selected recorded values. The MRI report includes the original scan, image-attention view, and segmentation overlay with concise limitations. The images preserve their aspect ratios. Text extraction confirmed one page per report and no ROC-AUC, SHAP, dataset, model-score, or threshold copy in the report text.
 
-The real MRI viewer and MRI PDF screenshots are retained in the ignored local Playwright output because they contain a sample medical image; they were not copied into the Git branch. Local files: `frontend/test-results/phase09-authenticated-pati-497d7-sessment-and-workspace-APIs/mri-viewer.png`, `mri-viewer-390.png`, and `brain-report-page.png`. The actual downloaded `brain-report.pdf` is alongside them.
+The final Kidney result summary uses concise labels (for example, “Blood pressure” and “Serum creatinine”), retains supported recorded values without inventing units, and omits the source albumin category. The source-unit placeholders are filtered from patient-facing labels and values. The Diabetes summary translates the documented `GenHlth` scale into words instead of exposing the category number.
+
+The source [UCI CKD data dictionary](https://archive.ics.uci.edu/dataset/336/chronic) describes `al` as a nominal feature with codes 0–5 but does not assign patient-readable meanings to each code. The app therefore omits that feature from patient-facing result summaries, PDFs, and assistant context rather than guessing.
+
+## Medical Assistant behavior and privacy
+
+- A backend medical-domain guard handles health questions and ordinary greetings while rejecting unrelated requests and prompt-injection attempts before provider generation.
+- The bounded flow classifies the request, retrieves a matching assessment when requested, uses the canonical patient interpretation and relevant structured inputs, retrieves MedlinePlus/DailyMed material when appropriate, validates the response shape, and returns a concise patient-oriented answer.
+- Assessment retrieval is authenticated and owner-scoped, supports latest-by-type and explicit assessment IDs, and reports when context is absent or ambiguous. It does not send raw MRI image bytes to the assistant.
+- Assessment context is shared only when saved context consent and in-chat opt-in are both active. Conversation history is limited to six recent turns; revoking saved consent clears persisted assistant history under the existing privacy behavior.
+- Assistant context translates the documented Diabetes general-health code and excludes the CKD albumin category whose code mapping is unavailable.
+- Automated tests cover scope refusal, retrieval, grounding, ownership, consent, and context revocation.
+- **Live provider status:** no usable Groq/API credential was present in the E2E environment. The real chat request returned HTTP 503 and the UI showed the unavailable state. The status handling is verified; a live generated assistant answer and live external-source retrieval were not verified. No claim of live-provider completion is made.
 
 ## Verification
 
-- Backend: `.venv-training\Scripts\python.exe -m pytest tests -q` — **143 passed**.
-- Frontend: `cmd /c npm run test -- --reporter=dot` — **46 passed across 8 files**.
-- Production build: `cmd /c npm run build` — **passed**.
-- Chromium E2E: `MDDS_E2E_BACKEND_PORT=5100 MDDS_E2E_FRONTEND_PORT=5174 npm run test:e2e` — **3 passed**. This exercised real heart, diabetes, kidney, and MRI inference; private MRI asset reads; all four report downloads; history; assistant rail absence; and unsupported colorful MRI upload rejection.
-- PDF inspection: the four PDFs downloaded through the browser were opened and rendered with PyMuPDF. Each has one page, a page number, and no blank or clipped page. Diabetes PDF text extraction confirmed the excluded demographic labels are absent.
-- `git diff --check` — **passed**.
+| Check | Result |
+|---|---|
+| Backend suite | 164 passed (`.venv-training\Scripts\python.exe -m pytest tests -q`) |
+| Frontend unit suite | 53 passed across 8 files (`cmd /c npm run test -- --reporter=dot`) |
+| Production frontend build | Passed (`cmd /c npm run build`, Vite transformed 2,705 modules) |
+| Real-API Chromium E2E | 3 passed: authenticated real assessments/workspace and report downloads; colorful MRI upload rejected with HTTP 415; assistant correctly handled an unavailable provider with HTTP 503 |
+| Responsive browser checks | E2E reviewed 1440 × 900, 1280 × 800, 1024 × 768, 768 × 900, and 390 × 844 layouts |
+| Patient-facing input summaries | Component and service tests verify Diabetes `GenHlth` wording, omission of unsupported legacy codes, and omission of CKD `al` category from results, reports, and assistant context |
+| PDF inspection | Four actual downloaded PDFs, one page each; text extraction and visual rendering checked, including MRI imagery |
+| Diff hygiene | `git diff --check` passed before implementation commit; final docs/screenshots are pending the evidence commit |
 
-The local E2E assistant environment reports `configured_unverified`; its chat endpoint returned HTTP 503 in the expected unavailable-provider test. Assistant visual/layout behavior and truthful unavailable handling were verified, but a live external-provider answer could not be tested in this environment.
+## Screenshots and generated evidence
 
-## Files and commits
+Committed screenshots are in [`docs/screenshots/final-model-results-overhaul/`](screenshots/final-model-results-overhaul/):
 
-Main implementation files: `app/services/prediction/selected_assessment_service.py`, `app/services/prediction/brain_assessment_service.py`, `app/services/report/report_service.py`, `frontend/src/pages/AssessmentPages.jsx`, `frontend/src/pages/BrainPages.jsx`, `frontend/src/pages/AssistantPage.jsx`, `frontend/src/styles.css`, and their backend/frontend tests plus `frontend/e2e/phase09.spec.js`.
+- Results: `heart-result-1440x900.png`, `heart-result-390.png`, `heart-result-dark-1440x900.png`, `diabetes-result-1440x900.png`, `diabetes-result-390.png`, `kidney-result-1440x900.png`, `kidney-result-390.png`.
+- Assistant: `assistant-initial-1440x900.png`, `assistant-dark-1440x900.png`, `assistant-390.png`, `assistant-provider-unavailable-1440x900.png`.
+- MRI unsupported upload: `brain-unsupported-input-1440x900.png`.
+- Generated tabular PDFs: `report-cardiovascular.png`, `report-diabetes.png`, and `report-kidney.png`. The MRI PDF render remains local because it contains a medical image: `%TEMP%\\mdds-final-report-render\\brain-report.png`.
+
+MRI viewer captures and the downloaded MRI PDF contain a medical image and remain in the ignored local Playwright output, not in Git: `frontend/test-results/phase09-authenticated-pati-497d7-sessment-and-workspace-APIs/mri-viewer.png`, `mri-viewer-390.png`, and `brain-report.pdf`.
+
+## Commits
+
+Branch: `feature/brain-reliability-medical-assistant` (not pushed or merged).
 
 | Commit | Purpose |
 |---|---|
-| `fdf70aa` | Validate model output mapping and empty MRI masks |
-| `5882330` | Simplify model result screens and MRI states |
-| `59017ab` | Redesign assessment PDF reports |
-| `946bb85` | Remove Assistant rail and verify browser/report flows |
+| `6f42653` | Patient-friendly model result views |
+| `eb2e964` | Patient-friendly generated PDF reports |
+| `362cfeb` | Real API result/report E2E coverage |
+| `71fc825` | Canonical patient interpretations |
+| `8a17d7a` | MRI uncertainty and abstention |
+| `b8503b0` | Bounded assistant assessment retrieval |
+| `e0a0fc3` | Clear assistant history on consent revocation |
+| `2478dfb` | Clarify legacy result summaries |
+| `4bfdda6` | Remove unverified Kidney unit labels and add regression test |
+| `73d792b` | Omit untranslated Kidney albumin category from patient PDFs |
+| `8e30f39` | Translate Diabetes and omit untranslated Kidney codes in assistant context |
+| `d4cf48a` | Translate coded patient inputs in result summaries |
 
-## Limitations
+The supplied `MDDS_UI_Screens.pdf` and `mdds-prototype.zip` remain untouched and untracked. This report and updated screenshot evidence are included in the final documentation commit; its SHA is stated in the delivery summary.
 
-- Frozen models remain unchanged; the audit corrects output interpretation and display but does not establish clinical calibration or diagnostic validity.
-- The assistant provider was unavailable in the E2E environment, as noted above.
-- MRI screenshots containing a sample scan are local ignored artifacts and are intentionally not committed.
+## Remaining limitations
+
+1. MRI input checks are conservative rejection/quality checks, not a scientifically validated general OOD detector; representative negatives and unsupported anatomical coverage data are still needed.
+2. Calibration is limited to the available BRISC split and is neither patient-independent nor externally/clinically validated. Displayed scores are not patient probabilities.
+3. The originally reported 554 × 554 MRI file was not available for exact reproduction; behavior is tested using the classifier/empty-mask disagreement state.
+4. The live Groq/API path and live medical-source retrieval could not be tested without provider credentials.
+5. No model was retrained; tabular model performance and clinical validity were not re-established in this pass.
