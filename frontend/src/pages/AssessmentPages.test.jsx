@@ -698,6 +698,11 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.queryByText('0.000')).toBeNull()
     expect(screen.queryByText('SHAP')).toBeNull()
     expect(screen.getByText('Recorded details')).toBeInTheDocument()
+    expect(screen.getByText('Blood pressure')).toBeInTheDocument()
+    expect(screen.getByText('80')).toBeInTheDocument()
+    expect(screen.getByText('Serum creatinine')).toBeInTheDocument()
+    expect(screen.getByText('2.4')).toBeInTheDocument()
+    expect(screen.queryByText(/source unit not specified/i)).toBeNull()
     expect(screen.queryByText('Not provided')).toBeNull()
     expect(screen.getByText('Ask whether an eGFR test is needed.')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'Limitations' })).toBeNull()
@@ -705,6 +710,90 @@ describe('AssessmentPages (Milestone 3)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Download report/i }))
     await waitFor(() => expect(downloadSpy).toHaveBeenCalledWith('kid-ind'))
     expect(saveBlobSpy).toHaveBeenCalled()
+  })
+
+  it('renders patient-facing kidney summary labels without unverified unit placeholders while keeping values and filtering', async () => {
+    const kidneySchemaWithPlaceholders = {
+      ...mockSchemas.kidney,
+      fields: mockSchemas.kidney.fields.map((field) =>
+        field.type === 'number' && field.name !== 'age'
+          ? {
+              ...field,
+              unit: 'not specified by verified source',
+              constraints: { ...field.constraints, unit: 'not specified by verified source' },
+            }
+          : field
+      ),
+    }
+
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessments/kid-summary-1') {
+        return Promise.resolve({
+          assessment: {
+            id: 'kid-summary-1',
+            module: 'kidney',
+            status: 'completed',
+            created_at: '2026-11-30T14:20:00+00:00',
+            inputs: {
+              age: 61,
+              bp: 80,
+              bgr: 121,
+              bu: 58,
+              sc: 2.4,
+              hemo: 10.8,
+              sod: 140,
+              pot: 4.5,
+              pcv: 40,
+              sg: '1.015',
+              al: '2',
+            },
+            result: {
+              classification: 'screen_positive',
+              model_score: 0.72,
+              decision_threshold: 0.58,
+              calibrated: false,
+            },
+            patient_interpretation: {
+              state: 'screening_finding',
+              main_finding: 'Kidney health screening finding noted',
+              what_it_means: 'Review these recorded values with your doctor.',
+              what_to_do_next: ['Discuss follow-up lab testing with a clinician.'],
+              important_note: 'Screening results are not a diagnosis.',
+            },
+          },
+        })
+      }
+      if (path === '/assessment-schemas') {
+        return Promise.resolve({ schemas: { ...mockSchemas, kidney: kidneySchemaWithPlaceholders } })
+      }
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+
+    const { container } = renderAssessment('/results/kid-summary-1')
+
+    await screen.findByRole('heading', { name: 'Kidney health screening finding noted' })
+    await waitFor(() => expect(screen.getByText('Packed cell volume')).toBeInTheDocument())
+
+    const summaryPairs = Array.from(container.querySelectorAll('.inputs-summary-grid .input-summary-item')).map(
+      (item) => [item.querySelector('dt')?.textContent, item.querySelector('dd')?.textContent]
+    )
+    expect(summaryPairs).toEqual([
+      ['Blood pressure', '80'],
+      ['Random blood glucose', '121'],
+      ['Blood urea', '58'],
+      ['Serum creatinine', '2.4'],
+      ['Hemoglobin', '10.8'],
+      ['Packed cell volume', '40'],
+      ['Specific gravity', '1.015'],
+      ['Albumin', '2'],
+    ])
+
+    const pageText = container.textContent || ''
+    expect(pageText).not.toMatch(/source unit not specified/i)
+    expect(pageText).not.toMatch(/not specified by verified source/i)
+    expect(screen.queryByText('Age')).toBeNull()
+    expect(screen.queryByText('Sodium')).toBeNull()
+    expect(screen.queryByText('Potassium')).toBeNull()
   })
 
   it('withholds tabular results when the saved class conflicts with its threshold', async () => {

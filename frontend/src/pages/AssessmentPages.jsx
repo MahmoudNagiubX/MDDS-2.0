@@ -213,12 +213,23 @@ function getFieldEntries(field) {
   return []
 }
 
+const UNVERIFIED_UNIT_PATTERN =
+  /\b(?:not\s+specified|unspecified|unknown)\b|^(?:none|n\/a)$/i
+const SUMMARY_UNIT_NOTE_PATTERN =
+  /\s*\((?:source\s+unit\s+not\s+specified|not\s+specified(?:\s+by\s+verified\s+source)?)\)\s*$/i
+
+function normalizeUnit(unit) {
+  const clean = typeof unit === 'string' ? unit.trim() : ''
+  if (!clean || UNVERIFIED_UNIT_PATTERN.test(clean)) return ''
+  return clean
+}
+
 function getFieldLabel(field) {
   return labelOverrides[field.name] || sentenceCase(field.label || field.name)
 }
 
 function getFieldUnit(field, module) {
-  return field.unit || fieldUnits[module]?.[field.name] || ''
+  return normalizeUnit(field?.unit) || fieldUnits[module]?.[field?.name] || ''
 }
 
 function normalizeTextForComparison(text) {
@@ -929,6 +940,7 @@ function formatInputEntry(key, rawValue, module, schemaFields, { stripDerivedTag
   if (stripDerivedTag) {
     label = label.replace(/\s*\(derived\)$/i, '')
   }
+  label = label.replace(SUMMARY_UNIT_NOTE_PATTERN, '')
 
   if (rawValue === '__MISSING__') {
     return { key, label, value: 'Not provided' }
