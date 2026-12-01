@@ -206,3 +206,14 @@ Branch: `feature/diabetes-kidney-feature-optimization`.
 - The report and selected-artifact installation notes are committed separately; the final branch SHA is provided with delivery.
 
 No history rewrite or force push was used.
+
+## Integration verification on the medical-assistant branch (2026-12-01)
+
+The feature-selection implementation above was already an ancestor of `feature/brain-reliability-medical-assistant`; the repository history was checked before attempting any duplicate model work. The optimized Diabetes schema, retained Kidney schema, inference validation, and step-based forms are therefore already present on the active release branch.
+
+- Active selected Diabetes artifact: 13 features; local SHA-256 `b3291876c02d39b81fea92971bb61c856209f883f75a75bda5d57df205e02653` matches `configs/model_selection_manifest.json`. The original 21-feature checkpoint remains available locally as the rollback baseline.
+- Active Kidney artifact: all 24 features, with 22 observed values required; local SHA-256 `7383062a13beb2149fea92241a8e2d7c38ab19501d4c653a205abeeadace890d` matches the manifest. No Kidney feature was removed.
+- Passed on the active branch: **21** model-selection, serialization, selected-assessment service, and API tests; **14** Diabetes/Kidney assessment page tests. The latest full backend suite had **173 passed**, full frontend suite **61 passed**, and production build passed during the adjacent result refinement. The authenticated real-API browser run exercised both Diabetes and Kidney inference without changing their schemas.
+- No additional training was started: the existing leakage-aware ablation report and candidate artifacts contain the baseline comparisons, and the selected model files/hash checks confirm the intended checkpoints. Repeating training would add no new evidence to this integration check.
+- Active working branch at verification: `feature/brain-reliability-medical-assistant`; source verification was performed at HEAD `44e115edd35eaef1df0f055d330563c141776962`. The verification note is committed after that checkpoint.
+- Artifact binaries remain ignored by Git and are present only in this local workspace; deployments must provision the selected Diabetes artifact through the documented model-artifact channel. No dataset, checkpoint, or patient record was added to Git.
