@@ -132,8 +132,9 @@ _KIDNEY_SUMMARY_ORDER = (
     "bgr",
     "bp",
     "sg",
-    "al",
 )
+# The source records `al` as nominal codes 0-5 but does not define a
+# patient-readable mapping for those codes, so keep it out of patient reports.
 
 _FIELD_LABELS = {
     "age_years": "Age",

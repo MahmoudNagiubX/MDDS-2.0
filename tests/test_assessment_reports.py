@@ -102,9 +102,10 @@ def test_result_input_summaries_exclude_dataset_demographics_and_unselected_fiel
     kidney_labels = {label for label, _ in kidney_rows}
     assert "Serum creatinine" in kidney_labels
     assert "Blood urea" in kidney_labels
+    assert "Albumin" not in kidney_labels
     assert "Sodium" not in kidney_labels
     assert "Age" not in kidney_labels
-    assert len(kidney_rows) == 8
+    assert len(kidney_rows) == 7
 
 
 def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
