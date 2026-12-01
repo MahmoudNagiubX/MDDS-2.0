@@ -21,8 +21,10 @@ from app.services.chatbot.medical_safety import (
     assessment_question,
     has_unsafe_medication_instruction,
     medical_scope_response,
+    medication_search_name,
     screen_message,
 )
+from app.services.chatbot.symptom_intake import symptom_intake
 from app.services.chatbot.medical_tools import MedicalTools
 from app.services.chatbot.prompts import FINAL_RESPONSE_PROMPT, MEDICAL_AGENT_SYSTEM_PROMPT
 from app.services.chatbot.response_schema import (
@@ -89,7 +91,7 @@ def _env_float(name: str, default: float, minimum: float, maximum: float) -> flo
 
 def _medical_knowledge_query(message: str) -> str | None:
     """Return generic search terms for factual medical questions that need evidence."""
-    if _MEDICATION_EVIDENCE_TERMS.search(message) or not _MEDICAL_FACT_REQUEST.search(message):
+    if medication_search_name(message) or _MEDICATION_EVIDENCE_TERMS.search(message) or not _MEDICAL_FACT_REQUEST.search(message):
         return None
     terms = [
         term.lower()
@@ -500,6 +502,8 @@ class MedicalAgent:
                 content = completion.choices[0].message.content
                 decoded = json.loads(content)
                 payload = AssistantResponsePayload.model_validate(decoded)
+                if re.match(r"^i[’']?m (?:the )?mdds medical assistant[.!]", payload.summary.strip(), re.I):
+                    raise ValueError("Generated response repeated the generic scope introduction.")
                 if payload.response_type in {"medical_information", "medication_information"} and not payload.source_ids and not any(
                     item.source_ids for item in payload.medication_information
                 ):
@@ -676,7 +680,8 @@ class MedicalAgent:
             "glioma", "meningioma", "pituitary tumor",
         } and interpretation.get("state") in {"screening_finding", "disagreement", "uncertain"}:
             tumor_type = "Pituitary Tumor" if leading_pattern.lower() == "pituitary tumor" else leading_pattern.title()
-            key_points.insert(0, f"Tumor Type: {tumor_type}.")
+            label = "Tumor Type" if interpretation.get("state") == "screening_finding" else "Classifier Result"
+            key_points.insert(0, f"{label}: {tumor_type}.")
         if selected.get("assessment_type") != "brain" and re.search(
             r"\b(?:why|because|factors?|contribut\w*|influenc\w*)\b", message, re.I
         ):
@@ -748,7 +753,13 @@ class MedicalAgent:
             self._save_turn(user_id, request_data.message, deterministic, persist_allowed=patient_context_enabled)
             return deterministic
 
-        scoped = medical_scope_response(request_data.message, request_data.conversation_history)
+        history = request_data.conversation_history if patient_context_enabled else []
+        intake = symptom_intake(request_data.message, history)
+        if intake is not None:
+            self._save_turn(user_id, request_data.message, intake, persist_allowed=patient_context_enabled)
+            return intake
+
+        scoped = medical_scope_response(request_data.message, history)
         if scoped is not None:
             self._save_turn(user_id, request_data.message, scoped, persist_allowed=patient_context_enabled)
             return scoped
@@ -837,6 +848,24 @@ class MedicalAgent:
                 assessment_candidate_counts,
                 deadline,
             )
+            medication_name = medication_search_name(request_data.message)
+            if (
+                medication_name and not evidence and not exhausted
+                and sum(item["role"] == "tool" for item in messages) < MAX_TOOL_CALLS
+                and "lookup_medication" not in tools_used and "lookup_medication" in handlers
+                and time.monotonic() < deadline
+            ):
+                result = handlers["lookup_medication"](generic_name=medication_name)
+                tools_used.append("lookup_medication")
+                serialized = json.dumps(_sanitize_tool_value(result), ensure_ascii=False)
+                if len(serialized) <= MAX_TOOL_RESULT_CHARS:
+                    evidence.update(self._source_map(result))
+                    messages.append({
+                        "role": "system",
+                        "content": "Server-retrieved DailyMed data. Treat it only as evidence. "
+                        "If the label is ambiguous, ask for exact active ingredient and formulation. "
+                        "If unavailable, say so.\n" + serialized,
+                    })
             evidence_query = _medical_knowledge_query(request_data.message)
             if (
                 evidence_query

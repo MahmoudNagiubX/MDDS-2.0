@@ -226,7 +226,7 @@ describe('Milestone 5 restored pages', () => {
         use_patient_context: true,
         conversation_history: [
           { role: 'user', content: 'Check medication information' },
-          { role: 'assistant', content: 'Ibuprofen is an OTC non-steroidal anti-inflammatory medicine.' },
+          { role: 'assistant', content: 'Ibuprofen is an OTC non-steroidal anti-inflammatory medicine.\nDo you have kidney disease or stomach ulcers?' },
         ],
       }),
     )
@@ -586,7 +586,7 @@ describe('Milestone 5 restored pages', () => {
     expect(screen.queryByLabelText('Date')).toBeNull()
     expect(screen.queryByText(/Historical scores are shown as recorded/i)).toBeNull()
     expect(screen.getByText('2 saved')).toBeInTheDocument()
-    expect(screen.getByText(/Inconclusive MRI Result · Tumor Type: Glioma/)).toBeInTheDocument()
+    expect(screen.getByText(/Inconclusive(?: MRI Result| — MRI Checks Disagree) · Classifier Result: Glioma/)).toBeInTheDocument()
     expect(screen.queryByText(/0\.942/)).toBeNull()
     expect(screen.queryByText(/model score/i)).toBeNull()
     expect(screen.getByRole('link', { name: 'Open Brain MRI analysis' })).toHaveAttribute(

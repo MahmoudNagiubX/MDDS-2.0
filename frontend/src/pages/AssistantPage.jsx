@@ -110,7 +110,10 @@ function buildConversationHistory(items) {
     if (isServiceUnavailableResponse(next.response)) continue
     const userContent = boundText(item.text, MAX_TURN_CHARS)
     const assistantContent = boundText(
-      next.response?.summary || next.response?.key_points?.[0] || '',
+      [
+        next.response?.summary || next.response?.key_points?.[0],
+        next.response?.clarifying_questions?.[0],
+      ].filter(Boolean).join('\n'),
       MAX_TURN_CHARS,
     )
     if (userContent && assistantContent) {

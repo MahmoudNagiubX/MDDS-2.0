@@ -85,6 +85,8 @@ class FakeTools:
             }
         ]
         handlers = {"search_medical_knowledge": self.handlers.get("search_medical_knowledge", lambda **_kwargs: {})}
+        if "lookup_medication" in self.handlers:
+            handlers["lookup_medication"] = self.handlers["lookup_medication"]
         if include_patient_context:
             definitions.append(
                 {
@@ -447,6 +449,37 @@ def test_medication_name_lookup_is_in_scope_and_uses_grounded_provider_flow():
     assert len(calls.calls) == 3
 
 
+def test_medication_lookup_runs_when_provider_skips_tools():
+    source = {
+        "id": "dailymed-metformin",
+        "title": "DailyMed Metformin search",
+        "url": "https://dailymed.nlm.nih.gov/dailymed/search.cfm?query=metformin",
+        "provider": "DailyMed",
+        "retrieved_at": "2026-01-01T00:00:00+00:00",
+    }
+    queries = []
+
+    def lookup(generic_name):
+        queries.append(generic_name)
+        return {"status": "ambiguous", "sources": [source], "candidates": []}
+
+    agent, _, _ = make_agent(
+        [
+            completion(content="draft without a tool call"),
+            completion(content=payload(
+                summary="Several labels matched. Please share the active ingredient and formulation.",
+                response_type="clarification_required",
+                source_ids=[source["id"]],
+            )),
+        ],
+        handlers={"lookup_medication": lookup},
+    )
+    response = agent.respond(17, "What is metformin used for?")
+    assert queries == ["metformin"]
+    assert response.response_type == "clarification_required"
+    assert response.sources[0].provider == "DailyMed"
+
+
 def test_assessment_question_uses_consent_gated_canonical_interpretation_without_provider(monkeypatch):
     from app.services.patient_workspace_service import PatientWorkspaceService
 
@@ -529,7 +562,7 @@ def test_understand_my_mri_starter_retrieves_and_explains_classifier_segmentatio
 
     assert response.response_type == "assessment_explanation"
     assert response.summary == "Inconclusive MRI Result"
-    assert response.key_points[0] == "Tumor Type: Pituitary Tumor."
+    assert response.key_points[0] == "Classifier Result: Pituitary Tumor."
     assert "no matching region was highlighted" in response.key_points[1].lower()
     assert "report" not in response.summary.lower()
     assert response.assessment_reference.id == assessment_id

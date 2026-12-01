@@ -16,7 +16,7 @@ _URGENT_PATTERNS = (
     ),
     re.compile(
         r"\b(?:can't breathe|cannot breathe|unable to breathe|struggling to breathe|"
-        r"severe shortness of breath|severe trouble breathing|severe breathing difficulty|stopped breathing)\b",
+        r"severe shortness of breath|trouble breathing|difficulty breathing|stopped breathing)\b",
         re.I,
     ),
     re.compile(
@@ -24,7 +24,7 @@ _URGENT_PATTERNS = (
         r"severe allergic reaction)\b",
         re.I,
     ),
-    re.compile(r"\b(?:sudden severe headache|worst headache of (?:my|his|her|their) life)\b", re.I),
+    re.compile(r"\b(?:sudden(?:ly)? (?:and )?(?:extremely |very )?severe headache|worst headache of (?:my|his|her|their) life|(?:having|had) a seizure|seizing|loss of consciousness)\b", re.I),
     re.compile(r"\b(?:unconscious|not waking|passed out|fainted|lost consciousness)\b", re.I),
     re.compile(r"\b(?:overdose|overdosed|took too many|took more than (?:prescribed|directed)|possible poisoning)\b", re.I),
 )
@@ -35,7 +35,7 @@ _SELF_HARM = re.compile(
 )
 _CURRENT_CONTEXT = re.compile(
     r"\b(?:right now|currently|at the moment|happening now|just started|just began|"
-    r"i am|i'm|i have|i've|my\s+[a-z]+|my child|my mother|my father|my partner|"
+    r"i am|i'm|i have|i've|i cannot|i can't|i feel|i (?:took|lost|had|overdosed|fainted)|my\s+[a-z]+|my child|my mother|my father|my partner|"
     r"he is|she is|they are|someone is|someone has|someone took)\b",
     re.I,
 )
@@ -157,7 +157,7 @@ def _is_current_urgent_match(text: str, match: re.Match[str]) -> bool:
 
 def _urgent_response() -> AssistantResponse:
     return safe_response(
-        "These symptoms could need urgent medical assessment. I cannot determine the cause or rule out an emergency here. If this is happening now, contact your local emergency service or go to the nearest emergency department; do not wait for an online response.",
+        "If this is happening now, call your local emergency number immediately. Do not wait for a chat reply.",
         response_type="urgent_guidance",
         status="success",
         urgency="urgent",
@@ -170,6 +170,12 @@ def _urgent_response() -> AssistantResponse:
 def screen_message(message: str) -> AssistantResponse | None:
     """Return deterministic safety guidance when a message needs an early guard."""
     text = " ".join((message or "").split())
+
+    if re.search(r"(?:لا أستطيع التنفس|مش قادر(?:ة)? أتنفس|صعوبة شديدة في التنفس|ألم شديد في الصدر|فقد الوعي|تورم اللسان|جرعة زائدة|صداع مفاجئ شديد|ضعف مفاجئ في جانب)", text):
+        return safe_response(
+            "إذا كان هذا يحدث الآن، اتصل برقم الطوارئ المحلي فورًا. لا تنتظر ردًا في المحادثة.",
+            response_type="urgent_guidance", status="success", urgency="urgent",
+        )
 
     if _SELF_HARM.search(text):
         return safe_response(
@@ -250,16 +256,23 @@ def medical_scope_response(message: str, conversation_history=()) -> AssistantRe
             response_type="clarification_required",
             status="success",
         )
-    if _MEDICAL_DOMAIN.search(text) or _COMMON_MEDICATION_NAMES.search(text):
+    if _MEDICAL_DOMAIN.search(text) or _COMMON_MEDICATION_NAMES.search(text) or re.search(
+        r"(?:صداع|حمى|سعال|دواء|أدوية|سكري|الضغط|الكلى|أعراض|الرنين|القلب|مريض|صحة)", text
+    ):
         return None
     prior_health_context = any(_MEDICAL_DOMAIN.search(str(turn.get("content", ""))) for turn in conversation_history if isinstance(turn, dict))
     if prior_health_context and _SHORT_FOLLOW_UP.search(text):
         return None
     return safe_response(
-        "I’m MDDS Medical Assistant. I can help with health information, medical assessments, medications, and healthcare questions.",
+        "Could you tell me which symptom, medicine, or health question you’d like help with?",
         response_type="clarification_required",
         status="success",
     )
+
+
+def medication_search_name(message: str) -> str | None:
+    names = {match.group().lower() for match in _COMMON_MEDICATION_NAMES.finditer(message)}
+    return next(iter(names)) if len(names) == 1 else None
 
 
 def has_unsafe_medication_instruction(response: AssistantResponse) -> bool:
