@@ -82,7 +82,7 @@ describe('Milestone 5 restored pages', () => {
     vi.unstubAllGlobals()
   })
 
-  it('AssistantPage keeps compact context panel, IME/Shift+Enter guard, error retry, reduced-motion scroll, consent persistence, and reopen reset', async () => {
+  it('AssistantPage applies saved consent automatically, shows subtle Context: On link, guards IME/Shift+Enter, and retries without duplicate turns', async () => {
     stubMedia({ reducedMotion: true })
     const scrollSpy = vi.fn()
     Element.prototype.scrollTo = scrollSpy
@@ -178,31 +178,17 @@ describe('Milestone 5 restored pages', () => {
     expect(screen.queryByText(/Sources from MedlinePlus and DailyMed are retrieved when available/i)).toBeNull()
     expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     expect(screen.queryByRole('complementary', { name: 'Shared context' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Shared context' })).toBeNull()
+    expect(screen.queryByLabelText('Allow saved profile and assessment context in this chat')).toBeNull()
     expect(screen.queryByText(/Configured · ready to try|Checking status|Status unknown|Not configured/i)).toBeNull()
 
     // The assistant opens directly on useful content without a workflow rail.
     expect(screen.queryByRole('list', { name: 'Assistant steps' })).toBeNull()
     expect(screen.queryByText(/Choose a quick topic|Review the answer|Follow-up/)).toBeNull()
 
-    // On-demand Context button opens dialog with saved consent, in-chat opt-in, and privacy link
-    const ctxBtn = screen.getByRole('button', { name: /Context/i })
-    fireEvent.click(ctxBtn)
-    const ctxDialog = screen.getByRole('dialog', { name: 'Shared context' })
-    expect(within(ctxDialog).getByText('Saved profile consent')).toBeInTheDocument()
-    expect(within(ctxDialog).getByText('Enabled')).toBeInTheDocument()
-    expect(within(ctxDialog).getByText('In-chat opt-in')).toBeInTheDocument()
-    expect(within(ctxDialog).getByRole('link', { name: /Privacy settings/i })).toHaveAttribute('href', '/profile?tab=privacy')
-    fireEvent.click(within(ctxDialog).getByRole('button', { name: 'Close dialog' }))
-
-    const optIn = screen.getByLabelText('Allow saved profile and assessment context in this chat')
-    expect(optIn).not.toBeChecked()
-    fireEvent.click(ctxBtn)
-    const openedDialog = screen.getByRole('dialog', { name: 'Shared context' })
-    fireEvent.click(within(openedDialog).getByRole('button', { name: 'Enable in-chat opt-in' }))
-    expect(within(openedDialog).getByText('Active in this chat')).toBeInTheDocument()
-    fireEvent.click(within(openedDialog).getByRole('button', { name: 'Close dialog' }))
-    expect(optIn).toBeChecked()
-    expect(ctxBtn).toHaveTextContent('Context (On)')
+    // Subtle Context: On indicator links directly to profile privacy settings and saved consent applies automatically
+    const ctxLink = await screen.findByRole('link', { name: 'Context: On' })
+    expect(ctxLink).toHaveAttribute('href', '/profile?tab=privacy')
 
     // First message via starter chip compacts hero and reuses AI Doctor illustration as avatar.
     fireEvent.click(screen.getByRole('button', { name: 'Check medication information' }))
@@ -230,7 +216,7 @@ describe('Milestone 5 restored pages', () => {
     fireEvent.keyDown(composer, { key: 'Enter', shiftKey: true })
     expect(postSpy).toHaveBeenCalledTimes(1)
 
-    // Enter sends and fails -> Retry button appears -> Retry succeeds with urgent guidance
+    // Enter sends and fails -> Retry button appears -> Retry succeeds without duplicate turns or overriding consent
     fireEvent.keyDown(composer, { key: 'Enter' })
     expect(await screen.findByText('Network timeout')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
@@ -245,16 +231,16 @@ describe('Milestone 5 restored pages', () => {
       }),
     )
     expect(await screen.findByText(/Seek urgent medical care now/i)).toBeInTheDocument()
-    expect(optIn).toBeChecked()
+    expect(screen.getAllByText('I have chest pain right now')).toHaveLength(1)
+    expect(screen.getByRole('link', { name: 'Context: On' })).toHaveAttribute('href', '/profile?tab=privacy')
 
-    // Reopening the page starts in-chat opt-in off again
+    // Reopening the page keeps saved consent authoritative
     unmount()
     renderWorkspace('/assistant')
-    const reopenedOptIn = await screen.findByLabelText('Allow saved profile and assessment context in this chat')
-    expect(reopenedOptIn).not.toBeChecked()
+    expect(await screen.findByRole('link', { name: 'Context: On' })).toHaveAttribute('href', '/profile?tab=privacy')
   })
 
-  it('AssistantPage gates requests off when saved consent is false and displays service-unavailable feedback', async () => {
+  it('AssistantPage gates requests off when saved consent is false, shows Context: Off link, and displays service-unavailable feedback', async () => {
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
       if (path === '/patient/profile') return Promise.resolve({ profile: { ...baseProfile, assistant_context_consent: false } })
@@ -276,7 +262,8 @@ describe('Milestone 5 restored pages', () => {
 
     renderWorkspace('/assistant')
     await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
-    await waitFor(() => expect(screen.getByRole('link', { name: /Profile & settings/i })).toHaveAttribute('href', '/profile?tab=privacy'))
+    const ctxLink = await screen.findByRole('link', { name: 'Context: Off' })
+    expect(ctxLink).toHaveAttribute('href', '/profile?tab=privacy')
     expect(screen.queryByText(/Not configured|Configured · ready to try|Checking status|Status unknown/i)).toBeNull()
     expect(screen.queryByLabelText('Allow saved profile and assessment context in this chat')).toBeNull()
 
@@ -502,10 +489,11 @@ describe('Milestone 5 restored pages', () => {
     await waitFor(() =>
       expect(postSpy).toHaveBeenNthCalledWith(2, '/assistant/chat', {
         message: 'Understand my MRI result',
-        use_patient_context: false,
+        use_patient_context: true,
       }),
     )
     expect(await screen.findByText('Grounded guidance after retry.')).toBeInTheDocument()
+    expect(screen.getAllByText('Understand my MRI result')).toHaveLength(1)
   })
 
   it('HistoryPage keeps server-backed module filter, ignores stale overlapping loads, downloads PDFs, and steps back when deleting the last item on page 2', async () => {
@@ -713,7 +701,7 @@ describe('Milestone 5 restored pages', () => {
 
     fireEvent.change(weightInput, { target: { value: '70' } })
     fireEvent.click(screen.getByRole('tab', { name: 'Privacy' }))
-    expect(screen.getByText(/sent to Groq only when both this setting and your in-chat opt-in are on/i)).toBeInTheDocument()
+    expect(screen.getByText(/sent to Groq only when this setting is on/i)).toBeInTheDocument()
     expect(screen.getByText(/MRI images are excluded/i)).toBeInTheDocument()
 
     const consentCheckbox = screen.getByLabelText('Allow relevant profile context')
@@ -763,7 +751,7 @@ describe('Milestone 5 restored pages', () => {
     expect(await screen.findByRole('heading', { name: 'Signed out target' })).toBeInTheDocument()
   })
 
-  it('AssistantPage sends at most six recent rendered turns clipped to 1000 chars and preserves starter prompts', async () => {
+  it('AssistantPage sends bounded trimmed message and at most six recent turns clipped to 1000 chars and preserves starter prompts', async () => {
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
       if (path === '/patient/profile') return Promise.resolve({ profile: baseProfile })
@@ -790,7 +778,7 @@ describe('Milestone 5 restored pages', () => {
     })
 
     renderWorkspace('/assistant')
-    await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
+    await screen.findByRole('link', { name: 'Context: On' })
     for (const starter of [
       'Understand my MRI result',
       'What should I discuss with my doctor?',
@@ -800,18 +788,15 @@ describe('Milestone 5 restored pages', () => {
       expect(screen.getByRole('button', { name: starter })).toBeInTheDocument()
     }
 
-    const optIn = await screen.findByLabelText('Allow saved profile and assessment context in this chat')
-    fireEvent.click(optIn)
-    expect(optIn).toBeChecked()
-
     const composer = screen.getByLabelText('Your question')
-    for (const q of ['Question 1', 'Question 2', 'Question 3', 'Question 4', 'Question 5']) {
+    for (const q of ['  Question 1  ', 'Question 2', 'Question 3', 'Question 4', `  ${'q'.repeat(4050)}  `]) {
       fireEvent.change(composer, { target: { value: q } })
       fireEvent.keyDown(composer, { key: 'Enter' })
-      await screen.findByText(q === 'Question 3' ? longSummary : `Reply to ${q}`)
+      await screen.findByText(q === 'Question 3' ? longSummary : `Reply to ${q.trim().slice(0, 4000)}`)
     }
 
     const fifthPayload = postSpy.mock.calls[4][1]
+    expect(fifthPayload.message).toHaveLength(4000)
     expect(fifthPayload.use_patient_context).toBe(true)
     expect(fifthPayload.conversation_history).toHaveLength(6)
     expect(fifthPayload.conversation_history).toEqual([
@@ -830,7 +815,7 @@ describe('Milestone 5 restored pages', () => {
     expect(sessionStorage.length).toBe(0)
   })
 
-  it('AssistantPage stores assessment_reference.id only with dual consent and clears it on opt-out, reset, or unmount', async () => {
+  it('AssistantPage keeps active assessment_id for follow-up including latest/comparisons and service-unavailable retries, and clears on New chat or unmount', async () => {
     const returnedId = '33333333-3333-4333-8333-333333333333'
     const secondId = '55555555-5555-4555-8555-555555555555'
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
@@ -851,21 +836,37 @@ describe('Milestone 5 restored pages', () => {
         limitations: [],
         tools_used: ['get_assessment_results'],
       })
+      .mockResolvedValueOnce({
+        status: 'service_unavailable',
+        response_type: 'service_unavailable',
+        urgency: 'routine',
+        summary: 'Temporary upstream outage.',
+        sources: [],
+        limitations: ['Transient error.'],
+        tools_used: [],
+      })
+      .mockResolvedValueOnce({
+        status: 'success',
+        response_type: 'assessment_explanation',
+        urgency: 'routine',
+        summary: 'Comparison answer.',
+        sources: [],
+        limitations: [],
+        tools_used: ['get_assessment_results'],
+      })
       .mockResolvedValue({
         status: 'success',
         response_type: 'assessment_explanation',
         urgency: 'routine',
-        summary: 'Follow-up answer.',
-        assessment_reference: { id: secondId, module: 'kidney' },
+        summary: 'Latest assessment answer.',
+        assessment_reference: { id: secondId, module: 'cardiovascular' },
         sources: [],
         limitations: [],
-        tools_used: [],
+        tools_used: ['get_assessment_results'],
       })
 
     const { unmount } = renderWorkspace('/assistant')
-    const optIn = await screen.findByLabelText('Allow saved profile and assessment context in this chat')
-    fireEvent.click(optIn)
-    expect(optIn).toBeChecked()
+    await screen.findByRole('link', { name: 'Context: On' })
 
     const composer = screen.getByLabelText('Your question')
     fireEvent.change(composer, { target: { value: 'Explain my latest kidney check' } })
@@ -873,51 +874,46 @@ describe('Milestone 5 restored pages', () => {
     await screen.findByText('First assessment explanation.')
     expect(postSpy.mock.calls[0][1]).not.toHaveProperty('assessment_id')
 
-    // Follow-up while both consent conditions remain enabled sends returned assessment_id
-    fireEvent.change(composer, { target: { value: 'What should I ask my doctor?' } })
+    // Follow-up fails with HTTP 200 service_unavailable -> Retry keeps active assessment_id without duplicate turns
+    fireEvent.change(composer, { target: { value: 'Compare with my previous assessment' } })
     fireEvent.keyDown(composer, { key: 'Enter' })
-    await screen.findByText('Follow-up answer.')
+    await screen.findByText('Temporary upstream outage.')
     expect(postSpy.mock.calls[1][1]).toMatchObject({
-      message: 'What should I ask my doctor?',
+      message: 'Compare with my previous assessment',
       use_patient_context: true,
       assessment_id: returnedId,
     })
 
-    // Unchecking in-chat opt-in clears active ID immediately (re-enabling does not restore cleared ID)
-    fireEvent.click(optIn)
-    expect(optIn).not.toBeChecked()
-    fireEvent.click(optIn)
-    expect(optIn).toBeChecked()
-
-    postSpy.mockResolvedValueOnce({
-      status: 'success',
-      response_type: 'medical_information',
-      urgency: 'routine',
-      summary: 'After re-opt-in without stale ID.',
-      sources: [],
-      limitations: [],
-      tools_used: [],
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByText('Comparison answer.')
+    expect(postSpy.mock.calls[2][1]).toMatchObject({
+      message: 'Compare with my previous assessment',
+      use_patient_context: true,
+      assessment_id: returnedId,
     })
-    fireEvent.change(composer, { target: { value: 'New question after toggle' } })
-    fireEvent.keyDown(composer, { key: 'Enter' })
-    await screen.findByText('After re-opt-in without stale ID.')
-    expect(postSpy.mock.calls[2][1]).not.toHaveProperty('assessment_id')
+    expect(screen.getAllByText('Compare with my previous assessment')).toHaveLength(1)
 
-    // Receive an ID again, then reset conversation via New chat and verify cleared ID + starter prompts return
-    postSpy.mockResolvedValueOnce({
-      status: 'success',
-      response_type: 'assessment_explanation',
-      urgency: 'routine',
-      summary: 'Fresh linked turn.',
-      assessment_reference: { id: returnedId, module: 'kidney' },
-      sources: [],
-      limitations: [],
-      tools_used: [],
+    // Further follow-up still sends active assessment_id; backend handles latest and returns a new assessment_reference
+    fireEvent.change(composer, { target: { value: 'What about my latest heart assessment?' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    await screen.findByText('Latest assessment answer.')
+    expect(postSpy.mock.calls[3][1]).toMatchObject({
+      message: 'What about my latest heart assessment?',
+      use_patient_context: true,
+      assessment_id: returnedId,
     })
-    fireEvent.change(composer, { target: { value: 'Link again' } })
-    fireEvent.keyDown(composer, { key: 'Enter' })
-    await screen.findByText('Fresh linked turn.')
 
+    // Subsequent follow-up uses the newly returned assessment_reference.id
+    fireEvent.change(composer, { target: { value: 'What should I ask next?' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(5))
+    expect(postSpy.mock.calls[4][1]).toMatchObject({
+      message: 'What should I ask next?',
+      use_patient_context: true,
+      assessment_id: secondId,
+    })
+
+    // Resetting conversation clears active ID and restores quick-topic suggestions
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }))
     expect(screen.getByRole('button', { name: 'Understand my MRI result' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Understand my assessment' })).toBeInTheDocument()
@@ -934,15 +930,15 @@ describe('Milestone 5 restored pages', () => {
     fireEvent.change(composer, { target: { value: 'Post reset turn' } })
     fireEvent.keyDown(composer, { key: 'Enter' })
     await screen.findByText('Fresh post-reset reply.')
-    expect(postSpy.mock.calls[4][1]).not.toHaveProperty('assessment_id')
-    expect(postSpy.mock.calls[4][1]).not.toHaveProperty('conversation_history')
+    expect(postSpy.mock.calls[5][1]).not.toHaveProperty('assessment_id')
+    expect(postSpy.mock.calls[5][1]).not.toHaveProperty('conversation_history')
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
 
     unmount()
   })
 
-  it('AssistantPage accepts assessment ID from result navigation state only when both consent conditions are enabled', async () => {
+  it('AssistantPage applies result navigation assessment_id automatically with saved consent and omits malformed IDs or when consent is false', async () => {
     const assessmentId = '66666666-6666-4666-8666-666666666666'
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
@@ -974,6 +970,7 @@ describe('Milestone 5 restored pages', () => {
       response_type: 'assessment_explanation',
       urgency: 'routine',
       summary: 'Explained assessment.',
+      assessment_reference: { id: 'not-a-valid-uuid', module: 'cardiovascular' },
       sources: [],
       limitations: [],
       tools_used: [],
@@ -987,9 +984,7 @@ describe('Milestone 5 restored pages', () => {
     await screen.findByRole('heading', { name: 'Cardiovascular screening finding noted' })
     fireEvent.click(screen.getByRole('link', { name: /Discuss with assistant/i }))
 
-    const optIn = await screen.findByLabelText('Allow saved profile and assessment context in this chat')
-    expect(optIn).not.toBeChecked()
-    fireEvent.click(optIn)
+    await screen.findByRole('link', { name: 'Context: On' })
     fireEvent.click(screen.getByRole('button', { name: 'Understand my assessment' }))
 
     await waitFor(() =>
@@ -1001,7 +996,22 @@ describe('Milestone 5 restored pages', () => {
     )
     unmount()
 
+    // Malformed navigation assessmentId is omitted from quick-topic payload even when saved consent is true
+    cleanup()
+    postSpy.mockClear()
+    renderWorkspace([{ pathname: '/assistant', state: { assessmentId: 'not-a-uuid' } }])
+    await screen.findByRole('link', { name: 'Context: On' })
+    fireEvent.click(screen.getByRole('button', { name: 'Understand my MRI result' }))
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith('/assistant/chat', {
+        message: 'Understand my MRI result',
+        use_patient_context: true,
+      }),
+    )
+    expect(postSpy.mock.calls[0][1]).not.toHaveProperty('assessment_id')
+
     // When saved profile consent is disabled, router state assessment ID must never be sent
+    cleanup()
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
       if (path === '/patient/profile') return Promise.resolve({ profile: { ...baseProfile, assistant_context_consent: false } })
@@ -1011,28 +1021,7 @@ describe('Milestone 5 restored pages', () => {
     postSpy.mockClear()
 
     renderWorkspace([{ pathname: '/assistant', state: { assessmentId } }])
-    await screen.findByText(/Saved context is off/i)
-    fireEvent.click(screen.getByRole('button', { name: 'Understand my assessment' }))
-    await waitFor(() =>
-      expect(postSpy).toHaveBeenCalledWith('/assistant/chat', {
-        message: 'Understand my assessment',
-        use_patient_context: false,
-      }),
-    )
-
-    // When saved profile consent is enabled but in-chat opt-in stays unchecked, assessment_id is omitted
-    cleanup()
-    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
-      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
-      if (path === '/patient/profile') return Promise.resolve({ profile: { ...baseProfile, assistant_context_consent: true } })
-      if (path === '/ready') return Promise.resolve({ status: 'ready', medical_assistant: 'available' })
-      return Promise.reject(new Error(`Unexpected GET ${path}`))
-    })
-    postSpy.mockClear()
-
-    renderWorkspace([{ pathname: '/assistant', state: { assessmentId } }])
-    const unoptedCheckbox = await screen.findByLabelText('Allow saved profile and assessment context in this chat')
-    expect(unoptedCheckbox).not.toBeChecked()
+    await screen.findByRole('link', { name: 'Context: Off' })
     fireEvent.click(screen.getByRole('button', { name: 'Understand my assessment' }))
     await waitFor(() =>
       expect(postSpy).toHaveBeenCalledWith('/assistant/chat', {
@@ -1042,11 +1031,12 @@ describe('Milestone 5 restored pages', () => {
     )
   })
 
-  it('AssistantPage omits both conversation_history and assessment_id whenever saved consent or in-chat opt-in is off', async () => {
+  it('AssistantPage omits conversation_history and assessment_id when saved consent is off and respects consent changes before retry', async () => {
     const returnedId = '77777777-7777-4777-8777-777777777777'
+    let currentConsent = false
     vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
       if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
-      if (path === '/patient/profile') return Promise.resolve({ profile: { ...baseProfile, assistant_context_consent: true } })
+      if (path === '/patient/profile') return Promise.resolve({ profile: { ...baseProfile, assistant_context_consent: currentConsent } })
       if (path === '/ready') return Promise.resolve({ status: 'ready', medical_assistant: 'available' })
       return Promise.reject(new Error(`Unexpected GET ${path}`))
     })
@@ -1054,74 +1044,20 @@ describe('Milestone 5 restored pages', () => {
       status: 'success',
       response_type: 'assessment_explanation',
       urgency: 'routine',
-      summary: 'Reply with reference.',
+      summary: 'Reply without saved context.',
       assessment_reference: { id: returnedId, module: 'cardiovascular' },
       sources: [],
       limitations: [],
       tools_used: [],
     })
 
-    // 1. Saved consent true, in-chat opt-in starts false across multiple turns -> no conversation_history, no assessment_id
+    // 1. Saved profile consent false across multiple turns -> never sends conversation_history or assessment_id
     const { unmount } = renderWorkspace([{ pathname: '/assistant', state: { assessmentId: returnedId } }])
-    const optIn = await screen.findByLabelText('Allow saved profile and assessment context in this chat')
-    expect(optIn).not.toBeChecked()
-
-    const composer = screen.getByLabelText('Your question')
-    fireEvent.change(composer, { target: { value: 'Turn one without opt-in' } })
-    fireEvent.keyDown(composer, { key: 'Enter' })
-    await screen.findByText('Reply with reference.')
-
-    postSpy.mockResolvedValueOnce({
-      status: 'success',
-      response_type: 'medical_information',
-      urgency: 'routine',
-      summary: 'Second reply without opt-in.',
-      sources: [],
-      limitations: [],
-      tools_used: [],
-    })
-    fireEvent.change(composer, { target: { value: 'Turn two without opt-in' } })
-    fireEvent.keyDown(composer, { key: 'Enter' })
-    await screen.findByText('Second reply without opt-in.')
-
-    expect(postSpy.mock.calls[0][1]).toEqual({ message: 'Turn one without opt-in', use_patient_context: false })
-    expect(postSpy.mock.calls[1][1]).toEqual({ message: 'Turn two without opt-in', use_patient_context: false })
-
-    // 2. Enabling opt-in then disabling opt-in drops both conversation_history and assessment_id on subsequent turn
-    fireEvent.click(optIn)
-    fireEvent.change(composer, { target: { value: 'Turn three with opt-in' } })
-    fireEvent.keyDown(composer, { key: 'Enter' })
-    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(3))
-    expect(postSpy.mock.calls[2][1]).toHaveProperty('conversation_history')
-    expect(postSpy.mock.calls[2][1].use_patient_context).toBe(true)
-
-    fireEvent.click(optIn)
-    expect(optIn).not.toBeChecked()
-    fireEvent.change(composer, { target: { value: 'Turn four after disabling opt-in' } })
-    fireEvent.keyDown(composer, { key: 'Enter' })
-    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(4))
-    expect(postSpy.mock.calls[3][1]).toEqual({
-      message: 'Turn four after disabling opt-in',
-      use_patient_context: false,
-    })
-    unmount()
-
-    // 3. Saved profile consent false across multiple turns -> never sends conversation_history or assessment_id
-    cleanup()
-    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
-      if (path === '/auth/me') return Promise.resolve({ user: { id: 1, username: 'alex' } })
-      if (path === '/patient/profile') return Promise.resolve({ profile: { ...baseProfile, assistant_context_consent: false } })
-      if (path === '/ready') return Promise.resolve({ status: 'ready', medical_assistant: 'available' })
-      return Promise.reject(new Error(`Unexpected GET ${path}`))
-    })
-    postSpy.mockClear()
-
-    renderWorkspace([{ pathname: '/assistant', state: { assessmentId: returnedId } }])
-    await screen.findByText(/Saved context is off/i)
+    await screen.findByRole('link', { name: 'Context: Off' })
     const composerNoConsent = screen.getByLabelText('Your question')
     fireEvent.change(composerNoConsent, { target: { value: 'First prompt without saved consent' } })
     fireEvent.keyDown(composerNoConsent, { key: 'Enter' })
-    await waitFor(() => expect(postSpy).toHaveBeenCalledTimes(1))
+    await screen.findByText('Reply without saved context.')
 
     fireEvent.change(composerNoConsent, { target: { value: 'Second prompt without saved consent' } })
     fireEvent.keyDown(composerNoConsent, { key: 'Enter' })
@@ -1135,5 +1071,48 @@ describe('Milestone 5 restored pages', () => {
       message: 'Second prompt without saved consent',
       use_patient_context: false,
     })
+    unmount()
+
+    // 2. Retrying after consent is revoked via tab visibility sync does not override current consent or keep assessment_id
+    cleanup()
+    currentConsent = true
+    postSpy.mockReset()
+    postSpy
+      .mockRejectedValueOnce(new Error('Temporary network failure'))
+      .mockResolvedValueOnce({
+        status: 'success',
+        response_type: 'medical_information',
+        urgency: 'routine',
+        summary: 'Recovered with current consent respected.',
+        sources: [],
+        limitations: [],
+        tools_used: [],
+      })
+
+    renderWorkspace([{ pathname: '/assistant', state: { assessmentId: returnedId } }])
+    await screen.findByRole('link', { name: 'Context: On' })
+    const composer = screen.getByLabelText('Your question')
+    fireEvent.change(composer, { target: { value: 'Explain my heart screening' } })
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    expect(await screen.findByText('Temporary network failure')).toBeInTheDocument()
+    expect(postSpy).toHaveBeenNthCalledWith(1, '/assistant/chat', {
+      message: 'Explain my heart screening',
+      use_patient_context: true,
+      assessment_id: returnedId,
+    })
+
+    // Simulate consent revoked in another tab before retrying
+    currentConsent = false
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+    fireEvent(document, new Event('visibilitychange'))
+    await screen.findByRole('link', { name: 'Context: Off' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByText('Recovered with current consent respected.')
+    expect(postSpy).toHaveBeenNthCalledWith(2, '/assistant/chat', {
+      message: 'Explain my heart screening',
+      use_patient_context: false,
+    })
+    expect(screen.getAllByText('Explain my heart screening')).toHaveLength(1)
   })
 })

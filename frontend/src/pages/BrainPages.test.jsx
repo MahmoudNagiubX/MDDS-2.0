@@ -241,11 +241,16 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.queryByTestId('heartbeat-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-background')).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Possible glioma-like pattern noted on this MRI slice' })).toBeInTheDocument()
+    const findingHeading = screen.getByRole('heading', { name: 'Possible glioma-like pattern noted on this MRI slice' })
+    expect(findingHeading).toBeInTheDocument()
     expect(screen.getByText(/brain support cells/i)).toBeInTheDocument()
     expect(screen.getByText(/Any highlighted overlay is a visual aid only and must not be treated as confirming a tumor/i)).toBeInTheDocument()
+    const scoreLabel = screen.getByText('Model score')
+    expect(scoreLabel).toBeInTheDocument()
+    expect(screen.getByText('0.942')).toBeInTheDocument()
+    expect(screen.getByText(/not a clinical probability/i)).toBeInTheDocument()
+    expect(findingHeading.compareDocumentPosition(scoreLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Technical details/i })).toBeNull()
-    expect(screen.queryByText('0.942')).toBeNull()
     expect(screen.queryByText('0.031')).toBeNull()
     expect(screen.queryByText('0.018')).toBeNull()
     expect(screen.queryByText('0.009')).toBeNull()
@@ -380,6 +385,7 @@ describe('BrainPages (Milestone 4)', () => {
     await screen.findByRole('heading', { name: 'Automated MRI checks did not agree' })
     expect(screen.queryByText('0.512')).toBeNull()
     expect(screen.queryByText('0.402')).toBeNull()
+    expect(screen.queryByText('Model score')).toBeNull()
     expect(screen.queryByText('No tumor pattern')).toBeNull()
     expect(screen.getByText('Overlay views hidden')).toBeInTheDocument()
     expect(screen.getByText('Grad-CAM unavailable')).toBeInTheDocument()
@@ -416,6 +422,7 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.queryByText(/pituitary/i)).toBeNull()
     expect(screen.getByText(/An empty highlight does not rule out disease/i)).toBeInTheDocument()
     expect(screen.queryByText('0.780')).toBeNull()
+    expect(screen.queryByText('Model score')).toBeNull()
 
     unmountEmpty()
 
@@ -447,6 +454,7 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.queryByText(/no tumor pattern/i)).toBeNull()
     expect(screen.queryByText(/glioma/i)).toBeNull()
     expect(screen.queryByText('0.890')).toBeNull()
+    expect(screen.queryByText('Model score')).toBeNull()
     expect(screen.getByText(/could not produce a clear pattern/i)).toBeInTheDocument()
 
     unmountPoor()
@@ -476,9 +484,43 @@ describe('BrainPages (Milestone 4)', () => {
     await screen.findByRole('heading', { name: 'MRI screening result is uncertain' })
     expect(screen.getByText('Uncertain result')).toBeInTheDocument()
     expect(screen.queryByText(/meningioma/i)).toBeNull()
+    expect(screen.queryByText('0.810')).toBeNull()
+    expect(screen.queryByText('Model score')).toBeNull()
     expect(screen.getByText('Segmentation unavailable')).toBeInTheDocument()
     expect(screen.getByText(/overlay dimensions did not match the original scan/i)).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Grad-CAM overlay' })).toBeDisabled()
+
+    // Below selective acceptance threshold omits model score even with canonical interpretation
+    cleanup()
+    const belowThresholdAssessment = makeBrainAssessment({
+      id: 'brain-below-threshold',
+      result: {
+        predicted_class: 'no_tumor',
+        classification: 'abstain_uncertain',
+        model_score: 0.95,
+        class_scores: { no_tumor: 0.95, glioma: 0.03, meningioma: 0.01, pituitary: 0.01 },
+        calibrated: true,
+        reliability: {
+          state: 'uncertain',
+          reason: 'below_validated_selective_threshold',
+          acceptance_threshold: 0.993997,
+        },
+        segmentation: { status: 'not_run_no_tumor_class' },
+      },
+      patient_interpretation: {
+        state: 'uncertain',
+        main_finding: 'This MRI image could not be interpreted reliably.',
+        what_it_means: 'The image result is too uncertain to summarize as a finding.',
+        what_to_do_next: ['Have the MRI reviewed by a radiologist.'],
+        important_note: 'This image check is not a diagnosis.',
+      },
+      assets: [{ asset_type: 'original', url: '/api/assessments/brain-below-threshold/assets/original', width: 512, height: 512 }],
+    })
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: belowThresholdAssessment })
+    renderBrainRoute('/assessments/brain/brain-below-threshold/viewer')
+    await screen.findByRole('heading', { name: 'This MRI image could not be interpreted reliably.' })
+    expect(screen.queryByText('0.950')).toBeNull()
+    expect(screen.queryByText('Model score')).toBeNull()
   })
 
   it('honors prefers-reduced-motion on the Brain MRI upload header atmosphere', async () => {

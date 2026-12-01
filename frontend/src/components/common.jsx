@@ -224,6 +224,23 @@ export function StatusBadge({ children, tone = 'neutral', className = '', ...pro
   return <span className={`status-badge status-${tone} ${className}`.trim()} {...props}>{children}</span>
 }
 
+export function ModelScoreNote({ score }) {
+  if (typeof score !== 'number' || !Number.isFinite(score) || score < 0 || score > 1) {
+    return null
+  }
+  return (
+    <div className="result-model-score">
+      <div className="result-model-score-row">
+        <span className="result-model-score-label">Model score</span>
+        <strong className="result-model-score-value tnum">{score.toFixed(3)}</strong>
+      </div>
+      <p className="result-model-score-note">
+        Model output on a 0–1 scale — not a clinical probability or diagnosis.
+      </p>
+    </div>
+  )
+}
+
 export function Tabs({ tabs, value, onChange, label, idPrefix = 'tabs', className = '' }) {
   const refs = useRef([])
   function handleKeyDown(event, index) {

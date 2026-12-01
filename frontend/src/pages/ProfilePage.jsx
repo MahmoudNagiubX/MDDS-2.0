@@ -505,8 +505,8 @@ export default function ProfilePage() {
               </div>
 
               <Notice>
-                Saved profile fields and recent assessments may be sent to Groq only when both this setting and your
-                in-chat opt-in are on. Direct identifiers are not needed and MRI images are excluded.
+                Saved profile fields and recent assessments may be sent to Groq only when this setting is on. Direct
+                identifiers are not needed and MRI images are excluded.
               </Notice>
             </div>
 

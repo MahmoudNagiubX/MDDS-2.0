@@ -25,13 +25,14 @@ import {
   Upload,
 } from 'lucide-react'
 import { api, saveBlob } from '../api/client'
-import { Button, Card, EmptyState, IconButton, InlineError, LoadingState, MotionPage, Notice, StatusBadge } from '../components/common'
+import { Button, Card, EmptyState, IconButton, InlineError, LoadingState, ModelScoreNote, MotionPage, Notice, StatusBadge } from '../components/common'
 import { BannerOrganMotion, HeartbeatAtmosphere, useHeartbeatMotionState } from '../components/HeartbeatVisual'
 import { BrainIllustration } from '../components/organs'
 import {
   getInterpretationStateMeta,
   hasCanonicalPatientInterpretation,
   isUncertainOrConflictedState,
+  resolveMeaningfulModelScore,
   resolvePatientInterpretation,
 } from '../utils/patientInterpretation'
 
@@ -769,6 +770,9 @@ function BrainViewer({ assessmentId }) {
 
   const hasSegMismatch = mismatchByAsset.segmentation_overlay || mismatchByAsset.mask
   const hasCamMismatch = mismatchByAsset.gradcam_overlay || mismatchByAsset.gradcam
+  const modelScore = resolveMeaningfulModelScore(assessment, interpretation, {
+    segmentationMismatch: hasSegMismatch,
+  })
   const tumorEmptyMask =
     !isNoPatternState &&
     (segmentation.status === 'empty_mask' || (segmentationAvailable && segmentation.mask_pixel_count === 0))
@@ -1051,6 +1055,8 @@ function BrainViewer({ assessmentId }) {
                 <p>{interpretation.important_note}</p>
               </div>
             )}
+
+            <ModelScoreNote score={modelScore} />
           </Card>
 
           <Card className="inspector-card">
@@ -1126,7 +1132,7 @@ function BrainViewer({ assessmentId }) {
                 to="/assistant"
                 state={assessment.id ? { assessmentId: assessment.id } : undefined}
               >
-                <MessageSquareText size={15} aria-hidden="true" /> Ask the assistant (opt-in, no image shared)
+                <MessageSquareText size={15} aria-hidden="true" /> Ask the assistant (no image shared)
               </Link>
             </div>
           </Card>

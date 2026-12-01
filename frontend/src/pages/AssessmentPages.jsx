@@ -22,6 +22,7 @@ import {
   Field,
   InlineError,
   LoadingState,
+  ModelScoreNote,
   MotionPage,
   PageHeading,
   StatusBadge,
@@ -31,6 +32,7 @@ import { organFor } from '../components/organs'
 import {
   getInterpretationStateMeta,
   hasCanonicalPatientInterpretation,
+  resolveMeaningfulModelScore,
   resolvePatientInterpretation,
 } from '../utils/patientInterpretation'
 
@@ -1103,6 +1105,7 @@ function ResultsPage({ assessmentId }) {
   const brain = assessment.module === 'brain'
   const interpretation = resolvePatientInterpretation(assessment)
   const stateMeta = getInterpretationStateMeta(interpretation.state)
+  const modelScore = resolveMeaningfulModelScore(assessment, interpretation)
 
   const moduleConfig = configs[assessment.module]
   const backRoute = brain ? '/assessments/brain' : moduleConfig?.route || '/assessments/heart'
@@ -1182,6 +1185,8 @@ function ResultsPage({ assessmentId }) {
               <p>{interpretation.important_note}</p>
             </div>
           )}
+
+          <ModelScoreNote score={modelScore} />
         </Card>
 
         {brain && <BrainResultAssets assessment={assessment} interpretation={interpretation} />}
