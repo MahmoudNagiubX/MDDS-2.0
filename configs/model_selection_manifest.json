@@ -1062,7 +1062,43 @@
           "cross_entropy_loss": 0.2602928501367569
         }
       },
-      "threshold_calibration_metadata": "raw softmax reliability measured; no calibration mapping was fitted",
+      "threshold_calibration_metadata": "Validation-fitted temperature scaling and a validation-only selective acceptance cutoff are recorded below; this is not clinical probability calibration or an OOD detector.",
+      "inference_calibration": {
+        "calibration_id": "brisc-temperature-scaling-v1",
+        "fitted_on": "validation",
+        "temperature": 1.8843360411437886,
+        "selective_acceptance_threshold": 0.99399733543396,
+        "threshold_rule": "Highest validation coverage with at least 99.9% accuracy among accepted samples and at least 20% validation coverage.",
+        "validation": {
+          "sample_count": 703,
+          "raw_negative_log_likelihood": 0.03880122093324766,
+          "scaled_negative_log_likelihood": 0.026874150644934782,
+          "raw_multiclass_brier_score": 0.008782268799259281,
+          "scaled_multiclass_brier_score": 0.009161771510635562,
+          "raw_ece_15_bins": 0.004782616159485186,
+          "scaled_ece_15_bins": 0.0022694731335212923,
+          "selective_coverage": 0.8776671408250356,
+          "selective_accuracy": 1.0
+        },
+        "duplicate_clean_test_once": {
+          "sample_count": 984,
+          "raw_negative_log_likelihood": 0.2523924882073863,
+          "scaled_negative_log_likelihood": 0.1565888170622817,
+          "raw_multiclass_brier_score": 0.08246516178198461,
+          "scaled_multiclass_brier_score": 0.0741694764626869,
+          "raw_ece_15_bins": 0.036932391424973836,
+          "scaled_ece_15_bins": 0.024627529478412305,
+          "selective_coverage": 0.818089430894309,
+          "selective_accuracy": 0.9937888198757764,
+          "accuracy_without_rejection": 0.9522357723577236
+        },
+        "evaluation_report": "docs/brain_classifier_calibration_evaluation.json",
+        "limitations": [
+          "BRISC metadata has no trustworthy patient identifiers; patient-level independence is not established.",
+          "The duplicate-clean test is not external clinical validation.",
+          "Temperature scaling and selective rejection do not detect OOD modalities and do not produce clinical probabilities."
+        ]
+      },
       "runtime_dependencies": {
         "python": "3.12.10",
         "catboost": "1.2.10",

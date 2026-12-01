@@ -1,0 +1,317 @@
+{
+  "source": "BRISC 2025 local classification manifests",
+  "model_id": "brain_efficientnet_b2",
+  "model_version": "phase05-brain-classification-20261128T232827Z",
+  "artifact_sha256": "5cd851bac9cbc14d81b45827ca4c6f8b856e24a253d5847040461a6fd38f6bc7",
+  "class_mapping": {
+    "0": "glioma",
+    "1": "meningioma",
+    "2": "no_tumor",
+    "3": "pituitary"
+  },
+  "preprocessing": "RGB, bilinear resize 260x260, ImageNet mean/std; ClassificationManifestDataset(training=False)",
+  "temperature": 1.8843360411437886,
+  "selective_acceptance_threshold": 0.99399733543396,
+  "threshold_rule": "Highest validation coverage with at least 99.9% accuracy among accepted samples and at least 20% validation coverage.",
+  "validation": {
+    "raw": {
+      "sample_count": 703,
+      "accuracy": 0.9957325746799431,
+      "balanced_accuracy": 0.9957705911701458,
+      "macro_precision": 0.9957705911701458,
+      "macro_recall": 0.9957705911701458,
+      "macro_f1": 0.9957705911701458,
+      "negative_log_likelihood": 0.03880122093324766,
+      "multiclass_brier_score": 0.008782268799259281,
+      "expected_calibration_error_15_bins": 0.004782616159485186,
+      "confusion_matrix": [
+        [
+          166,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          160,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          172,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          202
+        ]
+      ],
+      "selective": {
+        "threshold": null,
+        "accepted_count": 703,
+        "coverage": 1.0,
+        "accuracy_on_accepted": 0.9957325746799431
+      },
+      "per_class": {
+        "glioma": {
+          "support": 166,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "coverage": 1.0
+        },
+        "meningioma": {
+          "support": 161,
+          "precision": 0.9937888198757764,
+          "recall": 0.9937888198757764,
+          "f1": 0.9937888198757764,
+          "coverage": 1.0
+        },
+        "no_tumor": {
+          "support": 173,
+          "precision": 0.9942196531791907,
+          "recall": 0.9942196531791907,
+          "f1": 0.9942196531791907,
+          "coverage": 1.0
+        },
+        "pituitary": {
+          "support": 203,
+          "precision": 0.9950738916256158,
+          "recall": 0.9950738916256158,
+          "f1": 0.9950738916256158,
+          "coverage": 1.0
+        }
+      }
+    },
+    "temperature_scaled": {
+      "sample_count": 703,
+      "accuracy": 0.9957325746799431,
+      "balanced_accuracy": 0.9957705911701458,
+      "macro_precision": 0.9957705911701458,
+      "macro_recall": 0.9957705911701458,
+      "macro_f1": 0.9957705911701458,
+      "negative_log_likelihood": 0.026874150644934782,
+      "multiclass_brier_score": 0.009161771510635562,
+      "expected_calibration_error_15_bins": 0.0022694731335212923,
+      "confusion_matrix": [
+        [
+          166,
+          0,
+          0,
+          0
+        ],
+        [
+          0,
+          160,
+          1,
+          0
+        ],
+        [
+          0,
+          0,
+          172,
+          1
+        ],
+        [
+          0,
+          1,
+          0,
+          202
+        ]
+      ],
+      "selective": {
+        "threshold": 0.99399733543396,
+        "accepted_count": 617,
+        "coverage": 0.8776671408250356,
+        "accuracy_on_accepted": 1.0
+      },
+      "per_class": {
+        "glioma": {
+          "support": 166,
+          "precision": 1.0,
+          "recall": 1.0,
+          "f1": 1.0,
+          "coverage": 0.8855421686746988
+        },
+        "meningioma": {
+          "support": 161,
+          "precision": 0.9937888198757764,
+          "recall": 0.9937888198757764,
+          "f1": 0.9937888198757764,
+          "coverage": 0.7515527950310559
+        },
+        "no_tumor": {
+          "support": 173,
+          "precision": 0.9942196531791907,
+          "recall": 0.9942196531791907,
+          "f1": 0.9942196531791907,
+          "coverage": 0.8901734104046243
+        },
+        "pituitary": {
+          "support": 203,
+          "precision": 0.9950738916256158,
+          "recall": 0.9950738916256158,
+          "f1": 0.9950738916256158,
+          "coverage": 0.9605911330049262
+        }
+      }
+    }
+  },
+  "duplicate_clean_test_once": {
+    "raw": {
+      "sample_count": 984,
+      "accuracy": 0.9522357723577236,
+      "balanced_accuracy": 0.9594963181547458,
+      "macro_precision": 0.9385434671597259,
+      "macro_recall": 0.9594963181547458,
+      "macro_f1": 0.9445996691928378,
+      "negative_log_likelihood": 0.2523924882073863,
+      "multiclass_brier_score": 0.08246516178198461,
+      "expected_calibration_error_15_bins": 0.036932391424973836,
+      "confusion_matrix": [
+        [
+          251,
+          2,
+          0,
+          0
+        ],
+        [
+          4,
+          247,
+          36,
+          5
+        ],
+        [
+          0,
+          0,
+          139,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          300
+        ]
+      ],
+      "selective": {
+        "threshold": null,
+        "accepted_count": 984,
+        "coverage": 1.0,
+        "accuracy_on_accepted": 0.9522357723577236
+      },
+      "per_class": {
+        "glioma": {
+          "support": 253,
+          "precision": 0.984313725490196,
+          "recall": 0.9920948616600791,
+          "f1": 0.9881889763779528,
+          "coverage": 1.0
+        },
+        "meningioma": {
+          "support": 292,
+          "precision": 0.9919678714859438,
+          "recall": 0.8458904109589042,
+          "f1": 0.9131238447319778,
+          "coverage": 1.0
+        },
+        "no_tumor": {
+          "support": 139,
+          "precision": 0.7942857142857143,
+          "recall": 1.0,
+          "f1": 0.8853503184713376,
+          "coverage": 1.0
+        },
+        "pituitary": {
+          "support": 300,
+          "precision": 0.9836065573770492,
+          "recall": 1.0,
+          "f1": 0.9917355371900827,
+          "coverage": 1.0
+        }
+      }
+    },
+    "temperature_scaled": {
+      "sample_count": 984,
+      "accuracy": 0.9522357723577236,
+      "balanced_accuracy": 0.9594963181547458,
+      "macro_precision": 0.9385434671597259,
+      "macro_recall": 0.9594963181547458,
+      "macro_f1": 0.9445996691928378,
+      "negative_log_likelihood": 0.1565888170622817,
+      "multiclass_brier_score": 0.0741694764626869,
+      "expected_calibration_error_15_bins": 0.024627529478412305,
+      "confusion_matrix": [
+        [
+          251,
+          2,
+          0,
+          0
+        ],
+        [
+          4,
+          247,
+          36,
+          5
+        ],
+        [
+          0,
+          0,
+          139,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          300
+        ]
+      ],
+      "selective": {
+        "threshold": 0.99399733543396,
+        "accepted_count": 805,
+        "coverage": 0.818089430894309,
+        "accuracy_on_accepted": 0.9937888198757764
+      },
+      "per_class": {
+        "glioma": {
+          "support": 253,
+          "precision": 0.984313725490196,
+          "recall": 0.9920948616600791,
+          "f1": 0.9881889763779528,
+          "coverage": 0.8853754940711462
+        },
+        "meningioma": {
+          "support": 292,
+          "precision": 0.9919678714859438,
+          "recall": 0.8458904109589042,
+          "f1": 0.9131238447319778,
+          "coverage": 0.5684931506849316
+        },
+        "no_tumor": {
+          "support": 139,
+          "precision": 0.7942857142857143,
+          "recall": 1.0,
+          "f1": 0.8853503184713376,
+          "coverage": 0.8992805755395683
+        },
+        "pituitary": {
+          "support": 300,
+          "precision": 0.9836065573770492,
+          "recall": 1.0,
+          "f1": 0.9917355371900827,
+          "coverage": 0.9666666666666667
+        }
+      }
+    }
+  },
+  "limitations": [
+    "BRISC metadata has no trustworthy patient IDs; patient-level independence is not established.",
+    "The duplicate-clean test belongs to the same dataset source and is not external clinical validation.",
+    "Temperature scaling and selective rejection are not OOD detectors and do not establish clinical probability."
+  ]
+}

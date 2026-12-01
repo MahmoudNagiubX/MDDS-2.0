@@ -1,4 +1,5 @@
 from io import BytesIO
+import math
 import re
 
 import numpy as np
@@ -8,6 +9,7 @@ from PIL import Image, ImageDraw
 from app.services.prediction.brain_assessment_service import (
     UNSUPPORTED_MRI_SLICE_MESSAGE,
     BrainAssessmentService,
+    MRIInputError,
     decode_mri_image,
 )
 
@@ -127,7 +129,7 @@ def test_brain_upload_rejects_unsupported_content_and_corrupt_bytes():
         output = BytesIO()
         _mri_like_image().save(output, format="GIF")
         decode_mri_image(output.getvalue())
-    with pytest.raises(ValueError, match="valid MRI image"):
+    with pytest.raises(MRIInputError, match="damaged or unreadable"):
         decode_mri_image(b"not an image")
 
 
@@ -139,20 +141,25 @@ def test_brain_upload_rejects_tiny_dimensions_and_oversized_payload():
 
 
 @pytest.mark.parametrize(
-    "payload_factory",
+    "payload_factory, expected_state",
     [
-        _colorful_poster_bytes,
-        _light_ui_with_accent_bytes,
-        _dark_monochrome_ui_bytes,
-        _monochrome_landscape_photo_bytes,
-        _monochrome_random_noise_bytes,
-        lambda: _encode_bytes(Image.new("L", (256, 256), 120), "PNG"),
-        lambda: _encode_bytes(Image.new("RGB", (640, 200), (20, 20, 20)), "PNG"),
+        (_colorful_poster_bytes, "unsupported"),
+        (_light_ui_with_accent_bytes, "unsupported"),
+        (_dark_monochrome_ui_bytes, "unsupported"),
+        (_monochrome_landscape_photo_bytes, "unsupported"),
+        (_monochrome_random_noise_bytes, "unsupported"),
+        (lambda: _encode_bytes(Image.new("L", (256, 256), 120), "PNG"), "poor_quality"),
+        (lambda: _encode_bytes(Image.new("RGB", (640, 200), (20, 20, 20)), "PNG"), "unsupported"),
     ],
 )
-def test_brain_upload_rejects_non_mri_posters_ui_and_monochrome_visuals(payload_factory):
-    with pytest.raises(ValueError, match=f"^{re.escape(UNSUPPORTED_MRI_SLICE_MESSAGE)}$"):
+def test_brain_upload_rejects_non_mri_posters_ui_and_monochrome_visuals(payload_factory, expected_state):
+    with pytest.raises(MRIInputError) as error:
         decode_mri_image(payload_factory())
+    assert error.value.state == expected_state
+    if expected_state == "unsupported":
+        assert str(error.value) == UNSUPPORTED_MRI_SLICE_MESSAGE
+    else:
+        assert "quality" in str(error.value).lower()
 
 
 class _SpyModelManager:
@@ -206,6 +213,7 @@ def test_brain_upload_route_returns_415_unsupported_upload_without_loading_model
     assert response.get_json()["error"] == {
         "code": "unsupported_upload",
         "message": UNSUPPORTED_MRI_SLICE_MESSAGE,
+        "state": "unsupported",
     }
     assert spy_manager.calls == 0
 
@@ -220,16 +228,19 @@ def test_brain_analyze_reports_empty_mask_factually_and_separates_gradcam():
     from torch import nn
 
     class StubClassifier(nn.Module):
-        def __init__(self, predicted_index: int):
+        def __init__(self, predicted_index: int, confidence: float):
             super().__init__()
             self.predicted_index = predicted_index
+            self.confidence = confidence
             self.features = nn.Sequential(nn.Conv2d(3, 4, kernel_size=3, padding=1))
 
         def forward(self, images):
             feat = self.features(images)
             scale = feat.mean() * 0.0
-            logits = torch.tensor([[-4.0, -4.0, -4.0, -4.0]], dtype=torch.float32) + scale
-            logits[0, self.predicted_index] = 4.0 + scale
+            other_logit = 0.0
+            predicted_logit = math.log(3.0 * self.confidence / (1.0 - self.confidence))
+            logits = torch.full((1, 4), other_logit, dtype=torch.float32) + scale
+            logits[0, self.predicted_index] = predicted_logit + scale
             return logits
 
     class StubSegmenter(nn.Module):
@@ -244,9 +255,10 @@ def test_brain_analyze_reports_empty_mask_factually_and_separates_gradcam():
             return logits
 
     class StubManager:
-        def __init__(self, predicted_index: int, positive_mask: bool):
+        def __init__(self, predicted_index: int, positive_mask: bool, confidence: float = 0.999):
             self.predicted_index = predicted_index
             self.positive_mask = positive_mask
+            self.confidence = confidence
             self.seg_calls = 0
 
         def model_metadata(self, model_id):
@@ -261,11 +273,17 @@ def test_brain_analyze_reports_empty_mask_factually_and_separates_gradcam():
                 "training_run_id": "test-cls-run",
                 "artifact_sha256": "0" * 64,
                 "limitations": ["Test limitation."],
+                "inference_calibration": {
+                    "calibration_id": "test-calibration",
+                    "fitted_on": "validation",
+                    "temperature": 1.0,
+                    "selective_acceptance_threshold": 0.99,
+                },
             }
 
         def get_torch_model(self, model_id):
             if model_id == "brain_efficientnet_b2":
-                model = StubClassifier(self.predicted_index)
+                model = StubClassifier(self.predicted_index, self.confidence)
                 model.eval()
                 return model, torch.device("cpu"), self.model_metadata(model_id)
             self.seg_calls += 1
@@ -276,10 +294,14 @@ def test_brain_analyze_reports_empty_mask_factually_and_separates_gradcam():
     mri_bytes = _image_bytes("PNG", size=(160, 120), mode="L")
 
     # 1. Predicted tumor class with zero mask pixels -> status must be "empty_mask", not "available"
-    empty_manager = StubManager(predicted_index=0, positive_mask=False)
+    empty_manager = StubManager(predicted_index=3, positive_mask=False, confidence=0.972)
     empty_result = BrainAssessmentService(manager=empty_manager).analyze(mri_bytes)
     assert empty_result["status"] == "complete"
-    assert empty_result["result"]["predicted_class"] == "glioma"
+    assert empty_result["result"]["predicted_class"] == "pituitary"
+    assert empty_result["result"]["calibrated"] is True
+    assert empty_result["result"]["classification"] == "abstain_disagreement"
+    assert empty_result["result"]["reliability"]["state"] == "disagreement"
+    assert empty_result["result"]["model_score"] < 0.99
     assert empty_result["explanation"]["status"] == "available"
     assert empty_result["explanation"]["kind"] == "Grad-CAM"
     assert empty_result["segmentation"]["status"] == "empty_mask"
@@ -293,6 +315,8 @@ def test_brain_analyze_reports_empty_mask_factually_and_separates_gradcam():
     pos_manager = StubManager(predicted_index=3, positive_mask=True)
     pos_result = BrainAssessmentService(manager=pos_manager).analyze(mri_bytes)
     assert pos_result["result"]["predicted_class"] == "pituitary"
+    assert pos_result["result"]["classification"] == "pattern_suggestive"
+    assert pos_result["result"]["reliability"]["state"] == "screening_finding"
     assert pos_result["segmentation"]["status"] == "available"
     assert pos_result["segmentation"]["mask_pixel_count"] > 0
     assert {"original", "gradcam", "gradcam_overlay", "mask", "segmentation_overlay"}.issubset(pos_result["assets"])
@@ -301,6 +325,7 @@ def test_brain_analyze_reports_empty_mask_factually_and_separates_gradcam():
     no_tumor_manager = StubManager(predicted_index=2, positive_mask=True)
     no_tumor_result = BrainAssessmentService(manager=no_tumor_manager).analyze(mri_bytes)
     assert no_tumor_result["result"]["predicted_class"] == "no_tumor"
+    assert no_tumor_result["result"]["reliability"]["state"] == "no_pattern_detected"
     assert no_tumor_manager.seg_calls == 0
     assert no_tumor_result["segmentation"]["status"] == "not_run_no_tumor_class"
     assert "mask" not in no_tumor_result["assets"]

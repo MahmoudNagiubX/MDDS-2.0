@@ -27,8 +27,18 @@ _GUARD_MAX_ANALYSIS_SIDE = 512
 _GUARD_GRID_SIZE = 128
 
 
-def _reject_unsupported_mri() -> None:
-    raise ValueError(UNSUPPORTED_MRI_SLICE_MESSAGE)
+class MRIInputError(ValueError):
+    """A pre-inference rejection with a patient-safe input state."""
+
+    def __init__(self, message: str, state: str = "unsupported") -> None:
+        super().__init__(message)
+        self.state = state
+
+
+def _reject_unsupported_mri(state: str = "unsupported") -> None:
+    if state == "poor_quality":
+        raise MRIInputError("The image quality is not sufficient for a reliable review.", state)
+    raise MRIInputError(UNSUPPORTED_MRI_SLICE_MESSAGE, state)
 
 
 def _validate_mri_slice(image: Image.Image) -> None:
@@ -57,7 +67,7 @@ def _validate_mri_slice(image: Image.Image) -> None:
     gray_height, gray_width = gray.shape
     p2, p98 = np.percentile(gray, (2, 98))
     if float(gray.std()) < 12.0 or float(p98 - p2) < 40.0:
-        _reject_unsupported_mri()
+        _reject_unsupported_mri("poor_quality")
 
     if (
         float(gray.mean()) > 155.0
@@ -71,8 +81,10 @@ def _validate_mri_slice(image: Image.Image) -> None:
     outer_mask = np.ones((_GUARD_GRID_SIZE, _GUARD_GRID_SIZE), dtype=bool)
     outer_mask[16:112, 16:112] = False
     center = grid[32:96, 32:96]
-    if float(np.percentile(grid[outer_mask], 25)) > 65.0 or float(center.std()) < 4.0:
+    if float(np.percentile(grid[outer_mask], 25)) > 65.0:
         _reject_unsupported_mri()
+    if float(center.std()) < 4.0:
+        _reject_unsupported_mri("poor_quality")
 
     # Keep small images at native scale so interpolation does not flatten genuine tissue gradients.
     nf_width, nf_height = min(gray_width, _GUARD_GRID_SIZE), min(gray_height, _GUARD_GRID_SIZE)
@@ -118,22 +130,24 @@ def _validate_mri_slice(image: Image.Image) -> None:
 def decode_mri_image(image_bytes: bytes) -> Image.Image:
     """Decode content, enforce a conservative pixel limit, and drop metadata."""
     if not image_bytes or len(image_bytes) > MAX_UPLOAD_BYTES:
-        raise ValueError("MRI image must be non-empty and no larger than 7 MB.")
+        raise MRIInputError("MRI image must be non-empty and no larger than 7 MB.", "poor_quality")
     try:
         with Image.open(BytesIO(image_bytes)) as opened:
             if opened.format not in ALLOWED_FORMATS:
-                raise ValueError("Only PNG, JPEG, and BMP MRI images are supported.")
-            if opened.width < 32 or opened.height < 32 or opened.width * opened.height > MAX_IMAGE_PIXELS:
-                raise ValueError("MRI image dimensions are outside the supported range.")
+                raise MRIInputError("Only PNG, JPEG, and BMP MRI images are supported.", "unsupported")
+            if opened.width < 32 or opened.height < 32:
+                raise MRIInputError("MRI image dimensions are too small for a reliable review.", "poor_quality")
+            if opened.width * opened.height > MAX_IMAGE_PIXELS:
+                raise MRIInputError("MRI image dimensions exceed the supported image limit.", "poor_quality")
             opened.verify()
         with Image.open(BytesIO(image_bytes)) as opened:
             image = ImageOps.exif_transpose(opened).convert("RGB")
     except (Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
-        raise ValueError("The uploaded image exceeds the supported image dimensions.") from error
+        raise MRIInputError("The uploaded image exceeds the supported image dimensions.", "poor_quality") from error
     except (OSError, SyntaxError) as error:
-        raise ValueError("The uploaded file is not a valid MRI image.") from error
+        raise MRIInputError("The uploaded image is damaged or unreadable.", "poor_quality") from error
     if image.width * image.height > MAX_IMAGE_PIXELS:
-        raise ValueError("MRI image dimensions are outside the supported range.")
+        raise MRIInputError("MRI image dimensions are outside the supported range.", "poor_quality")
     _validate_mri_slice(image)
     return image
 
@@ -210,15 +224,41 @@ class BrainAssessmentService:
         if not 0.0 < segmentation_threshold < 1.0:
             raise RuntimeError("The segmentation threshold in the selected model manifest is invalid.")
         classifier, device, classifier_meta = self.models.get_torch_model("brain_efficientnet_b2")
+        calibration = classifier_meta.get("inference_calibration")
+        calibration = calibration if isinstance(calibration, dict) else {}
+        temperature = calibration.get("temperature")
+        acceptance_threshold = calibration.get("selective_acceptance_threshold")
+        calibration_ready = (
+            isinstance(temperature, (int, float))
+            and not isinstance(temperature, bool)
+            and math.isfinite(float(temperature))
+            and float(temperature) > 0
+            and isinstance(acceptance_threshold, (int, float))
+            and not isinstance(acceptance_threshold, bool)
+            and math.isfinite(float(acceptance_threshold))
+            and 0 < float(acceptance_threshold) <= 1
+            and calibration.get("fitted_on") == "validation"
+        )
+        temperature_value = float(temperature) if calibration_ready else 1.0
         classifier_tensor, torch = self._tensor(image, CLASSIFIER_SIZE)
         with torch.inference_mode():
             logits = classifier(classifier_tensor.to(device))
-            probabilities = torch.softmax(logits.float(), dim=1)[0].cpu().numpy()
+            probabilities = torch.softmax(logits.float() / temperature_value, dim=1)[0].cpu().numpy()
         if probabilities.shape != (4,) or not np.isfinite(probabilities).all():
             raise RuntimeError("The brain classifier returned invalid class scores.")
         class_index = int(np.argmax(probabilities))
         predicted_class = CLASS_NAMES[class_index]
         scores = {CLASS_NAMES[index]: float(probabilities[index]) for index in range(4)}
+        predicted_score = scores[predicted_class]
+        reliability_state = "uncertain"
+        reliability_reason = "calibration_metadata_unavailable"
+        if calibration_ready:
+            if predicted_score < float(acceptance_threshold):
+                reliability_state = "uncertain"
+                reliability_reason = "below_validated_selective_threshold"
+            elif predicted_class == NO_TUMOR:
+                reliability_state = "no_pattern_detected"
+                reliability_reason = "accepted_no_tumor_model_category"
         assets: dict[str, bytes] = {"original": _png_bytes(image)}
         explanation: dict[str, Any] = {"status": "unavailable", "kind": "Grad-CAM", "meaning": "Regions influencing the classification model; not a tumor boundary."}
         partial_errors: list[str] = []
@@ -281,21 +321,47 @@ class BrainAssessmentService:
                     "meaning": segmentation_meaning,
                     "model": {"id": "brain_unet_resnet34", "version": segmentation_meta["training_run_id"]},
                 }
+                if segmentation_status == "available" and calibration_ready and predicted_score >= float(acceptance_threshold):
+                    reliability_state = "screening_finding"
+                    reliability_reason = "selective_classifier_and_region_output_available"
+                elif segmentation_status != "available":
+                    reliability_state = "disagreement"
+                    reliability_reason = "tumor_associated_class_without_highlighted_region"
             except Exception as error:
                 partial_errors.append(f"Tumor-region visualization unavailable ({type(error).__name__}).")
                 segmentation["status"] = "failed"
+                reliability_state = "disagreement"
+                reliability_reason = "tumor_associated_class_without_available_region_output"
 
         limitations = list(classifier_meta.get("limitations", []))
         limitations.extend([
             "The image classifier is intended for the BRISC-style 2D MRI image domain and is not validated for CT, photographs, screenshots, other MRI sequences, or other acquisition domains.",
-            "Model scores are not calibrated diagnostic probabilities; no patient-level independence or clinical validity is established.",
+            "Temperature scaling and selective abstention were evaluated on BRISC splits only; scores are not clinical probabilities, and patient-level independence or clinical validity is not established.",
+            "The upload checks reject some obvious unsupported or poor-quality images but are not a validated detector for all MRI, CT, X-ray, photograph, or screenshot inputs.",
             "A no_tumor classification does not rule out disease. Segmentation absence performance is unvalidated because the held-out set had no confirmed negative masks.",
             "Grad-CAM highlights regions influencing the classifier and is not a precise tumor boundary.",
         ])
         return {
             "model": {"id": "brain_efficientnet_b2", "architecture": classifier_meta["architecture"], "version": classifier_meta["training_run_id"], "artifact_sha256": classifier_meta["artifact_sha256"]},
             "created_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(timespec="seconds"),
-            "result": {"predicted_class": predicted_class, "classification": "pattern_suggestive" if predicted_class != NO_TUMOR else "no_tumor_pattern_predicted", "model_score": scores[predicted_class], "class_scores": scores, "calibrated": False},
+            "result": {
+                "predicted_class": predicted_class,
+                "classification": (
+                    "abstain_uncertain" if reliability_state == "uncertain"
+                    else "abstain_disagreement" if reliability_state == "disagreement"
+                    else "pattern_suggestive" if predicted_class != NO_TUMOR
+                    else "no_tumor_pattern_predicted"
+                ),
+                "model_score": predicted_score,
+                "class_scores": scores,
+                "calibrated": bool(calibration_ready),
+                "reliability": {
+                    "state": reliability_state,
+                    "reason": reliability_reason,
+                    "acceptance_threshold": float(acceptance_threshold) if calibration_ready else None,
+                    "calibration_id": calibration.get("calibration_id") if calibration_ready else None,
+                },
+            },
             "explanation": explanation,
             "segmentation": segmentation,
             "image": {"width": image.width, "height": image.height, "format": "PNG"},
