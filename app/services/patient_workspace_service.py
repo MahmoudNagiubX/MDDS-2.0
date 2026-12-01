@@ -13,6 +13,7 @@ from uuid import uuid4
 from flask import current_app, has_app_context
 
 from app.core.managers.database_manager import db_manager
+from app.services.patient_interpretation import patient_interpretation
 
 
 PROFILE_ARRAY_FIELDS = {
@@ -189,10 +190,14 @@ class PatientWorkspaceService:
                 f"ON CONFLICT(user_id) DO UPDATE SET {', '.join(f'{name}=excluded.{name}' for name in names)}",
                 (user_id, *(columns[name] for name in names)),
             )
+            if not current["assistant_context_consent"]:
+                connection.execute("DELETE FROM chat_logs WHERE user_id = ?", (user_id,))
         return self.get_profile(user_id)
 
     def clear_profile(self, user_id: int) -> bool:
-        self.db.execute("DELETE FROM patient_profiles WHERE user_id = ?", (user_id,))
+        with self.db.connection() as connection:
+            connection.execute("DELETE FROM patient_profiles WHERE user_id = ?", (user_id,))
+            connection.execute("DELETE FROM chat_logs WHERE user_id = ?", (user_id,))
         return True
 
     def assistant_context(self, user_id: int) -> dict[str, Any]:
@@ -225,7 +230,7 @@ class PatientWorkspaceService:
 
     @staticmethod
     def _decode_assessment(row, assets: list[Any] | None = None) -> dict[str, Any]:
-        return {
+        assessment = {
             "id": row["assessment_id"],
             "module": row["module"],
             "created_at": row["created_at"],
@@ -237,6 +242,8 @@ class PatientWorkspaceService:
             "status": row["status"],
             "assets": [dict(asset) for asset in (assets or [])],
         }
+        assessment["patient_interpretation"] = patient_interpretation(assessment)
+        return assessment
 
     def create_assessment(self, user_id: int, assessment: Mapping[str, Any], assets: list[Mapping[str, Any]] | None = None) -> dict[str, Any]:
         module = str(assessment.get("module", ""))
@@ -328,9 +335,11 @@ class PatientWorkspaceService:
                 "module": item["module"],
                 "created_at": item["created_at"],
                 "status": item["status"],
+                "patient_interpretation": item["patient_interpretation"],
                 "result": {
                     "classification": item["result"].get("classification") or item["result"].get("predicted_class"),
                     "model_score": item["result"].get("model_score"),
+                    "patient_interpretation": item["patient_interpretation"],
                 },
                 "model": {"id": item["model"].get("id"), "version": item["model"].get("version")},
             }

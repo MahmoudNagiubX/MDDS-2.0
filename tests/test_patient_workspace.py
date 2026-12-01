@@ -42,6 +42,35 @@ def test_profile_rejects_unknown_fields_and_invalid_consent(app):
         service.update_profile(user_id, {"assistant_context_consent": "yes"})
 
 
+def test_disabling_saved_context_consent_clears_persisted_chat_history(app):
+    user_id = _register("profile-consent-revocation")
+    service = PatientWorkspaceService()
+    service.update_profile(user_id, {"assistant_context_consent": True})
+    db_manager.execute(
+        "INSERT INTO chat_logs (user_id, role, message, created_at) VALUES (?, 'user', ?, '2026-12-01T10:00:00+00:00')",
+        (user_id, "A saved health question"),
+    )
+    assert db_manager.fetch_one("SELECT id FROM chat_logs WHERE user_id = ?", (user_id,)) is not None
+
+    service.update_profile(user_id, {"assistant_context_consent": False})
+
+    assert db_manager.fetch_one("SELECT id FROM chat_logs WHERE user_id = ?", (user_id,)) is None
+
+
+def test_clearing_saved_profile_also_clears_chat_history(app):
+    user_id = _register("profile-clear-context")
+    service = PatientWorkspaceService()
+    service.update_profile(user_id, {"assistant_context_consent": True})
+    db_manager.execute(
+        "INSERT INTO chat_logs (user_id, role, message, created_at) VALUES (?, 'user', ?, '2026-12-01T10:00:00+00:00')",
+        (user_id, "A saved health question"),
+    )
+
+    assert service.clear_profile(user_id) is True
+
+    assert db_manager.fetch_one("SELECT id FROM chat_logs WHERE user_id = ?", (user_id,)) is None
+
+
 def test_assessments_are_user_scoped_filterable_and_deletable(app):
     user_id = _register("assessment-owner")
     other_id = _register("assessment-other")
@@ -60,7 +89,9 @@ def test_assessments_are_user_scoped_filterable_and_deletable(app):
     assert stored["id"] == result["id"]
     assert service.get_assessment(other_id, result["id"]) is None
     assert service.list_assessments(user_id, module="cardiovascular")["total"] == 1
-    assert service.dashboard(user_id)["assessment_count"] == 1
+    dashboard = service.dashboard(user_id)
+    assert dashboard["assessment_count"] == 1
+    assert dashboard["recent_assessments"][0]["result"]["patient_interpretation"]["state"] == "no_pattern_detected"
     assert service.delete_assessment(other_id, result["id"]) is False
     assert service.delete_assessment(user_id, result["id"]) is True
     assert service.get_assessment(user_id, result["id"]) is None
