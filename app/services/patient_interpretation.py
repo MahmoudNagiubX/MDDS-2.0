@@ -88,10 +88,17 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
             "Use a clearer MRI image or ask a radiologist to review the scan.",
         )
     if state == "uncertain":
+        meaning = "The available image checks do not support a reliable conclusion."
+        if reliability.get("reason") == "below_validated_selective_threshold":
+            meaning = (
+                "The region check highlighted a region, but the image classification was too uncertain for a reliable result."
+                if nonempty_mask
+                else "The image classification was too uncertain for a reliable result."
+            )
         return _summary(
             "uncertain",
             _inconclusive_finding("brain"),
-            "The available image checks do not support a reliable conclusion.",
+            meaning,
             next_step,
             leading_pattern=category,
         )

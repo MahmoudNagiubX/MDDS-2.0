@@ -101,6 +101,23 @@ def test_mri_low_classifier_score_is_uncertain_even_when_segmentation_is_empty()
     assert interpretation["main_finding"] == "Inconclusive MRI Result"
 
 
+def test_highlighted_region_does_not_override_classifier_abstention():
+    interpretation = patient_interpretation({
+        "module": "brain",
+        "result": {
+            "predicted_class": "meningioma",
+            "model_score": 0.93,
+            "segmentation": {"status": "available", "mask_pixel_count": 1200},
+            "reliability": {"state": "uncertain", "reason": "below_validated_selective_threshold"},
+        },
+    })
+    assert interpretation["state"] == "uncertain"
+    assert interpretation["leading_pattern"] == "Meningioma"
+    assert "highlighted a region" in interpretation["what_it_means"]
+    assert "classification was too uncertain" in interpretation["what_it_means"]
+    assert "0.93" not in str(interpretation)
+
+
 def test_mri_no_tumor_category_is_not_presented_as_exclusion():
     interpretation = patient_interpretation({
         "module": "brain",
