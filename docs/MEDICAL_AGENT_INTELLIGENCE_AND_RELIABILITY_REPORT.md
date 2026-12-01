@@ -24,3 +24,12 @@ Baseline: b6a43887923bdfe5d051a4d5bb013a3b6129560f
 - Frontend, Playwright, screenshots, and the exact quick-topic failure are still outstanding.
 
 Backend implementation commits: 51965e45edc5069754fcf51df299d48088d57a40 and 88961eebbf23ebe787ef1aa84a7bf664b60b2de4.
+
+## Final integration pass checkpoint
+
+- Passed: 167 backend tests, including 22 focused assistant tests. A new test checks that a direct definition has evidence when the provider makes no tool call.
+- Passed: live Groq answered “What is hypertension?” after the server retrieved MedlinePlus evidence. The validated response cited https://medlineplus.gov/highbloodpressure.html. This was an agent smoke test, outside the browser.
+- Passed on the delegated frontend draft: 53 frontend tests and production build. The JavaScript project has no TypeScript check script.
+- Failed: Playwright main authenticated flow stopped at an assertion that excludes any Model score text. Two other Playwright scenarios passed. The new consent and MRI memory acceptance flows, retry verification in the browser, and screenshot delivery remain open.
+- Hydrogen XHigh was still active at the last check. Its frontend edits remain local and uncommitted pending browser verification.
+- Backend commit: c87917730aeb7c72216ae5e482b2c2f12427d2a1.
