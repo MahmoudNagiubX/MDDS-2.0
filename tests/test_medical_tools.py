@@ -81,6 +81,18 @@ def test_medlineplus_no_results_is_explicit():
     }
 
 
+def test_known_drug_monograph_retrieves_purpose_without_directions():
+    tools, session = make_tools([FakeResponse(content=(
+        b'<section><div id="why" class="section"><p>Ibuprofen is an NSAID.</p></div></section>'
+        b'<section><div id="how"><p>Do not extract directions.</p></div></section>'
+    ))])
+    result = tools.get_drug_monograph("ibuprofen")
+    assert result["results"][0]["summary"] == "Ibuprofen is an NSAID."
+    assert result["sources"][0]["url"] == "https://medlineplus.gov/druginfo/meds/a682159.html"
+    assert session.calls[0]["allow_redirects"] is False
+    assert tools.get_drug_monograph("unknown") is None
+
+
 def test_medlineplus_reuses_a_bounded_topic_cache():
     tools, session = make_tools(
         [

@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 MEDLINEPLUS_URL = "https://wsearch.nlm.nih.gov/ws/query"
 DAILYMED_BASE_URL = "https://dailymed.nlm.nih.gov/dailymed/services/v2"
 DAILYMED_LABEL_URL = "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid={}"
+_DRUG_MONOGRAPHS = {"ibuprofen": "a682159", "metformin": "a696005"}
 MAX_RESPONSE_BYTES = 2_000_000
 MAX_SEARCH_RESULTS = 3
 MAX_LABEL_CANDIDATES = 3
@@ -240,6 +241,29 @@ class MedicalTools:
             self._medline_cache.pop(next(iter(self._medline_cache)))
         self._medline_cache[query] = (time.monotonic() + 24 * 60 * 60, result)
         return copy.deepcopy(result)
+
+    def get_drug_monograph(self, generic_name: str) -> dict[str, Any] | None:
+        """Retrieve the general-use section of a verified MedlinePlus monograph."""
+        article = _DRUG_MONOGRAPHS.get(generic_name)
+        if article is None:
+            return None
+        url = f"https://medlineplus.gov/druginfo/meds/{article}.html"
+        try:
+            response = self._get(url)
+            document = response.content.decode("utf-8", errors="replace")
+            purpose = re.search(r'<div\b[^>]*\bid="why"[^>]*>(.*?)</section>', document, re.S)
+            if purpose is None:
+                return None
+            section = _plain_text(purpose.group(1), 1700)
+            if generic_name not in section.lower():
+                return None
+        except (requests.RequestException, _ExternalNotFound, _ProviderUnavailable):
+            return None
+        source_id = f"medlineplus-drug:{article}"
+        return {
+            "results": [{"summary": section, "source_id": source_id}],
+            "sources": [_make_source(source_id, generic_name.title(), url, "MedlinePlus", _now_iso())],
+        }
 
     @staticmethod
     def _clean_drug_name(value: str) -> tuple[str, list[str]] | None:

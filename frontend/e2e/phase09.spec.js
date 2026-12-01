@@ -538,6 +538,17 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   }
   await page.locator('.assistant-response').last().scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('assistant-symptom-follow-up.png'), fullPage: true })
+  const urgentRequest = page.waitForResponse((response) =>
+    response.url().endsWith('/api/assistant/chat') && response.request().method() === 'POST')
+  await page.getByRole('textbox', { name: 'Your question' }).fill('I have no chest pain and cannot breathe')
+  await page.getByRole('button', { name: 'Send message' }).click()
+  const urgentResponse = await urgentRequest
+  expect(urgentResponse.status()).toBe(200)
+  expect(await urgentResponse.json()).toMatchObject({
+    response_type: 'urgent_guidance', urgency: 'urgent', tools_used: [],
+  })
+  await expect(page.locator('.assistant-response').last()).toContainText('call your local emergency number')
+  await page.screenshot({ path: testInfo.outputPath('assistant-urgent-guidance.png'), fullPage: true })
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
 
   async function askAssistant(question, expectedId, screenshot) {

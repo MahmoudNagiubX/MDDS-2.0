@@ -39,6 +39,8 @@ FINAL_RESPONSE_PROMPT = """Return only one JSON object with exactly these fields
 
 Each medication_information item must have: generic_name, brand_names, medication_class, common_uses, important_precautions, prescription_status (prescription, otc, or unknown), source_ids, product_label_id, product_label_title, and label_updated. Do not include dose or prescription instructions. Use only source IDs present in the tool results. Include a source ID for claims based on retrieved medical or medication evidence. If evidence is unavailable, say what could not be verified.
 
+Use null for product_label_id, product_label_title, and label_updated unless the cited DailyMed tool result includes that exact product label. MedlinePlus articles and DailyMed search results are not product labels.
+
 Response organization rules:
 - summary: 1–3 concise sentences directly answering the question in plain language.
 - key_points: 2–4 short, scannable points when useful (1 sentence each); use [] if the summary is already complete.

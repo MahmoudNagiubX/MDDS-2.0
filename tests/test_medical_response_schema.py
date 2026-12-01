@@ -89,6 +89,57 @@ def test_public_response_rejects_sources_not_attached_by_the_server():
         response_from_payload(payload, evidence_sources={}, tools_used=[])
 
 
+@pytest.mark.parametrize("verified_label", [False, True])
+def test_product_label_metadata_resolves_against_specific_dailymed_citation(verified_label):
+    source = {
+        "id": "medlineplus-education",
+        "title": "Pain Relievers",
+        "provider": "MedlinePlus",
+        "url": "https://medlineplus.gov/painrelievers.html",
+        "retrieved_at": "2026-12-01T09:49:00Z",
+    }
+    set_id = "fc466c46-abaa-4675-aef2-4b1a1adfd912"
+    if verified_label:
+        source.update({
+            "id": f"dailymed:{set_id}",
+            "title": "DailyMed label: Example official product label",
+            "provider": "DailyMed",
+            "url": f"https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid={set_id}",
+        })
+    payload = AssistantResponsePayload.model_validate({
+        "status": "success",
+        "response_type": "medication_information",
+        "urgency": "routine",
+        "summary": "General information about ibuprofen.",
+        "clarifying_questions": [],
+        "key_points": [],
+        "next_steps": [],
+        "warning_signs": [],
+        "source_ids": [],
+        "limitations": [],
+        "medication_information": [{
+            "generic_name": "ibuprofen",
+            "brand_names": [],
+            "medication_class": "NSAID",
+            "common_uses": [],
+            "important_precautions": [],
+            "prescription_status": "unknown",
+            "source_ids": [source["id"]],
+            "product_label_id": set_id if verified_label else None,
+            "product_label_title": "Pain Relievers",
+            "label_updated": "2026-01-01" if verified_label else None,
+        }],
+    })
+    if not verified_label:
+        with pytest.raises(ValueError, match="matching DailyMed label"):
+            response_from_payload(payload, {source["id"]: source}, ["search_medical_knowledge"])
+        return
+    response = response_from_payload(payload, {source["id"]: source}, ["lookup_medication"])
+    assert response.medication_information[0].product_label_id == set_id
+    assert response.medication_information[0].product_label_title == "Example official product label"
+    assert response.medication_information[0].label_updated is None
+
+
 def test_prompts_preserve_safety_schema_and_conciseness():
     from app.services.chatbot.prompts import FINAL_RESPONSE_PROMPT, MEDICAL_AGENT_SYSTEM_PROMPT
 

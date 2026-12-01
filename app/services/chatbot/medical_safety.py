@@ -50,6 +50,8 @@ _HISTORICAL = re.compile(
     re.I,
 )
 _NEGATED_AFTER = re.compile(r"\b(?:not present|absent|gone|resolved|stopped|over)\b", re.I)
+_COORDINATED_BREATHLESSNESS = re.compile(r"\band\s+(?:i\s+)?$", re.I)
+_CANNOT_BREATHE = re.compile(r"(?:can['’]t|cannot|unable to) breathe", re.I)
 _PERSONAL_MEDICATION_ACTION = re.compile(
     r"\b(?:(?:what|which) (?:prescription )?(?:medicine|medication|drug) should i take|"
     r"recommend (?:a|the) (?:medicine|medication|drug) for me|"
@@ -146,6 +148,25 @@ def _is_current_urgent_match(text: str, match: re.Match[str]) -> bool:
     clause, local_start, local_end = _clause_for_match(text, match.start(), match.end())
     before = clause[:local_start]
     after = clause[local_end:]
+
+    if (
+        before.strip().lower() in {"", "severe"}
+        and not after.strip()
+        and not text.endswith("?")
+        and text.rstrip(".!").strip() == clause.strip()
+    ):
+        return True
+
+    # A separately asserted inability to breathe is not part of a denied
+    # symptom list, even when the speaker omits the repeated subject.
+    if (
+        _CANNOT_BREATHE.fullmatch(match.group())
+        and _COORDINATED_BREATHLESSNESS.search(before)
+        and _CURRENT_CONTEXT.search(clause)
+        and not _HISTORICAL.search(clause)
+        and not _NEGATED_AFTER.search(after[:50])
+    ):
+        return True
 
     recent_words = " ".join(before.split()[-5:])
     if _NEGATION.search(recent_words) or _NEGATED_AFTER.search(after[:50]):

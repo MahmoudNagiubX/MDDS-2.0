@@ -509,6 +509,29 @@ class MedicalAgent:
                 ):
                     raise ValueError("Evidence-based response has no citations.")
                 response = response_from_payload(payload, evidence, tools_used)
+                # DailyMed search results identify candidate labels. They do not
+                # contain the label evidence needed to support medical claims.
+                if (
+                    response.response_type in {"medical_information", "medication_information"}
+                    and not any(not source.id.startswith("dailymed-search-") for source in response.sources)
+                ):
+                    raise ValueError("A medication search index is not evidence for clinical claims.")
+                if response.response_type == "medication_information" and not any(
+                    source.id.startswith(("dailymed:", "medlineplus-drug:")) for source in response.sources
+                ):
+                    raise ValueError("A medication answer requires a drug monograph or a retrieved product label.")
+                if "get_drug_monograph" in tools_used and (
+                    response.medication_information
+                    or any(re.search(r"\d\s*(?:mg|mcg)\b", item, re.I) for item in (
+                        response.summary, *response.key_points, *response.next_steps, *response.warning_signs,
+                    ))
+                ):
+                    raise ValueError("The general-purpose monograph section does not establish a strength or product label.")
+                if any(
+                    not any(not source_id.startswith("dailymed-search-") for source_id in item.source_ids)
+                    for item in payload.medication_information
+                ):
+                    raise ValueError("Medication details require a source beyond the search index.")
                 if has_unsafe_medication_instruction(response):
                     raise ValueError("Generated content contains an unsafe medication instruction.")
                 if exhausted:
@@ -528,7 +551,7 @@ class MedicalAgent:
                     final_messages.append(
                         {
                             "role": "system",
-                            "content": "The prior response did not pass schema, citation, or medication-safety validation. Return a corrected JSON object that follows the required schema, uses only retrieved source IDs, and contains no personalized prescription or dose instructions.",
+                            "content": "The prior response did not pass schema, citation, or medication-safety validation. Use only retrieved source IDs. Without a matching DailyMed label, leave all product-label fields null. If only search listings were retrieved, ask for clarification or state the evidence limit. Do not give personalized prescription or dose instructions.",
                         }
                     )
                     continue
@@ -838,17 +861,34 @@ class MedicalAgent:
         ]
         deadline = time.monotonic() + self.timeout_seconds
         try:
-            messages, exhausted = self._run_tool_loop(
-                messages,
-                definitions,
-                handlers,
-                evidence,
-                tools_used,
-                assessment_references,
-                assessment_candidate_counts,
-                deadline,
-            )
             medication_name = medication_search_name(request_data.message)
+            get_monograph = getattr(self.tools, "get_drug_monograph", None)
+            basic_medication_question = re.fullmatch(
+                r"what is (?:metformin|ibuprofen)(?: used for)?[.!?]?", request_data.message.strip(), re.I
+            )
+            monograph = get_monograph(medication_name) if basic_medication_question and callable(get_monograph) else None
+            exhausted = False
+            if monograph:
+                tools_used.append("get_drug_monograph")
+                evidence.update(self._source_map(monograph))
+                messages.append({
+                    "role": "system",
+                    "content": "Answer only the medicine's general purpose from the retrieved MedlinePlus section below. "
+                    "Do not add dosing, strengths, availability, or precautions absent from the evidence. "
+                    "Leave medication_information empty. Cite the retrieved source ID.\n"
+                    + json.dumps(_sanitize_tool_value(monograph), ensure_ascii=False),
+                })
+            else:
+                messages, exhausted = self._run_tool_loop(
+                    messages,
+                    definitions,
+                    handlers,
+                    evidence,
+                    tools_used,
+                    assessment_references,
+                    assessment_candidate_counts,
+                    deadline,
+                )
             if (
                 medication_name and not evidence and not exhausted
                 and sum(item["role"] == "tool" for item in messages) < MAX_TOOL_CALLS

@@ -27,6 +27,7 @@ const STARTERS = [
 const TOOL_LABELS = {
   search_medical_knowledge: 'MedlinePlus search',
   lookup_medication: 'DailyMed label lookup',
+  get_drug_monograph: 'MedlinePlus drug monograph',
   get_patient_context: 'Saved health profile',
   get_assessment_results: 'Saved screening outputs',
 }

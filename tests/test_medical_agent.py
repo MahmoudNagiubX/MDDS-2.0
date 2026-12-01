@@ -480,6 +480,61 @@ def test_medication_lookup_runs_when_provider_skips_tools():
     assert response.sources[0].provider == "DailyMed"
 
 
+def test_dailymed_search_index_cannot_ground_a_medication_claim():
+    source = {
+        "id": "dailymed-search-metformin",
+        "title": "DailyMed product-label search results",
+        "url": "https://dailymed.nlm.nih.gov/dailymed/services/v2/spls.json?drug_name=METFORMIN",
+        "provider": "DailyMed",
+        "retrieved_at": "2026-01-01T00:00:00+00:00",
+    }
+    unsupported = completion(content=payload(
+        summary="This label lists a particular set of side effects.",
+        response_type="medication_information",
+        source_ids=[source["id"]],
+    ))
+    agent, _, _ = make_agent(
+        [completion(content="draft"), unsupported, unsupported],
+        handlers={"lookup_medication": lambda **_kwargs: {
+            "status": "ambiguous", "sources": [source], "candidates": [],
+        }},
+    )
+    response = agent.respond(17, "What are the side effects of metformin?")
+    assert response.status == "service_unavailable"
+    assert response.sources == []
+
+
+def test_basic_ibuprofen_question_prefers_exact_monograph_and_rejects_strengths():
+    source = {
+        "id": "medlineplus-drug:a682159",
+        "title": "Ibuprofen",
+        "url": "https://medlineplus.gov/druginfo/meds/a682159.html",
+        "provider": "MedlinePlus",
+        "retrieved_at": "2026-01-01T00:00:00Z",
+    }
+
+    class MonographTools(FakeTools):
+        def get_drug_monograph(self, generic_name):
+            assert generic_name == "ibuprofen"
+            return {"sources": [source], "results": [{"summary": "Ibuprofen is used for pain."}]}
+
+    agent, calls, _ = make_agent([
+        completion(content=payload(
+            summary="Ibuprofen is available OTC in 600 mg tablets.",
+            response_type="medication_information", source_ids=[source["id"]],
+        )),
+        completion(content=payload(
+            summary="Ibuprofen is used for pain.",
+            response_type="medication_information", source_ids=[source["id"]],
+        )),
+    ], tool_service=MonographTools())
+    response = agent.respond(17, "What is ibuprofen?")
+    assert response.summary == "Ibuprofen is used for pain."
+    assert response.sources[0].url == source["url"]
+    assert response.tools_used == ["get_drug_monograph"]
+    assert all("tools" not in call for call in calls.calls)
+
+
 def test_assessment_question_uses_consent_gated_canonical_interpretation_without_provider(monkeypatch):
     from app.services.patient_workspace_service import PatientWorkspaceService
 

@@ -154,8 +154,29 @@ def response_from_payload(
 
     unique_ids = list(dict.fromkeys(referenced_ids))
     sources = [AssistantSource.model_validate(evidence_sources[source_id]) for source_id in unique_ids]
+    sources_by_id = {source.id: source for source in sources}
+    medications = []
+    for medication in payload.medication_information:
+        if medication.product_label_id or medication.product_label_title or medication.label_updated:
+            label_id = medication.product_label_id
+            citation_id = f"dailymed:{label_id}"
+            label = sources_by_id.get(citation_id)
+            if (
+                not label_id
+                or citation_id not in medication.source_ids
+                or label is None
+                or label.provider != "DailyMed"
+                or label.url != f"https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid={label_id}"
+            ):
+                raise ValueError("Product label metadata requires a matching DailyMed label.")
+            medication = medication.model_copy(update={
+                "product_label_title": label.title.removeprefix("DailyMed label: "),
+                "label_updated": None,
+            })
+        medications.append(medication)
     return AssistantResponse(
-        **payload.model_dump(exclude={"source_ids"}),
+        **payload.model_dump(exclude={"source_ids", "medication_information"}),
+        medication_information=medications,
         sources=sources,
         tools_used=list(dict.fromkeys(tools_used)),
     )

@@ -1,3 +1,5 @@
+import pytest
+
 from app.services.chatbot.medical_safety import screen_message
 
 
@@ -64,3 +66,27 @@ def test_suspected_overdose_gets_urgent_guidance():
     assert response is not None
     assert response.urgency == "urgent"
     assert response.response_type == "urgent_guidance"
+
+
+@pytest.mark.parametrize("message", [
+    "Severe chest pain",
+    "Difficulty breathing",
+    "Stroke symptoms",
+    "Loss of consciousness",
+    "Severe allergic reaction",
+    "I have no chest pain and cannot breathe",
+    "I do not have chest pain and I cannot breathe",
+])
+def test_brief_or_coordinated_emergency_reports_are_triaged(message):
+    assert screen_message(message).response_type == "urgent_guidance"
+
+
+@pytest.mark.parametrize("message", [
+    "What causes difficulty breathing?",
+    "Stroke symptoms?",
+    "No difficulty breathing",
+    "I do not have chest pain and difficulty breathing",
+    "Last year I had no chest pain and could not breathe",
+])
+def test_education_and_denied_or_historical_symptoms_are_not_triaged(message):
+    assert screen_message(message) is None
