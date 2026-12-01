@@ -19,6 +19,9 @@ def _paragraph_texts(value):
             yield from _paragraph_texts(item)
     elif hasattr(value, "_content"):
         yield from _paragraph_texts(value._content)
+    elif hasattr(value, "title") and hasattr(value, "caption"):
+        yield value.title
+        yield value.caption
 
 
 def test_result_input_summaries_exclude_dataset_demographics_and_unselected_fields():
@@ -136,6 +139,35 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
     assert not positive
 
     heading, _, positive = service._finding_summary(
+        "cardiovascular",
+        {
+            "status": "complete",
+            "result": {
+                "classification": "screen_negative",
+                "model_score": 0.2,
+                "decision_threshold": 0.5,
+            },
+        },
+    )
+    assert heading == "This check did not flag a cardiovascular screening pattern"
+    assert not positive
+
+    heading, meaning, positive = service._finding_summary(
+        "diabetes",
+        {
+            "status": "complete",
+            "result": {
+                "classification": "screen_negative",
+                "model_score": 0.2,
+                "decision_threshold": 0.5,
+            },
+        },
+    )
+    assert heading == "Your answers did not flag a diabetes or prediabetes pattern"
+    assert "cannot replace blood sugar tests" in meaning.lower()
+    assert not positive
+
+    heading, _, positive = service._finding_summary(
         "kidney",
         {
             "status": "complete",
@@ -146,10 +178,11 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "No kidney screening pattern noted"
+    assert heading == "This check did not flag a kidney health screening pattern"
     assert not positive
 
-    heading, _, positive = service._finding_summary(
+    # Legacy brain tumor prediction with missing/unavailable or empty segmentation resolves as inconclusive/disagreement
+    heading, meaning, positive = service._finding_summary(
         "brain",
         {
             "status": "complete",
@@ -161,8 +194,60 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Possible glioma-like pattern noted on this MRI slice"
+    assert heading == "MRI screening result is uncertain"
+    assert "inconclusive" in meaning.lower()
+    assert not positive
+
+    empty_seg_tumor = service._resolve_patient_interpretation(
+        {
+            "module": "brain",
+            "status": "complete",
+            "result": {
+                "predicted_class": "pituitary",
+                "classification": "pattern_suggestive",
+                "model_score": 0.85,
+                "class_scores": {"pituitary": 0.85, "glioma": 0.05, "meningioma": 0.05, "no_tumor": 0.05},
+            },
+            "segmentation": {"status": "empty_mask", "mask_pixel_count": 0},
+        }
+    )
+    assert empty_seg_tumor["state"] == "disagreement"
+    assert empty_seg_tumor["main_finding"] == "Automated MRI checks did not agree"
+    assert "pituitary" not in empty_seg_tumor["what_it_means"].lower()
+
+    # Non-empty available segmentation allows everyday-worded screening finding with visual-aid caveat
+    heading, meaning, positive = service._finding_summary(
+        "brain",
+        {
+            "status": "complete",
+            "result": {
+                "predicted_class": "meningioma",
+                "classification": "pattern_suggestive",
+                "model_score": 0.7,
+                "class_scores": {"meningioma": 0.7, "glioma": 0.1, "pituitary": 0.1, "no_tumor": 0.1},
+            },
+            "segmentation": {"status": "available", "mask_pixel_count": 320},
+        },
+    )
+    assert heading == "Possible meningioma-like pattern noted on this MRI slice"
+    assert "membranes covering the brain" in meaning.lower()
+    assert "visual aid only" in meaning.lower()
     assert positive
+
+    no_tumor_interp = service._resolve_patient_interpretation(
+        {
+            "module": "brain",
+            "status": "complete",
+            "result": {
+                "predicted_class": "no_tumor",
+                "classification": "no_tumor_pattern_predicted",
+                "model_score": 0.91,
+                "class_scores": {"no_tumor": 0.91, "glioma": 0.04, "meningioma": 0.03, "pituitary": 0.02},
+            },
+        }
+    )
+    assert no_tumor_interp["state"] == "no_pattern_detected"
+    assert "cannot rule out a tumor" in no_tumor_interp["what_it_means"].lower()
 
 
 def test_brain_report_uses_top_level_empty_mask_status_without_technical_metrics():
@@ -186,6 +271,9 @@ def test_brain_report_uses_top_level_empty_mask_status_without_technical_metrics
     }
     story = service._build_brain_story(assessment, {}, 500, service._styles())
     text = " ".join(_paragraph_texts(story))
+    assert "Image attention" in text
+    assert "Grad-CAM" not in text
+    assert "Attention view" not in text
     assert "No region highlighted" in text
     assert "An empty highlight does not rule out disease" in text
     assert "0.30" not in text
@@ -440,23 +528,28 @@ def test_modern_reports_generate_valid_pdf_documents_for_all_modules(tmp_path):
     Image.new("RGB", (512, 384), (128, 128, 128)).save(original)
     Image.new("RGB", (512, 384), (170, 70, 70)).save(gradcam)
     Image.new("RGB", (512, 384), (200, 60, 60)).save(seg)
-    brain_data = service.generate_assessment_report(
-        {
-            **common,
-            "id": "brain-12345678",
-            "module": "brain",
-            "result": {
-                "predicted_class": "glioma",
-                "classification": "pattern_suggestive",
-                "model_score": 0.9,
-                "class_scores": {"glioma": 0.9, "meningioma": 0.05, "pituitary": 0.03, "no_tumor": 0.02},
-                "image": {"width": 512, "height": 384},
-            },
-            "segmentation": {"status": "available", "threshold": 0.3, "mask_pixel_count": 420},
-            "explanation": {"status": "available"},
+    brain_assessment = {
+        **common,
+        "id": "brain-12345678",
+        "module": "brain",
+        "result": {
+            "predicted_class": "glioma",
+            "classification": "pattern_suggestive",
+            "model_score": 0.9,
+            "class_scores": {"glioma": 0.9, "meningioma": 0.05, "pituitary": 0.03, "no_tumor": 0.02},
+            "image": {"width": 512, "height": 384},
         },
-        {"original": str(original), "gradcam_overlay": str(gradcam), "segmentation_overlay": str(seg)},
-    ).getvalue()
+        "segmentation": {"status": "available", "threshold": 0.3, "mask_pixel_count": 420},
+        "explanation": {"status": "available"},
+    }
+    brain_assets = {"original": str(original), "gradcam_overlay": str(gradcam), "segmentation_overlay": str(seg)}
+    brain_story_text = " ".join(_paragraph_texts(service._build_brain_story(brain_assessment, brain_assets, 500, service._styles())))
+    assert "Image attention" in brain_story_text
+    assert "Shows areas the image check focused on; does not outline a lesion." in brain_story_text
+    assert "Grad-CAM" not in brain_story_text
+    assert "Attention view" not in brain_story_text
+
+    brain_data = service.generate_assessment_report(brain_assessment, brain_assets).getvalue()
     assert brain_data.startswith(b"%PDF-")
     assert brain_data.rstrip().endswith(b"%%EOF")
     assert 1 <= len(re.findall(rb"/Type\s*/Page\b", brain_data)) <= 3

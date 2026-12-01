@@ -791,6 +791,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getAllByText('Available')).toHaveLength(2)
     expect(screen.getByText('No region highlighted')).toBeInTheDocument()
     expect(screen.queryByText('0.910')).toBeNull()
+    expect(screen.getByText(/cannot rule out a tumor or evaluate every brain condition/i)).toBeInTheDocument()
     expect(screen.getByText(/do not confirm a tumor, outline a lesion boundary, or rule out disease/i)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Open MRI viewer/i })).toHaveAttribute(
       'href',
@@ -831,10 +832,12 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     renderAssessment('/results/diab-res-1')
 
-    await screen.findByRole('heading', { name: 'No diabetes or prediabetes survey pattern noted' })
+    await screen.findByRole('heading', { name: 'Your answers did not flag a diabetes or prediabetes pattern' })
+    expect(screen.queryByText(/No diabetes or prediabetes survey pattern/i)).toBeNull()
     expect(screen.queryByText('Model score (uncalibrated)')).toBeNull()
     expect(screen.queryByText('0.240')).toBeNull()
     expect(screen.getByText(/Survey screening cannot replace blood sugar tests/i)).toBeInTheDocument()
+    expect(screen.getByText(/cannot rule out diabetes/i)).toBeInTheDocument()
     expect(screen.queryByText(/Body mass index \(derived\)/i)).toBeNull()
     expect(screen.queryByText('Derived on server')).toBeNull()
     expect(screen.getByText('Body mass index (BMI)')).toBeInTheDocument()
@@ -843,6 +846,39 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.queryByText('Income bracket')).toBeNull()
     expect(screen.queryByText('Highest education level')).toBeNull()
     expect(screen.getByText('29.4 kg/m²')).toBeInTheDocument()
+
+    // Negative cardiovascular & kidney legacy fallbacks use plain "This check did not flag..." wording
+    vi.spyOn(clientModule.api, 'get').mockImplementation((path) => {
+      if (path === '/assessments/heart-neg-1') {
+        return Promise.resolve({
+          assessment: {
+            id: 'heart-neg-1',
+            module: 'cardiovascular',
+            status: 'completed',
+            result: { classification: 'screen_negative', model_score: 0.21, decision_threshold: 0.5 },
+          },
+        })
+      }
+      if (path === '/assessments/kid-neg-1') {
+        return Promise.resolve({
+          assessment: {
+            id: 'kid-neg-1',
+            module: 'kidney',
+            status: 'completed',
+            result: { classification: 'screen_negative', model_score: 0.18, decision_threshold: 0.5 },
+          },
+        })
+      }
+      if (path === '/assessment-schemas') return Promise.resolve({ schemas: mockSchemas })
+      return Promise.reject(new Error(`Unexpected GET ${path}`))
+    })
+    cleanup()
+    const { unmount: unmountCardioNeg } = renderAssessment('/results/heart-neg-1')
+    await screen.findByRole('heading', { name: 'This check did not flag a cardiovascular screening pattern' })
+    unmountCardioNeg()
+
+    renderAssessment('/results/kid-neg-1')
+    await screen.findByRole('heading', { name: 'This check did not flag a kidney health screening pattern' })
   })
 
   it('renders server-supplied patient_interpretation across states without exposing raw scores or tumor classes on restricted MRI states', async () => {

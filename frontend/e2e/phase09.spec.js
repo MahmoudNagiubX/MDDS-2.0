@@ -369,6 +369,8 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await page.goto('/assistant')
   await expect(page.getByTestId('neural-background')).toHaveCount(1)
   await expect(page.getByRole('heading', { name: 'How can I help you today?' })).toBeVisible()
+  await expect(page.locator('.assistant-hero .eyebrow')).toHaveCount(0)
+  await expect(page.getByText(/Hi phase09/i)).toHaveCount(0)
   await expect(page.getByTestId('ai-doctor-illustration').first()).toBeVisible()
   await expect(page.getByText(/For emergencies, call your local emergency number/i)).toHaveCount(0)
   await expect(page.getByLabel(/Allow saved profile and assessment context/)).not.toBeChecked()

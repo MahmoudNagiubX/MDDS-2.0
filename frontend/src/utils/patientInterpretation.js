@@ -50,9 +50,9 @@ const BRAIN_LEGACY_FINDINGS = {
 }
 
 const BRAIN_PATTERN_PHRASE = {
-  glioma: 'a glioma-like',
-  meningioma: 'a meningioma-like',
-  pituitary: 'a pituitary-region',
+  glioma: 'a glioma-like pattern (a type of tumor starting in brain support cells)',
+  meningioma: 'a meningioma-like pattern (a type of tumor on the membranes covering the brain)',
+  pituitary: 'a pituitary-region pattern (an abnormal growth near the pituitary gland at the base of the brain)',
 }
 
 function cleanString(value) {
@@ -148,10 +148,16 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
     const hasSegAsset = assets.some(
       (asset) => asset?.asset_type === 'segmentation_overlay' || asset?.asset_type === 'mask'
     )
-    const hasSegEvidence =
-      segmentation.status === 'available' ||
+    const segStatus = String(segmentation.status || '').toLowerCase()
+    const segPixelsRaw = segmentation.mask_pixel_count
+    const segPixels =
+      segPixelsRaw != null && segPixelsRaw !== '' && Number.isFinite(Number(segPixelsRaw))
+        ? Number(segPixelsRaw)
+        : null
+    const hasNonEmptySegEvidence =
       hasSegAsset ||
-      (segmentation.mask_pixel_count ?? 0) > 0
+      (segPixels !== null && segPixels > 0) ||
+      (segStatus === 'available' && segPixels === null)
 
     // Dashboard summary items store classification without predicted_class.
     if (!predicted && summaryMode) {
@@ -160,24 +166,24 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
           state: 'no_pattern_detected',
           main_finding: BRAIN_LEGACY_FINDINGS.no_tumor,
           what_it_means:
-            'The automated image check did not detect one of the specific tumor patterns it checks on this 2D MRI slice.',
+            'The automated image check did not detect one of the specific tumor patterns it checks on this 2D MRI slice. This cannot rule out a tumor or other conditions.',
           what_to_do_next: [
             'Have a qualified radiologist or doctor review your complete MRI scan.',
           ],
           important_note:
-            'A clear automated check does not rule out a brain tumor or other conditions.',
+            'No tumor pattern detected on this screening slice cannot rule out a tumor or other medical conditions.',
         }
       }
-      if (BRAIN_LEGACY_FINDINGS[classification]) {
+      if (BRAIN_PATTERN_PHRASE[classification]) {
         return {
-          state: 'screening_finding',
-          main_finding: BRAIN_LEGACY_FINDINGS[classification],
+          state: 'uncertain',
+          main_finding: 'MRI screening result needs specialist review',
           what_it_means:
-            'An automated review of this 2D brain MRI slice is saved. Open the MRI viewer to see the full summary and visual layers.',
+            'An automated review of this 2D MRI slice was saved without complete region-highlight confirmation. Open the MRI viewer and share the original scan with a specialist.',
           what_to_do_next: [
-            'Open the MRI viewer and share the original scan with a radiologist or neurologist.',
+            'Have the original MRI scan reviewed directly by a qualified radiologist or neurologist.',
           ],
-          important_note: 'Automated MRI checks are not a medical diagnosis.',
+          important_note: 'Automated MRI checks cannot confirm or rule out a tumor.',
         }
       }
       if (classification === 'pattern_suggestive') {
@@ -212,7 +218,7 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
     }
 
     if (predicted === 'no_tumor') {
-      if (hasSegEvidence) {
+      if (hasNonEmptySegEvidence) {
         return {
           state: 'disagreement',
           main_finding: 'Automated MRI checks did not agree',
@@ -230,7 +236,7 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
         state: 'no_pattern_detected',
         main_finding: BRAIN_LEGACY_FINDINGS.no_tumor,
         what_it_means:
-          'The automated check did not see one of the three specific tumor patterns it looks for in this single 2D slice. It cannot evaluate every brain condition.',
+          'The automated check did not see one of the three specific tumor patterns it looks for in this single 2D slice. This cannot rule out a tumor or evaluate every brain condition.',
         what_to_do_next:
           providedSteps.length > 0
             ? providedSteps
@@ -239,20 +245,51 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
                 'Contact a doctor promptly if you have headaches, vision changes, seizures, or other symptoms.',
               ],
         important_note:
-          'No tumor pattern detected on this screening slice does not rule out a tumor or other medical conditions.',
+          'No tumor pattern detected on this screening slice cannot rule out a tumor or other medical conditions.',
       }
     }
 
     const emptyMask =
-      segmentation.status === 'empty_mask' ||
-      (segmentation.status === 'available' && Number(segmentation.mask_pixel_count) === 0)
-    const patternPhrase = BRAIN_PATTERN_PHRASE[predicted] || 'a tumor-like'
+      segStatus === 'empty_mask' ||
+      (segStatus === 'available' && segPixels === 0)
+    if (emptyMask) {
+      return {
+        state: 'disagreement',
+        main_finding: 'Automated MRI checks did not agree',
+        what_it_means:
+          'The image classifier flagged a possible tumor-like pattern, but no matching region was highlighted on this slice. This result is inconclusive and cannot confirm or rule out a tumor.',
+        what_to_do_next: [
+          'Have the original MRI scan reviewed directly by a qualified radiologist or neurologist.',
+          'Do not rely on an empty highlight or automated label to rule a finding in or out.',
+        ],
+        important_note:
+          'An empty highlight or disagreement between automated checks cannot confirm or rule out a tumor.',
+      }
+    }
+
+    const hasAvailableNonEmptyOverlay =
+      segStatus === 'available' &&
+      ((segPixels !== null && segPixels > 0) || (segPixels === null && hasSegAsset))
+    if (!hasAvailableNonEmptyOverlay) {
+      return {
+        state: 'uncertain',
+        main_finding: 'MRI screening result is uncertain',
+        what_it_means:
+          'The automated region overlay is unavailable or missing for this scan, so a single-slice classification check alone is inconclusive.',
+        what_to_do_next: [
+          'Have the original MRI scan reviewed directly by a qualified radiologist or neurologist.',
+          'Seek medical attention promptly if you notice new or worsening symptoms.',
+        ],
+        important_note:
+          'Without a supporting overlay, an automated MRI check is inconclusive and cannot confirm or rule out a tumor.',
+      }
+    }
+
+    const patternPhrase = BRAIN_PATTERN_PHRASE[predicted] || 'a tumor-like pattern'
     return {
       state: 'screening_finding',
       main_finding: BRAIN_LEGACY_FINDINGS[predicted] || 'MRI screening finding noted',
-      what_it_means: emptyMask
-        ? `The automated image check saw features resembling ${patternPhrase} pattern on this 2D slice. The overlay did not highlight a specific region, which does not rule out a finding.`
-        : `The automated image check saw visual features resembling ${patternPhrase} pattern on this 2D slice. Automated MRI checks are visual screening aids and cannot confirm a diagnosis.`,
+      what_it_means: `The automated image check saw visual features resembling ${patternPhrase} on this 2D MRI slice. Any highlighted overlay is a visual aid only and must not be treated as confirming a tumor or a diagnosis.`,
       what_to_do_next:
         providedSteps.length > 0
           ? providedSteps
@@ -261,7 +298,7 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
               'Share the original imaging study from your scan center rather than relying only on an automated view.',
             ],
       important_note:
-        'This automated check is not a diagnosis. Any highlighted area or absence of highlighting does not confirm or exclude a tumor.',
+        'This automated check is not a diagnosis. A highlighted overlay is a visual aid only and does not confirm a tumor.',
     }
   }
 
@@ -313,9 +350,9 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
             'This screening summary is not a diagnosis and does not replace a clinical evaluation.',
         }
       : {
-          main_finding: 'No cardiovascular screening pattern noted',
+          main_finding: 'This check did not flag a cardiovascular screening pattern',
           what_it_means:
-            'The details entered did not trigger this cardiovascular screening flag. A screening check cannot rule out cardiovascular disease or estimate long-term risk.',
+            'This check did not flag a cardiovascular pattern in the details entered. A screening check cannot rule out cardiovascular disease or estimate long-term risk.',
           what_to_do_next: [
             'Keep up with routine check-ups and discuss blood pressure and lab targets with your doctor.',
             'Seek prompt medical care if you notice chest discomfort, breathlessness, or other symptoms.',
@@ -335,9 +372,9 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
             'This survey screening is not a blood glucose or HbA1c test and is not a diagnosis.',
         }
       : {
-          main_finding: 'No diabetes or prediabetes survey pattern noted',
+          main_finding: 'Your answers did not flag a diabetes or prediabetes pattern',
           what_it_means:
-            'Your survey answers did not trigger this diabetes or prediabetes screening flag. Survey screening cannot replace blood sugar tests.',
+            'Your survey answers did not flag a diabetes or prediabetes pattern. Survey screening cannot replace blood sugar tests.',
           what_to_do_next: [
             'Discuss routine blood sugar screening with a healthcare professional at your regular visits.',
             'Consult a clinician if you notice unusual thirst, frequent urination, or unexplained fatigue.',
@@ -358,9 +395,9 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
             'This screening result does not diagnose kidney disease, stage CKD, or calculate eGFR.',
         }
       : {
-          main_finding: 'No kidney screening pattern noted',
+          main_finding: 'This check did not flag a kidney health screening pattern',
           what_it_means:
-            'The values entered did not trigger this kidney screening flag. Only clinical laboratory testing and a physician review can evaluate kidney function.',
+            'This check did not flag a kidney pattern in the values entered. Only clinical laboratory testing and a physician review can evaluate kidney function.',
           what_to_do_next: [
             'Review your routine lab results with a clinician if you are monitoring kidney health.',
             'Consult a healthcare professional promptly if you have new symptoms or abnormal lab results.',
@@ -371,7 +408,7 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
   }
 
   const chosen = tabularCopy[module] || {
-    main_finding: positive ? 'Screening finding noted' : 'No screening pattern noted',
+    main_finding: positive ? 'Screening finding noted' : 'This check did not flag a screening pattern',
     what_it_means: positive
       ? 'This screening flagged a pattern based on the entered information. A clinician can evaluate these details in context.'
       : 'The entered information did not trigger this screening flag.',

@@ -16,7 +16,6 @@ import {
   UserRound,
 } from 'lucide-react'
 import { api } from '../api/client'
-import { useAuth } from '../context/AuthContext'
 import { Button, Card, Dialog, InlineError, MotionPage, StatusBadge } from '../components/common'
 import { usePrefersReducedMotion } from '../components/HeartbeatVisual'
 import { AiDoctorIllustration } from '../components/DoctorIllustration'
@@ -414,7 +413,6 @@ function ContextPanel({ consentEnabled, useContext, onToggleUseContext }) {
 }
 
 export default function AssistantPage() {
-  const { user } = useAuth()
   const location = useLocation()
   const reducedMotion = usePrefersReducedMotion()
   const [profile, setProfile] = useState(null)
@@ -661,7 +659,6 @@ export default function AssistantPage() {
     sendMessage()
   }
 
-  const firstName = user?.username?.split(/[\s._-]+/)[0] || ''
   const hasConversation = messages.length > 0 || busy
 
   return (
@@ -709,9 +706,6 @@ export default function AssistantPage() {
                   />
                 </div>
                 <div className="assistant-hero-copy">
-                  {!hasConversation && (
-                    <div className="eyebrow">{firstName ? `Hi ${firstName}` : 'Medical assistant'}</div>
-                  )}
                   <h2>How can I help you today?</h2>
                   {!hasConversation ? (
                     <>

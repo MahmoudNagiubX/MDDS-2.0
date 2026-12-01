@@ -242,6 +242,8 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-background')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Possible glioma-like pattern noted on this MRI slice' })).toBeInTheDocument()
+    expect(screen.getByText(/brain support cells/i)).toBeInTheDocument()
+    expect(screen.getByText(/Any highlighted overlay is a visual aid only and must not be treated as confirming a tumor/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Technical details/i })).toBeNull()
     expect(screen.queryByText('0.942')).toBeNull()
     expect(screen.queryByText('0.031')).toBeNull()
@@ -409,7 +411,9 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: emptyMaskAssessment })
     const { unmount: unmountEmpty } = renderBrainRoute('/assessments/brain/brain-empty-mask/viewer')
 
-    await screen.findByRole('heading', { name: 'Possible pituitary-region pattern noted on this MRI slice' })
+    await screen.findByRole('heading', { name: 'Automated MRI checks did not agree' })
+    expect(screen.getByText('Mixed signals')).toBeInTheDocument()
+    expect(screen.queryByText(/pituitary/i)).toBeNull()
     expect(screen.getByText(/An empty highlight does not rule out disease/i)).toBeInTheDocument()
     expect(screen.queryByText('0.780')).toBeNull()
 
@@ -469,7 +473,9 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: mismatchAssessment })
     renderBrainRoute('/assessments/brain/brain-mismatch/viewer')
 
-    await screen.findByRole('heading', { name: 'Possible meningioma-like pattern noted on this MRI slice' })
+    await screen.findByRole('heading', { name: 'MRI screening result is uncertain' })
+    expect(screen.getByText('Uncertain result')).toBeInTheDocument()
+    expect(screen.queryByText(/meningioma/i)).toBeNull()
     expect(screen.getByText('Segmentation unavailable')).toBeInTheDocument()
     expect(screen.getByText(/overlay dimensions did not match the original scan/i)).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Grad-CAM overlay' })).toBeDisabled()

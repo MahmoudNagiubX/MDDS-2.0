@@ -607,7 +607,9 @@ function BrainViewer({ assessmentId }) {
     Boolean(assetUrls.mask) ||
     (segmentation.mask_pixel_count ?? 0) > 0
   const conflictOverlayHidden =
-    isDisagreementState && (assessment?.result?.predicted_class === 'no_tumor' || !hasCanonical) && hasAnySegEvidence
+    isDisagreementState &&
+    (segmentation.status === 'hidden_on_disagreement' ||
+      (assessment?.result?.predicted_class === 'no_tumor' && hasAnySegEvidence))
   const overlayHiddenForState =
     isNoPatternState ||
     conflictOverlayHidden ||

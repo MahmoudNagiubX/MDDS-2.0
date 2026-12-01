@@ -157,6 +157,9 @@ describe('Milestone 5 restored pages', () => {
 
     await screen.findByRole('heading', { name: 'MDDS Medical Assistant' })
     expect(screen.getByRole('heading', { name: 'How can I help you today?' })).toBeInTheDocument()
+    expect(document.querySelector('.assistant-hero .eyebrow')).toBeNull()
+    expect(screen.queryByText(/Hi alex/i)).toBeNull()
+    expect(screen.queryByText(/^Medical assistant$/i)).toBeNull()
     expect(screen.getByTestId('ai-doctor-illustration')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Understand my MRI result' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'What should I discuss with my doctor?' })).toBeInTheDocument()
@@ -595,7 +598,7 @@ describe('Milestone 5 restored pages', () => {
     expect(screen.queryByLabelText('Date')).toBeNull()
     expect(screen.queryByText(/Historical scores are shown as recorded/i)).toBeNull()
     expect(screen.getByText('2 saved')).toBeInTheDocument()
-    expect(screen.getByText('Possible glioma-like pattern noted on this MRI slice')).toBeInTheDocument()
+    expect(screen.getByText('MRI screening result is uncertain')).toBeInTheDocument()
     expect(screen.queryByText(/0\.942/)).toBeNull()
     expect(screen.queryByText(/model score/i)).toBeNull()
     expect(screen.getByRole('link', { name: 'Open Brain MRI analysis' })).toHaveAttribute(
