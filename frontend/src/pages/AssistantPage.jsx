@@ -227,7 +227,7 @@ function StructuredResponse({ response, onRetry, retryDisabled = false }) {
 
       {response.key_points?.length > 0 && (
         <section className="assistant-content-section">
-          <h4>Key points</h4>
+          <h4>{response.response_type === 'assessment_explanation' ? 'What it means' : 'Key points'}</h4>
           <ul>
             {response.key_points.map((item, index) => (
               <li key={index}>{item}</li>
@@ -291,7 +291,7 @@ function StructuredResponse({ response, onRetry, retryDisabled = false }) {
 
       {response.next_steps?.length > 0 && (
         <section className="assistant-content-section">
-          <h4>Next steps</h4>
+          <h4>{response.response_type === 'assessment_explanation' ? 'What to do next' : 'Next steps'}</h4>
           <ol>
             {response.next_steps.map((item, index) => (
               <li key={index}>{item}</li>

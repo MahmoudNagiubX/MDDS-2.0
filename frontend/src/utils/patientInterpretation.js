@@ -472,6 +472,9 @@ export function resolvePatientInterpretation(assessment, options = {}) {
     return {
       state,
       main_finding: mainFinding,
+      leading_pattern: assessment?.module === 'brain' && state === 'disagreement' &&
+        ['Glioma', 'Meningioma', 'Pituitary tumor'].includes(raw.leading_pattern)
+        ? raw.leading_pattern : null,
       what_it_means: whatItMeans,
       what_to_do_next: whatToDoNext,
       important_note: importantNote,
@@ -491,111 +494,4 @@ export function isUncertainOrConflictedState(state) {
 
 export function getAssessmentSummaryText(item) {
   return resolvePatientInterpretation(item, { summaryMode: true }).main_finding
-}
-
-export function resolveMeaningfulModelScore(
-  assessment,
-  interpretation = null,
-  { segmentationMismatch = false } = {}
-) {
-  if (!assessment || typeof assessment !== 'object') return null
-  const resolved = interpretation || resolvePatientInterpretation(assessment)
-  if (!resolved || isUncertainOrConflictedState(resolved.state)) return null
-  if (resolved.state !== 'screening_finding' && resolved.state !== 'no_pattern_detected') return null
-
-  const status = String(assessment.status || '').toLowerCase()
-  if (status === 'failed' || status === 'indeterminate') return null
-
-  const result = assessment.result
-  if (!result || typeof result !== 'object') return null
-
-  const classification = String(result.classification || '').toLowerCase()
-  if (
-    classification === 'failed' ||
-    classification === 'indeterminate' ||
-    classification === 'abstain_uncertain' ||
-    classification === 'abstain_disagreement'
-  ) {
-    return null
-  }
-
-  const score = finiteUnitNumber(result.model_score)
-  if (score === null) return null
-
-  const module = String(assessment.module || '').toLowerCase()
-
-  if (module === 'brain') {
-    const reliabilityState = cleanString(result.reliability?.state)
-    if (reliabilityState && isUncertainOrConflictedState(reliabilityState)) return null
-    const acceptanceThreshold = finiteUnitNumber(result.reliability?.acceptance_threshold)
-    if (result.reliability?.acceptance_threshold != null && acceptanceThreshold === null) return null
-    if (acceptanceThreshold !== null && score < acceptanceThreshold) return null
-
-    const predicted = result.predicted_class
-    if (!BRAIN_CLASSES.has(predicted)) return null
-    if (resolved.state === 'no_pattern_detected' && predicted !== 'no_tumor') return null
-    if (resolved.state === 'screening_finding' && predicted === 'no_tumor') return null
-    if (!hasConsistentBrainScores(result)) return null
-
-    const segmentation = assessment.segmentation || result.segmentation || {}
-    const assets = Array.isArray(assessment.assets) ? assessment.assets : []
-    const segStatus = String(segmentation.status || '').toLowerCase()
-    const segPixelsRaw = segmentation.mask_pixel_count
-    const segPixels =
-      segPixelsRaw != null &&
-      segPixelsRaw !== '' &&
-      typeof segPixelsRaw !== 'boolean' &&
-      Number.isFinite(Number(segPixelsRaw))
-        ? Number(segPixelsRaw)
-        : null
-    const origAsset = assets.find((asset) => asset?.asset_type === 'original')
-    const segAsset = assets.find(
-      (asset) => asset?.asset_type === 'segmentation_overlay' || asset?.asset_type === 'mask'
-    )
-    const hasSegAsset = Boolean(segAsset)
-    const hasNonEmptySegEvidence =
-      hasSegAsset ||
-      (segPixels !== null && segPixels > 0) ||
-      (segStatus === 'available' && segPixels === null)
-
-    if (predicted === 'no_tumor') {
-      if (hasNonEmptySegEvidence) return null
-    } else {
-      const origDims = origAsset || result.image
-      const segMetaMismatch =
-        dimensionsMismatch(origDims, segAsset) ||
-        dimensionsMismatch(origDims, segmentation.mask_dimensions)
-      if (segmentationMismatch || segMetaMismatch) return null
-      if (segStatus !== 'available') return null
-      if (segPixels !== null && segPixels <= 0) return null
-      if (segPixels === null && !hasSegAsset) return null
-    }
-
-    return score
-  }
-
-  if (classification !== 'screen_positive' && classification !== 'screen_negative') return null
-  const positive = classification === 'screen_positive'
-  if (resolved.state === 'screening_finding' && !positive) return null
-  if (resolved.state === 'no_pattern_detected' && positive) return null
-
-  if (result.decision_threshold != null) {
-    const threshold = finiteUnitNumber(result.decision_threshold)
-    if (threshold === null) return null
-    if ((score >= threshold) !== positive) return null
-  }
-
-  if (result.class_scores != null) {
-    if (typeof result.class_scores !== 'object' || Array.isArray(result.class_scores)) return null
-    const vals = Object.values(result.class_scores).map((val) => finiteUnitNumber(val))
-    if (vals.length === 0 || vals.some((val) => val === null)) return null
-    const sum = vals.reduce((acc, val) => acc + val, 0)
-    if (Math.abs(sum - 1) > 1e-3) return null
-    if ('positive' in result.class_scores) {
-      const posVal = finiteUnitNumber(result.class_scores.positive)
-      if (posVal === null || Math.abs(posVal - score) > 1e-6) return null
-    }
-  }
-
-  return score
 }

@@ -990,6 +990,12 @@ class ReportService:
                 return {
                     "state": state,
                     "main_finding": main_finding,
+                    "leading_pattern": (
+                        raw.get("leading_pattern")
+                        if module == "brain" and state == "disagreement"
+                        and raw.get("leading_pattern") in ("Glioma", "Meningioma", "Pituitary tumor")
+                        else None
+                    ),
                     "what_it_means": what_it_means,
                     "what_to_do_next": what_to_do_next,
                     "important_note": important_note,
@@ -1088,6 +1094,13 @@ class ReportService:
             Paragraph("What this means", styles["subhead"]),
             Paragraph(_xml_text(interpretation["what_it_means"]), styles["body"]),
         ]
+        if interpretation.get("leading_pattern"):
+            finding_inner.insert(
+                2, Paragraph(
+                    "Leading classifier pattern: " + _xml_text(interpretation["leading_pattern"]),
+                    styles["subhead"],
+                ),
+            )
         story: list[Any] = [
             KeepTogether([self._build_card(finding_inner, usable_width, bg=card_bg, border=card_border, pad_v=11, pad_h=13)]),
             Spacer(1, 10),
@@ -1095,8 +1108,7 @@ class ReportService:
 
         if interpretation.get("what_to_do_next"):
             steps_inner: list[Any] = [
-                Paragraph("WHAT TO DO NEXT", styles["eyebrow"]),
-                Paragraph("Practical next steps", styles["section_head"]),
+                Paragraph("What to do next", styles["section_head"]),
             ]
             for step in interpretation["what_to_do_next"]:
                 steps_inner.append(Paragraph(f"-  {_xml_text(step)}", styles["bullet"]))

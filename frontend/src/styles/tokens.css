@@ -137,9 +137,9 @@
   --ecg-grid: rgba(141, 153, 174, .12);
 
   --scrollbar-track: color-mix(in srgb, var(--surface-subtle) 85%, var(--surface));
-  --scrollbar-thumb: color-mix(in srgb, var(--brand-crimson) 48%, var(--accent-border));
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--brand-crimson) 76%, var(--accent-soft));
-  --scrollbar-thumb-active: var(--brand-crimson);
+  --scrollbar-thumb: #fff;
+  --scrollbar-thumb-hover: #fff;
+  --scrollbar-thumb-active: #f2f4f8;
 }
 
 :root[data-theme="dark"] {
@@ -222,7 +222,7 @@
   --ecg-grid: rgba(149, 158, 201, .08);
 
   --scrollbar-track: color-mix(in srgb, var(--surface-subtle) 88%, var(--bg));
-  --scrollbar-thumb: color-mix(in srgb, var(--brand-crimson) 60%, var(--brand-wine));
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--accent-bright) 78%, var(--brand-crimson));
-  --scrollbar-thumb-active: var(--accent-bright);
+  --scrollbar-thumb: #fff;
+  --scrollbar-thumb-hover: #fff;
+  --scrollbar-thumb-active: #f2f4f8;
 }

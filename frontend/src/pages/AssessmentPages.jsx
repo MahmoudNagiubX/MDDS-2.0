@@ -22,7 +22,6 @@ import {
   Field,
   InlineError,
   LoadingState,
-  ModelScoreNote,
   MotionPage,
   PageHeading,
   StatusBadge,
@@ -32,7 +31,6 @@ import { organFor } from '../components/organs'
 import {
   getInterpretationStateMeta,
   hasCanonicalPatientInterpretation,
-  resolveMeaningfulModelScore,
   resolvePatientInterpretation,
 } from '../utils/patientInterpretation'
 
@@ -1105,7 +1103,6 @@ function ResultsPage({ assessmentId }) {
   const brain = assessment.module === 'brain'
   const interpretation = resolvePatientInterpretation(assessment)
   const stateMeta = getInterpretationStateMeta(interpretation.state)
-  const modelScore = resolveMeaningfulModelScore(assessment, interpretation)
 
   const moduleConfig = configs[assessment.module]
   const backRoute = brain ? '/assessments/brain' : moduleConfig?.route || '/assessments/heart'
@@ -1162,6 +1159,9 @@ function ResultsPage({ assessmentId }) {
           </div>
 
           <h2 className="result-finding-title">{interpretation.main_finding}</h2>
+          {interpretation.leading_pattern && (
+            <p className="result-leading-pattern">Leading classifier pattern: <strong>{interpretation.leading_pattern}</strong></p>
+          )}
 
           <div className="result-copy-section">
             <h3 className="result-section-label">What this means</h3>
@@ -1186,7 +1186,6 @@ function ResultsPage({ assessmentId }) {
             </div>
           )}
 
-          <ModelScoreNote score={modelScore} />
         </Card>
 
         {brain && <BrainResultAssets assessment={assessment} interpretation={interpretation} />}

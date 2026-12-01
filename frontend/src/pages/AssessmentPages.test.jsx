@@ -348,11 +348,8 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getByText(/flagged a pattern that deserves review with a clinician/i)).toBeInTheDocument()
     expect(screen.getByText('Share this output with a clinician.')).toBeInTheDocument()
 
-    const scoreLabel = screen.getByText('Model score')
-    expect(scoreLabel).toBeInTheDocument()
-    expect(screen.getByText('0.710')).toBeInTheDocument()
-    expect(screen.getByText(/not a clinical probability/i)).toBeInTheDocument()
-    expect(findingHeading.compareDocumentPosition(scoreLabel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText('0.710')).toBeNull()
+    expect(screen.queryByText(/not a clinical probability/i)).toBeNull()
 
     // Thresholds, SHAP numbers, model identifiers, and technical details are completely absent
     expect(screen.queryByRole('button', { name: /Technical details/i })).toBeNull()
@@ -426,9 +423,9 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     await screen.findByRole('heading', { name: 'Cardiovascular screening finding noted' })
     expect(screen.queryByRole('button', { name: /Technical details/i })).toBeNull()
-    expect(screen.getByText('Model score')).toBeInTheDocument()
-    expect(screen.getByText('0.742')).toBeInTheDocument()
-    expect(screen.getByText(/not a clinical probability/i)).toBeInTheDocument()
+    expect(screen.queryByText('Model score')).toBeNull()
+    expect(screen.queryByText('0.742')).toBeNull()
+    expect(screen.queryByText(/not a clinical probability/i)).toBeNull()
     const bodyText = container.textContent || ''
     for (const forbidden of [
       '0.258',
@@ -892,9 +889,9 @@ describe('AssessmentPages (Milestone 3)', () => {
     expect(screen.getByText('Available image views')).toBeInTheDocument()
     expect(screen.getAllByText('Available')).toHaveLength(2)
     expect(screen.getByText('No region highlighted')).toBeInTheDocument()
-    expect(screen.getByText('Model score')).toBeInTheDocument()
-    expect(screen.getByText('0.910')).toBeInTheDocument()
-    expect(screen.getByText(/not a clinical probability/i)).toBeInTheDocument()
+    expect(screen.queryByText('Model score')).toBeNull()
+    expect(screen.queryByText('0.910')).toBeNull()
+    expect(screen.queryByText(/not a clinical probability/i)).toBeNull()
     expect(screen.queryByText('0.040')).toBeNull()
     expect(screen.queryByText('0.030')).toBeNull()
     expect(screen.queryByText('0.020')).toBeNull()
@@ -973,9 +970,9 @@ describe('AssessmentPages (Milestone 3)', () => {
     await waitFor(() => expect(screen.getByText('Yes')).toBeInTheDocument())
     expect(screen.queryByText(/No diabetes or prediabetes survey pattern/i)).toBeNull()
     expect(screen.queryByText('Model score (uncalibrated)')).toBeNull()
-    expect(screen.getByText('Model score')).toBeInTheDocument()
-    expect(screen.getByText('0.240')).toBeInTheDocument()
-    expect(screen.getByText(/not a clinical probability/i)).toBeInTheDocument()
+    expect(screen.queryByText('Model score')).toBeNull()
+    expect(screen.queryByText('0.240')).toBeNull()
+    expect(screen.queryByText(/not a clinical probability/i)).toBeNull()
     expect(screen.getByText(/Survey screening cannot replace blood sugar tests/i)).toBeInTheDocument()
     expect(screen.getByText(/cannot rule out diabetes/i)).toBeInTheDocument()
     expect(screen.queryByText(/Body mass index \(derived\)/i)).toBeNull()
@@ -1091,14 +1088,11 @@ describe('AssessmentPages (Milestone 3)', () => {
     })
 
     const { unmount } = renderAssessment('/results/pi-kidney')
-    const kidneyHeading = await screen.findByRole('heading', { name: 'Kidney lab pattern worth checking with your doctor' })
+    await screen.findByRole('heading', { name: 'Kidney lab pattern worth checking with your doctor' })
     expect(screen.getByText('One or more values you entered look different from typical kidney screening readings.')).toBeInTheDocument()
     expect(screen.getByText('Ask your doctor about an eGFR and urine albumin check.')).toBeInTheDocument()
-    const kidneyScore = screen.getByText('0.812')
-    expect(kidneyScore).toBeInTheDocument()
-    expect(screen.getByText('Model score')).toBeInTheDocument()
-    expect(screen.getByText(/not a clinical probability/i)).toBeInTheDocument()
-    expect(kidneyHeading.compareDocumentPosition(kidneyScore) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText('Model score')).toBeNull()
+    expect(screen.queryByText('0.812')).toBeNull()
     expect(screen.queryByText('0.580')).toBeNull()
     expect(screen.queryByRole('note')).toBeNull()
 
