@@ -577,3 +577,25 @@ def test_common_screening_conditions_pass_the_medical_scope_guard():
 
     for condition in ("hypertension", "hypotension", "prediabetes"):
         assert medical_scope_response(f"What is {condition}?") is None
+
+def test_direct_definition_retrieves_evidence_even_without_provider_tool_call():
+    source = {
+        "id": "medlineplus-hypertension",
+        "title": "High Blood Pressure",
+        "url": "https://medlineplus.gov/highbloodpressure.html",
+        "provider": "MedlinePlus",
+        "retrieved_at": "2026-01-01T00:00:00+00:00",
+    }
+
+    def lookup(search_terms):
+        assert search_terms == "hypertension"
+        return {"status": "ok", "sources": [source]}
+
+    agent, _, _ = make_agent(
+        [completion(content="draft"), completion(content=payload(source_ids=[source["id"]]))],
+        handlers={"search_medical_knowledge": lookup},
+    )
+    response = agent.respond(17, "What is hypertension?")
+    assert response.status == "success"
+    assert response.tools_used == ["search_medical_knowledge"]
+    assert [item.url for item in response.sources] == [source["url"]]
