@@ -525,7 +525,7 @@ def test_assessment_reference_requires_context_opt_in_and_is_not_retrieved_witho
     )
 
     assert response.response_type == "clarification_required"
-    assert "Turn on saved health context" in response.summary
+    assert "Profile & Settings" in response.summary
     assert response.assessment_reference is None
 
 
@@ -536,3 +536,37 @@ def test_provider_exception_is_sanitized():
 
     assert response.status == "service_unavailable"
     assert "sensitive provider" not in response.summary
+
+
+def test_comparing_latest_mris_ignores_a_pinned_older_result(monkeypatch):
+    from app.services.patient_workspace_service import PatientWorkspaceService
+
+    monkeypatch.setattr(PatientWorkspaceService, "assistant_consent_enabled", lambda _self, user_id: user_id == 17)
+    older_id = "c9fd7ae2-d20d-4bee-92db-88dcd5a4150a"
+    older = {
+        "id": older_id, "assessment_type": "brain", "assessment_date": "2026-11-28",
+        "patient_interpretation": {"main_finding": "No screening signal detected."},
+    }
+    newer = {
+        "assessment_type": "brain", "assessment_date": "2026-11-30",
+        "patient_interpretation": {"main_finding": "Inconclusive. Automated checks disagree."},
+    }
+
+    class AssessmentTools(FakeTools):
+        def get_assessment_results(self, user_id, *, module=None, assessment_id=None, limit=5):
+            assert user_id == 17
+            if assessment_id:
+                assert assessment_id == older_id
+                return {"status": "available", "results": [older]}
+            assert module == "brain"
+            return {"status": "available", "results": [newer, older]}
+
+    agent = MedicalAgent(client=None, tools=AssessmentTools(), db=MemoryDB())
+    response = agent.respond(
+        17, "Compare my last two MRI results.",
+        use_patient_context=True, assessment_id=older_id,
+    )
+    assert response.key_points == [
+        "2026-11-30: Inconclusive. Automated checks disagree.",
+        "2026-11-28: No screening signal detected.",
+    ]

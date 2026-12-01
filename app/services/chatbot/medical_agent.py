@@ -518,13 +518,27 @@ class MedicalAgent:
         retrieval = getattr(self.tools, "get_assessment_results", None)
         if not callable(retrieval):
             return None
+        message = request_data.message
+        module = assessment_module(message)
+        compare = bool(re.search(r"\bcompar(?:e|ing|ison)\b", message, re.I))
+        previous = bool(re.search(r"\b(?:previous|prior|earlier)\b", message, re.I))
+        latest = asks_for_latest_assessment(message)
+        assessment_id = request_data.assessment_id
+        previous_anchor = None
         try:
-            result = retrieval(
-                user_id,
-                module=assessment_module(request_data.message),
-                assessment_id=request_data.assessment_id,
-                limit=10,
-            )
+            if assessment_id and (compare or previous or latest or module):
+                anchor = retrieval(user_id, assessment_id=assessment_id, limit=1)
+                anchor_items = anchor.get("results") or []
+                if anchor_items:
+                    anchor_module = anchor_items[0].get("assessment_type")
+                    if previous and (module is None or module == anchor_module):
+                        previous_anchor = assessment_id
+                    module = module or anchor_module
+                if latest or compare or previous or (
+                    module and anchor_items and module != anchor_items[0].get("assessment_type")
+                ):
+                    assessment_id = None
+            result = retrieval(user_id, module=module, assessment_id=assessment_id, limit=10)
         except Exception:
             logger.info("Assessment explanation retrieval failed; record details omitted from logs.")
             result = {"status": "unavailable", "results": []}
@@ -532,7 +546,7 @@ class MedicalAgent:
         status = result.get("status") if isinstance(result, dict) else "unavailable"
         if status == "consent_required":
             return safe_response(
-                "Saved assessment context is not enabled. Turn on the in-chat context option and saved health context to discuss a stored result.",
+                "Saved assessment context is not enabled. Enable Medical Assistant context in Profile & Settings to discuss a stored result.",
                 response_type="clarification_required",
                 status="success",
                 limitations=["No assessment record was accessed."],
@@ -553,7 +567,48 @@ class MedicalAgent:
                 next_steps=["Check the assessment type or open the result you want to discuss."],
             )
 
-        if len(items) > 1 and not request_data.assessment_id and not asks_for_latest_assessment(request_data.message):
+        if (compare or previous) and not module:
+            return safe_response(
+                "Which assessment type would you like to review?",
+                response_type="clarification_required",
+                status="success",
+            )
+        if compare or previous:
+            if len(items) < 2:
+                return safe_response(
+                    "I found only one matching saved assessment.",
+                    response_type="insufficient_evidence",
+                    status="insufficient_evidence",
+                )
+            if compare:
+                findings = [
+                    f"{item.get('assessment_date', '')[:10]}: "
+                    f"{item.get('patient_interpretation', {}).get('main_finding', 'Finding unavailable.')}"
+                    for item in items[:2]
+                ]
+                return AssistantResponse(
+                    status="success", response_type="assessment_explanation", urgency="routine",
+                    summary="Here are your two most recent saved results.",
+                    key_points=findings, clarifying_questions=[], medication_information=[],
+                    next_steps=[], warning_signs=[], sources=[], limitations=[],
+                    tools_used=["get_assessment_results"],
+                )
+            if previous_anchor:
+                anchor_index = next(
+                    (index for index, item in enumerate(items) if item.get("id") == previous_anchor),
+                    len(items),
+                )
+                items = items[anchor_index + 1:anchor_index + 2]
+                if not items:
+                    return safe_response(
+                        "I could not find an earlier result in your recent saved assessments.",
+                        response_type="insufficient_evidence",
+                        status="insufficient_evidence",
+                    )
+            else:
+                items = items[1:2]
+
+        if len(items) > 1 and not assessment_id and not latest and not module:
             modules = list(dict.fromkeys(str(item.get("assessment_type", "assessment")) for item in items))
             options = ", ".join(modules[:4])
             return safe_response(
@@ -651,7 +706,7 @@ class MedicalAgent:
         if is_assessment_question:
             if not patient_context_enabled:
                 response = safe_response(
-                    "Turn on saved health context and the in-chat context option to discuss your stored assessment. You can also ask a general health question.",
+                    "Enable Medical Assistant context in Profile & Settings to discuss your stored assessment. You can also ask a general health question.",
                     response_type="clarification_required",
                     status="success",
                 )

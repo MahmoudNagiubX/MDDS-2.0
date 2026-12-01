@@ -412,13 +412,24 @@ def assistant_chat_api():
     body = request.get_json(silent=True)
     try:
         assistant_request = AssistantRequest.model_validate(body)
-    except ValidationError:
-        return _assistant_api_error("invalid_request", "The assistant request is invalid.", 400)
+    except ValidationError as error:
+        field = error.errors(include_input=False)[0]["loc"][:1]
+        messages = {
+            ("message",): "Enter a question between 1 and 4,000 characters.",
+            ("assessment_id",): "The selected assessment reference is invalid.",
+            ("conversation_history",): "The recent conversation could not be read.",
+        }
+        return _assistant_api_error(
+            "invalid_request", messages.get(field, "The assistant request is invalid."), 400
+        )
 
     response = medical_agent.respond(
         user_id,
         assistant_request.message,
-        use_patient_context=assistant_request.use_patient_context,
+        use_patient_context=(
+            assistant_request.use_patient_context
+            if "use_patient_context" in assistant_request.model_fields_set else True
+        ),
         assessment_id=assistant_request.assessment_id,
         conversation_history=assistant_request.conversation_history,
     )
