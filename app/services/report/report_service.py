@@ -221,8 +221,8 @@ _PATIENT_RESULT_LABELS = {
         "inconclusive": "Inconclusive Kidney Result",
     },
     "brain": {
-        "screening_finding": "Tumor Detected",
-        "no_pattern_detected": "No Tumor Detected",
+        "screening_finding": "Tumor Pattern Detected",
+        "no_pattern_detected": "No Tumor Pattern Detected",
         "inconclusive": "Inconclusive MRI Result",
     },
 }
@@ -863,6 +863,8 @@ class ReportService:
                     "meningioma": "Meningioma",
                     "pituitary tumor": "Pituitary Tumor",
                 }.get(raw_leading) if module == "brain" and state in {"screening_finding", "disagreement", "uncertain"} else None
+                if leading_pattern and state == "screening_finding":
+                    main_finding = f"{main_finding} — {leading_pattern}"
 
                 return {
                     "state": state,
@@ -969,7 +971,8 @@ class ReportService:
         if interpretation.get("leading_pattern"):
             finding_inner.insert(
                 2, Paragraph(
-                    "Tumor Type: " + _xml_text(interpretation["leading_pattern"]),
+                    ("Classifier Result: " if state != "screening_finding" else "Tumor Type: ")
+                    + _xml_text(interpretation["leading_pattern"]),
                     styles["subhead"],
                 ),
             )

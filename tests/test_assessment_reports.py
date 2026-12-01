@@ -213,7 +213,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
         }
     )
     assert empty_seg_tumor["state"] == "disagreement"
-    assert empty_seg_tumor["main_finding"] == "Inconclusive MRI Result"
+    assert empty_seg_tumor["main_finding"] == "Inconclusive — MRI Checks Disagree"
     assert empty_seg_tumor["leading_pattern"] == "Pituitary Tumor"
     assert "pituitary tumor finding" in empty_seg_tumor["what_it_means"].lower()
 
@@ -231,7 +231,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             "segmentation": {"status": "available", "mask_pixel_count": 320},
         },
     )
-    assert heading == "Tumor Detected"
+    assert heading == "Tumor Pattern Detected — Meningioma"
     assert "does not confirm a tumor" in meaning.lower()
     assert positive
 
@@ -269,7 +269,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
         }
     )
     assert no_tumor_interp["state"] == "no_pattern_detected"
-    assert no_tumor_interp["main_finding"] == "No Tumor Detected"
+    assert no_tumor_interp["main_finding"] == "No Tumor Pattern Detected"
     assert "cannot rule out a tumor" in no_tumor_interp["what_it_means"].lower()
 
 
@@ -362,7 +362,7 @@ def test_report_uses_patient_interpretation_and_omits_scores_thresholds_and_shap
         )
     )
     assert "Inconclusive MRI Result" in brain_summary_text
-    assert "Tumor Type: Glioma" in brain_summary_text
+    assert "Classifier Result: Glioma" in brain_summary_text
     assert "0.61" not in brain_summary_text
 
 

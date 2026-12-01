@@ -84,6 +84,12 @@ const MODULE_RESULT_LABELS = {
   },
 }
 
+function maskPixelCount(value) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) return null
+  const count = Number(value)
+  return Number.isSafeInteger(count) && count >= 0 ? count : null
+}
+
 function patientFacingCopy(assessment, interpretation) {
   const module = String(assessment?.module || '').toLowerCase()
   const result = assessment?.result || {}
@@ -98,10 +104,7 @@ function patientFacingCopy(assessment, interpretation) {
     const segmentation = assessment?.segmentation || result.segmentation || {}
     const segStatus = String(segmentation.status || '').toLowerCase()
     const rawSegPixels = segmentation.mask_pixel_count
-    const segPixels =
-      rawSegPixels != null && rawSegPixels !== '' && Number.isFinite(Number(rawSegPixels))
-        ? Number(rawSegPixels)
-        : null
+    const segPixels = maskPixelCount(rawSegPixels)
     const emptyMask = segStatus === 'empty_mask' || (segStatus === 'available' && segPixels === 0)
     const nonEmptyMask = segStatus === 'available' && segPixels !== null && segPixels > 0
     if (state === 'disagreement') {
@@ -114,7 +117,7 @@ function patientFacingCopy(assessment, interpretation) {
         : 'The automated checks did not agree on this scan. They cannot confirm or rule out a tumor.'
       return {
         ...interpretation,
-        main_finding: 'Inconclusive MRI Result',
+        main_finding: emptyMask || nonEmptyMask ? 'Inconclusive — MRI Checks Disagree' : 'Inconclusive MRI Result',
         leading_pattern: leadingPattern,
         what_it_means: what,
         what_to_do_next: ['Have the full MRI reviewed by a radiologist.'],
@@ -124,7 +127,7 @@ function patientFacingCopy(assessment, interpretation) {
     if (state === 'screening_finding' && leadingPattern) {
       return {
         ...interpretation,
-        main_finding: 'Tumor Detected',
+        main_finding: 'Tumor Pattern Detected — ' + leadingPattern,
         leading_pattern: leadingPattern,
         what_it_means: `The MRI checks flagged a possible ${leadingPattern} finding on this slice; this does not confirm a tumor.`,
         what_to_do_next: ['Have the full MRI reviewed by a radiologist.'],
@@ -134,7 +137,7 @@ function patientFacingCopy(assessment, interpretation) {
     if (state === 'no_pattern_detected') {
       return {
         ...interpretation,
-        main_finding: 'No Tumor Detected',
+        main_finding: 'No Tumor Pattern Detected',
         leading_pattern: null,
         what_it_means: 'This slice did not flag one of the tumor types checked, but a single image cannot rule out a tumor or another brain condition.',
         what_to_do_next: ['Discuss the complete scan with a radiologist.'],
@@ -152,9 +155,9 @@ function patientFacingCopy(assessment, interpretation) {
       state: state === 'screening_finding' ? 'uncertain' : state,
       main_finding: 'Inconclusive MRI Result',
       leading_pattern: incompleteLeadingPattern,
-      what_it_means: incompleteLeadingPattern
+      what_it_means: incompleteLeadingPattern && segStatus === 'available' && segPixels === null
         ? `The image check flagged a possible ${incompleteLeadingPattern} finding, but the saved region details are incomplete. This result cannot confirm or rule out a tumor.`
-        : reason,
+        : state === 'uncertain' ? interpretation.what_it_means || reason : reason,
       what_to_do_next: ['Ask a radiologist to review the full scan.'],
       important_note: null,
     }
@@ -304,10 +307,7 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
     const segmentation = assessment?.segmentation || result.segmentation || {}
     const segStatus = String(segmentation.status || '').toLowerCase()
     const segPixelsRaw = segmentation.mask_pixel_count
-    const segPixels =
-      segPixelsRaw != null && segPixelsRaw !== '' && Number.isFinite(Number(segPixelsRaw))
-        ? Number(segPixelsRaw)
-        : null
+    const segPixels = maskPixelCount(segPixelsRaw)
     const hasNonEmptySegEvidence =
       segPixels !== null && segPixels > 0
 
@@ -670,7 +670,8 @@ export function isUncertainOrConflictedState(state) {
 export function getAssessmentSummaryText(item) {
   const interpretation = resolvePatientInterpretation(item, { summaryMode: true })
   if (String(item?.module || item?.assessment_type || '').toLowerCase() === 'brain' && interpretation.leading_pattern) {
-    return `${interpretation.main_finding} · Tumor Type: ${interpretation.leading_pattern}`
+    const label = interpretation.state === 'screening_finding' ? 'Tumor Type' : 'Classifier Result'
+    return `${interpretation.main_finding} · ${label}: ${interpretation.leading_pattern}`
   }
   return interpretation.main_finding
 }

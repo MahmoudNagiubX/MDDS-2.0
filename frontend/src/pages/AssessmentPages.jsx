@@ -1160,7 +1160,7 @@ function ResultsPage({ assessmentId }) {
 
           <h2 className="result-finding-title">{interpretation.main_finding}</h2>
           {interpretation.leading_pattern && (
-            <p className="result-leading-pattern">Tumor Type: <strong>{interpretation.leading_pattern}</strong></p>
+            <p className="result-leading-pattern">{interpretation.state === 'screening_finding' ? 'Tumor Type:' : 'Classifier Result:'} <strong>{interpretation.leading_pattern}</strong></p>
           )}
 
           <div className="result-copy-section">

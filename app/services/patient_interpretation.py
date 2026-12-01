@@ -60,10 +60,12 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
     segmentation_status = segmentation.get("status")
     mask_pixels = segmentation.get("mask_pixel_count")
     try:
+        count = float(mask_pixels) if mask_pixels is not None and not isinstance(mask_pixels, bool) else -1.0
+        valid_count = count >= 0 and count.is_integer()
         empty_mask = segmentation_status == "empty_mask" or (
-            segmentation_status == "available" and mask_pixels is not None and int(mask_pixels) == 0
+            segmentation_status == "available" and valid_count and count == 0
         )
-        nonempty_mask = segmentation_status == "available" and mask_pixels is not None and int(mask_pixels) > 0
+        nonempty_mask = segmentation_status == "available" and valid_count and count > 0
     except (TypeError, ValueError, OverflowError):
         empty_mask = segmentation_status == "empty_mask"
         nonempty_mask = False
@@ -91,6 +93,7 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
             _inconclusive_finding("brain"),
             "The available image checks do not support a reliable conclusion.",
             next_step,
+            leading_pattern=category,
         )
 
     checks_conflict = state == "disagreement" or (
@@ -108,16 +111,23 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
             detail = "The image classification and region check gave conflicting signals."
         return _summary(
             "disagreement",
-            _inconclusive_finding("brain"),
+            "Inconclusive — MRI Checks Disagree" if empty_mask or nonempty_mask else _inconclusive_finding("brain"),
             f"{detail} The automated checks do not confirm or rule out a tumor.",
             next_step,
             leading_pattern=category,
         )
 
     if predicted == "no_tumor":
+        if segmentation_status == "available" and not (empty_mask or nonempty_mask):
+            return _summary(
+                "uncertain",
+                _inconclusive_finding("brain"),
+                "The saved region details are missing or invalid, so the checks cannot be compared.",
+                next_step,
+            )
         return _summary(
             "no_pattern_detected",
-            "No Tumor Detected",
+            "No Tumor Pattern Detected",
             "This slice did not flag one of the tumor types checked, but a single image cannot rule out a tumor or another brain condition.",
             next_step,
         )
@@ -125,7 +135,7 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
     if predicted in _BRAIN_CATEGORIES and segmentation_status == "available" and nonempty_mask:
         return _summary(
             "screening_finding",
-            "Tumor Detected",
+            f"Tumor Pattern Detected — {category}",
             f"The MRI checks flagged a possible {category} finding on this slice; this does not confirm a tumor.",
             next_step,
             note="This screening result is not a confirmed diagnosis.",
@@ -133,7 +143,7 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
         )
 
     meaning = "The saved image output does not support a reliable patient-facing summary."
-    if predicted in _BRAIN_CATEGORIES and segmentation_status == "available" and mask_pixels is None:
+    if predicted in _BRAIN_CATEGORIES and segmentation_status == "available":
         meaning = "The classification flagged a possible " + category + " finding, but the saved region details are incomplete. This result cannot confirm or rule out a tumor."
     return _summary(
         "uncertain",

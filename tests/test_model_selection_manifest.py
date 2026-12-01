@@ -4,6 +4,10 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
+from app.core.managers.selected_model_manager import SelectedModelManager
+
 
 def test_model_selection_manifest_contains_five_verified_model_entries():
     manifest_path = Path(__file__).resolve().parents[1] / "configs" / "model_selection_manifest.json"
@@ -44,3 +48,22 @@ def test_model_selection_manifest_contains_five_verified_model_entries():
         assert entry["test_metrics"]
         assert entry["inference_smoke"]["artifact_loaded"] is True
         assert entry["inference_smoke"]["artifact_sha256_verified"] is True
+
+
+def test_mri_runtime_rejects_missing_selected_checkpoint(monkeypatch, tmp_path):
+    monkeypatch.setenv("MDDS_SELECTED_MODEL_DIR", str(tmp_path))
+    with pytest.raises(RuntimeError, match="artifact is missing"):
+        SelectedModelManager().get_torch_model("brain_efficientnet_b2")
+
+
+def test_mri_runtime_rejects_checkpoint_with_swapped_labels(monkeypatch, tmp_path):
+    import torch
+
+    manager = SelectedModelManager()
+    monkeypatch.setattr(manager, "_verify_artifact", lambda _model_id: tmp_path / "classifier.pt")
+    monkeypatch.setattr(torch, "load", lambda *_args, **_kwargs: {
+        "architecture": "EfficientNet-B2",
+        "class_mapping": {"0": "meningioma", "1": "glioma", "2": "no_tumor", "3": "pituitary"},
+    })
+    with pytest.raises(RuntimeError, match="Class mapping mismatch"):
+        manager.get_torch_model("brain_efficientnet_b2")

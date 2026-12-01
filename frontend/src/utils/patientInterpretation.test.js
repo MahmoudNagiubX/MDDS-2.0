@@ -43,7 +43,7 @@ describe('patient-facing assessment wording', () => {
       },
     })
 
-    expect(interpretation.main_finding).toBe('Tumor Detected')
+    expect(interpretation.main_finding).toBe('Tumor Pattern Detected — ' + category)
     expect(interpretation.leading_pattern).toBe(category)
   })
 
@@ -58,10 +58,10 @@ describe('patient-facing assessment wording', () => {
     const interpretation = resolvePatientInterpretation(assessment)
 
     expect(interpretation.state).toBe('disagreement')
-    expect(interpretation.main_finding).toBe('Inconclusive MRI Result')
+    expect(interpretation.main_finding).toBe('Inconclusive — MRI Checks Disagree')
     expect(interpretation.leading_pattern).toBe('Pituitary Tumor')
     expect(getAssessmentSummaryText(assessment)).toBe(
-      'Inconclusive MRI Result · Tumor Type: Pituitary Tumor',
+      'Inconclusive — MRI Checks Disagree · Classifier Result: Pituitary Tumor',
     )
   })
 
@@ -74,7 +74,7 @@ describe('patient-facing assessment wording', () => {
       },
     })
 
-    expect(interpretation.main_finding).toBe('No Tumor Detected')
+    expect(interpretation.main_finding).toBe('No Tumor Pattern Detected')
     expect(interpretation.leading_pattern).toBeNull()
   })
 })

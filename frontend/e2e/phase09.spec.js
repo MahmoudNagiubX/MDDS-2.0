@@ -384,7 +384,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.locator('.viewer-header .result-meta-line')).not.toContainText(/EfficientNet|ResNet34/i)
   await expect(page.locator('.inspector-summary-card .inspector-finding')).toBeVisible()
   await expect(page.locator('.inspector-summary-card .inspector-finding')).toHaveText(
-    /^(Tumor Detected|No Tumor Detected|Inconclusive MRI Result)$/,
+    /^(Tumor Pattern Detected — (?:Glioma|Meningioma|Pituitary Tumor)|No Tumor Pattern Detected|Inconclusive MRI Result|Inconclusive — MRI Checks Disagree)$/,
   )
   await expect(page.getByRole('heading', { name: 'What this means' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'What to do next' })).toBeVisible()
@@ -437,7 +437,7 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByRole('heading', { name: 'Assessment result', exact: true })).toBeVisible()
   await expect(page.locator('.result-finding-card .result-finding-title')).toBeVisible()
   await expect(page.locator('.result-finding-card .result-finding-title')).toHaveText(
-    /^(Tumor Detected|No Tumor Detected|Inconclusive MRI Result)$/,
+    /^(Tumor Pattern Detected — (?:Glioma|Meningioma|Pituitary Tumor)|No Tumor Pattern Detected|Inconclusive MRI Result|Inconclusive — MRI Checks Disagree)$/,
   )
   await expect(page.locator('.brain-assets-panel')).toBeVisible()
   await expect(page.getByText(/Technical details|What moved the model score|Feature contributions/i)).toHaveCount(0)
@@ -472,8 +472,8 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
     }),
   )
   await page.goto(`/results/${disagreementFixtureId}`)
-  await expect(page.getByRole('heading', { name: 'Inconclusive MRI Result' })).toBeVisible()
-  await expect(page.getByText('Tumor Type: Pituitary Tumor')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Inconclusive — MRI Checks Disagree' })).toBeVisible()
+  await expect(page.getByText('Classifier Result: Pituitary Tumor')).toBeVisible()
   await expect(page.getByText(/no matching region was highlighted/i)).toBeVisible()
   await expect(page.getByText('0.972')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('mri-disagreement-ui-fixture.png'), fullPage: true })
@@ -520,6 +520,26 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   const ctxLink = page.getByRole('link', { name: 'Context: On' })
   await expect(ctxLink).toBeVisible()
   await expect(ctxLink).toHaveAttribute('href', '/profile?tab=privacy')
+  for (const [message, question] of [
+    ['i feel too ill', 'What symptom is bothering you most right now?'],
+    ['i have a headache', 'How long have you had this symptom?'],
+    ['since yesterday', 'How much is it affecting what you can do today?'],
+  ]) {
+    const delivered = page.waitForResponse((response) =>
+      response.url().endsWith('/api/assistant/chat') && response.request().method() === 'POST')
+    await page.getByRole('textbox', { name: 'Your question' }).fill(message)
+    await page.getByRole('button', { name: 'Send message' }).click()
+    const response = await delivered
+    expect(response.status()).toBe(200)
+    const answer = await response.json()
+    expect(answer.response_type).toBe('clarification_required')
+    expect(answer.clarifying_questions).toEqual([question])
+    await expect(page.locator('.assistant-response').last()).toContainText(question)
+  }
+  await page.locator('.assistant-response').last().scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('assistant-symptom-follow-up.png'), fullPage: true })
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+
   async function askAssistant(question, expectedId, screenshot) {
     const delivered = page.waitForResponse((response) =>
       response.url().endsWith('/api/assistant/chat') && response.request().method() === 'POST')

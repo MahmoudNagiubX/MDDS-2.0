@@ -351,7 +351,7 @@ describe('Milestone 2 workspace views and components', () => {
       return Promise.reject(new Error(`Unexpected GET ${path}`))
     })
     renderWithProviders(<DashboardPage />)
-    await waitFor(() => expect(screen.getByText(/Inconclusive MRI Result · Tumor Type: Glioma/)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/Inconclusive(?: MRI Result| — MRI Checks Disagree) · Classifier Result: Glioma/)).toBeInTheDocument())
     expect(screen.queryByText(/0\.62/)).toBeNull()
     expect(screen.queryByText(/0\.62/)).toBeNull()
   })

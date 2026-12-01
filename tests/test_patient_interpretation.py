@@ -47,7 +47,7 @@ def test_mri_high_score_and_empty_mask_are_inconclusive():
         },
     })
     assert interpretation["state"] == "disagreement"
-    assert interpretation["main_finding"] == "Inconclusive MRI Result"
+    assert interpretation["main_finding"] == "Inconclusive — MRI Checks Disagree"
     assert "image classification flagged" in interpretation["what_it_means"].lower()
     assert "no matching region was highlighted" in interpretation["what_it_means"].lower()
     assert "0.972" not in str(interpretation)
@@ -107,7 +107,7 @@ def test_mri_no_tumor_category_is_not_presented_as_exclusion():
         "result": {"predicted_class": "no_tumor", "segmentation": {"status": "not_run_no_tumor_class"}},
     })
     assert interpretation["state"] == "no_pattern_detected"
-    assert interpretation["main_finding"] == "No Tumor Detected"
+    assert interpretation["main_finding"] == "No Tumor Pattern Detected"
     assert "cannot rule out" in interpretation["what_it_means"]
 
 
@@ -121,7 +121,7 @@ def test_brain_positive_result_explains_class_and_limits_overlay_claim():
         },
     })
     assert interpretation["state"] == "screening_finding"
-    assert interpretation["main_finding"] == "Tumor Detected"
+    assert interpretation["main_finding"] == "Tumor Pattern Detected — Glioma"
     assert interpretation["leading_pattern"] == "Glioma"
     assert "does not confirm" in interpretation["what_it_means"].lower()
     assert len(interpretation["what_to_do_next"]) == 1
@@ -143,7 +143,7 @@ def test_brain_positive_labels_keep_the_model_category_dynamic():
             }
         )
         assert interpretation["state"] == "screening_finding"
-        assert interpretation["main_finding"] == "Tumor Detected"
+        assert interpretation["main_finding"] == f"Tumor Pattern Detected — {category}"
         assert interpretation["leading_pattern"] == category
 
 
@@ -151,3 +151,16 @@ def test_unknown_assessment_output_fails_closed():
     interpretation = patient_interpretation({"module": "kidney", "result": {"classification": "unexpected"}})
     assert interpretation["state"] == "uncertain"
     assert interpretation["main_finding"] == "Inconclusive Kidney Result"
+
+
+def test_mri_invalid_mask_count_cannot_support_positive_finding():
+    for count in (None, True, -10, 2.5, "NaN"):
+        interpretation = patient_interpretation({
+            "module": "brain",
+            "result": {
+                "predicted_class": "meningioma",
+                "segmentation": {"status": "available", "mask_pixel_count": count},
+            },
+        })
+        assert interpretation["state"] == "uncertain"
+        assert interpretation["leading_pattern"] == "Meningioma"

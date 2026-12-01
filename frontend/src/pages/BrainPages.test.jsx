@@ -241,7 +241,7 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.queryByTestId('heartbeat-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-background')).toBeNull()
-    const findingHeading = screen.getByRole('heading', { name: 'Tumor Detected' })
+    const findingHeading = screen.getByRole('heading', { name: /Tumor Pattern Detected/ })
     expect(findingHeading).toBeInTheDocument()
     expect(screen.getByText('Glioma')).toBeInTheDocument()
     expect(screen.getByText(/MRI checks flagged a possible Glioma finding/i)).toBeInTheDocument()
@@ -380,7 +380,7 @@ describe('BrainPages (Milestone 4)', () => {
 
     const { unmount } = renderBrainRoute('/assessments/brain/brain-disagree/viewer')
 
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.queryByText('0.512')).toBeNull()
     expect(screen.queryByText('0.402')).toBeNull()
     expect(screen.queryByText('Model score')).toBeNull()
@@ -415,7 +415,7 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: emptyMaskAssessment })
     const { unmount: unmountEmpty } = renderBrainRoute('/assessments/brain/brain-empty-mask/viewer')
 
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.getByText('Inconclusive')).toBeInTheDocument()
     expect(screen.getByText('Pituitary Tumor')).toBeInTheDocument()
     expect(screen.getByText(/no matching region was highlighted/i)).toBeInTheDocument()
@@ -437,7 +437,7 @@ describe('BrainPages (Milestone 4)', () => {
     })
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: incompleteMaskAssessment })
     renderBrainRoute('/assessments/brain/brain-incomplete-mask/viewer')
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.getByText('Pituitary Tumor')).toBeInTheDocument()
     expect(screen.getByText(/saved region details are incomplete/i)).toBeInTheDocument()
     expect(screen.queryByText('0.972')).toBeNull()
@@ -466,7 +466,7 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: poorQualityAssessment })
     const { unmount: unmountPoor } = renderBrainRoute('/assessments/brain/brain-poor-quality/viewer')
 
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.getByText('Inconclusive')).toBeInTheDocument()
     expect(screen.queryByText(/no tumor pattern/i)).toBeNull()
     expect(screen.queryByText(/glioma/i)).toBeNull()
@@ -498,7 +498,7 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: mismatchAssessment })
     renderBrainRoute('/assessments/brain/brain-mismatch/viewer')
 
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.getByText('Inconclusive')).toBeInTheDocument()
     expect(screen.getByText('Meningioma')).toBeInTheDocument()
     expect(screen.queryByText('0.810')).toBeNull()
@@ -535,7 +535,7 @@ describe('BrainPages (Milestone 4)', () => {
     })
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: belowThresholdAssessment })
     renderBrainRoute('/assessments/brain/brain-below-threshold/viewer')
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.queryByText('0.950')).toBeNull()
     expect(screen.queryByText('Model score')).toBeNull()
   })

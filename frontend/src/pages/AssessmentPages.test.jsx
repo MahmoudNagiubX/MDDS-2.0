@@ -855,7 +855,7 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     renderAssessment('/results/brain-mismatch')
 
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.queryByText(/No tumor pattern/i)).toBeNull()
     expect(screen.queryByText('0.800')).toBeNull()
     expect(screen.queryByText('Model score')).toBeNull()
@@ -885,7 +885,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     renderAssessment('/results/brain-1')
 
     await screen.findByRole('heading', { name: 'Assessment result' })
-    expect(screen.getByRole('heading', { name: 'No Tumor Detected' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'No Tumor Pattern Detected' })).toBeInTheDocument()
     expect(screen.getByText('Available image views')).toBeInTheDocument()
     expect(screen.getAllByText('Available')).toHaveLength(2)
     expect(screen.getByText('No region highlighted')).toBeInTheDocument()
@@ -1098,7 +1098,7 @@ describe('AssessmentPages (Milestone 3)', () => {
 
     unmount()
     renderAssessment('/results/pi-brain-disagree')
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.getByText('Inconclusive')).toBeInTheDocument()
     expect(screen.queryByText('Mixed signals cannot rule a finding in or out.')).toBeNull()
     expect(screen.getByText('Glioma')).toBeInTheDocument()
@@ -1180,7 +1180,7 @@ describe('AssessmentPages (Milestone 3)', () => {
     })
 
     renderAssessment('/results/pi-override')
-    await screen.findByRole('heading', { name: 'Inconclusive MRI Result' })
+    await screen.findByRole('heading', { name: /Inconclusive(?: MRI Result| — MRI Checks Disagree)/ })
     expect(screen.getByText('Inconclusive')).toBeInTheDocument()
     expect(screen.getByText('Ask a radiologist to review the full scan.')).toBeInTheDocument()
     expect(screen.queryByText(/No tumor pattern/i)).toBeNull()
