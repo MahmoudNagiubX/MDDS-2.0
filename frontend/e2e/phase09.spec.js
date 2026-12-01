@@ -141,6 +141,9 @@ async function downloadPdf(page, nameFragment, testInfo) {
 
 async function verifyResultResponsive(page, testInfo, screenName) {
   const viewports = [
+    { width: 1920, height: 1080 },
+    { width: 1640, height: 924 },
+    { width: 1366, height: 768 },
     { width: 1280, height: 800 },
     { width: 1024, height: 768 },
     { width: 768, height: 900 },
@@ -148,6 +151,7 @@ async function verifyResultResponsive(page, testInfo, screenName) {
   ]
   for (const viewport of viewports) {
     await page.setViewportSize(viewport)
+    await page.waitForTimeout(260)
     if (viewport.width <= 920) {
       await expect(page.locator('.shell-main')).toHaveCSS('margin-left', '0px')
       await expect(page.locator('.sidebar')).toBeHidden()
@@ -181,6 +185,7 @@ async function verifyResultResponsive(page, testInfo, screenName) {
     ).toBeLessThanOrEqual(widths.viewport + 1)
   }
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.waitForTimeout(260)
 }
 
 test('authenticated patient can use the real assessment and workspace APIs', async ({ page }, testInfo) => {
@@ -213,6 +218,55 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   // Save synthetic context consent; saved consent is authoritative in the assistant.
   await page.goto('/profile')
   await page.getByRole('tab', { name: 'Privacy' }).click()
+  for (const viewport of [
+    { width: 1920, height: 1080 },
+    { width: 1640, height: 924 },
+    { width: 1366, height: 768 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport)
+    // Let the shared shell finish its responsive margin transition before measuring geometry.
+    await page.waitForTimeout(260)
+    await expect(page.locator('.profile-page')).toBeVisible()
+    const geometry = await page.evaluate(() => {
+      const main = document.querySelector('.shell-main').getBoundingClientRect()
+      const content = document.querySelector('.workspace-content').getBoundingClientRect()
+      const profile = document.querySelector('.profile-page').getBoundingClientRect()
+      const topbar = document.querySelector('.topbar').getBoundingClientRect()
+      const actions = document.querySelector('.topbar-actions').getBoundingClientRect()
+      return {
+        mainCenter: main.left + main.width / 2,
+        contentWidth: content.width,
+        profileCenter: profile.left + profile.width / 2,
+        profileWidth: profile.width,
+        documentWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        clientWidth: document.documentElement.clientWidth,
+        topbar: { left: topbar.left, right: topbar.right, width: topbar.width },
+        actions: { left: actions.left, right: actions.right, width: actions.width },
+        overflowing: Array.from(document.querySelectorAll('body *'))
+          .map((element) => {
+            const rect = element.getBoundingClientRect()
+            return {
+              selector: `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${
+                typeof element.className === 'string' && element.className.trim()
+                  ? `.${element.className.trim().replace(/\s+/g, '.')}`
+                  : ''
+              }`,
+              left: Math.round(rect.left),
+              right: Math.round(rect.right),
+            }
+          })
+          .filter((element) => element.right > window.innerWidth + 1 || element.left < -1)
+          .slice(0, 8),
+      }
+    })
+    expect(Math.abs(geometry.profileCenter - geometry.mainCenter)).toBeLessThanOrEqual(2)
+    expect(geometry.documentWidth, JSON.stringify(geometry)).toBeLessThanOrEqual(viewport.width + 1)
+    expect(geometry.profileWidth).toBeGreaterThan(viewport.width <= 500 ? 330 : viewport.width * 0.68)
+    await page.screenshot({ path: testInfo.outputPath(`profile-${viewport.width}.png`), fullPage: true })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.getByLabel('Allow relevant profile context').check()
   await page.getByRole('button', { name: /Save profile/ }).click()
   await expect(page.getByText('Your profile has been updated.')).toBeVisible()
@@ -324,6 +378,9 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.getByRole('heading', { name: 'What to do next' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Technical details/i })).toHaveCount(0)
   await expect(page.getByText(/Mask threshold|Model ID/i)).toHaveCount(0)
+  await expect(page.locator('.viewer-dimension-badge')).toHaveCount(0)
+  await expect(page.getByText(/2D slice visual check|cannot measure size, grade, or stage/i)).toHaveCount(0)
+  await expect(page.getByText(/Highlighted areas are visual aids only and do not confirm a tumor/i)).toHaveCount(0)
   await expect(page.getByTestId('neural-background')).toHaveCount(0)
   await expect(page.locator('.viewer-image')).toBeVisible()
   const brainId = page.url().split('/').at(-2)
@@ -348,6 +405,18 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
     await page.mouse.move(box.x + box.width / 2 + 18, box.y + box.height / 2 + 12)
     await page.mouse.up()
   }
+  await page.evaluate(() => window.scrollTo(0, 0))
+  const mriShellGeometry = await page.evaluate(() => {
+    const sidebar = document.querySelector('.sidebar').getBoundingClientRect()
+    const main = document.querySelector('.shell-main').getBoundingClientRect()
+    return {
+      sidebarRight: sidebar.right,
+      mainLeft: main.left,
+      sidebarWidth: sidebar.width,
+      collapsed: document.querySelector('.app-shell').classList.contains('is-collapsed'),
+    }
+  })
+  expect(Math.abs(mriShellGeometry.sidebarRight - mriShellGeometry.mainLeft), JSON.stringify(mriShellGeometry)).toBeLessThanOrEqual(2)
   await page.screenshot({ path: testInfo.outputPath('mri-viewer.png'), fullPage: true })
   await verifyResultResponsive(page, testInfo, 'mri-viewer')
   await downloadPdf(page, 'brain', testInfo)
@@ -357,6 +426,43 @@ test('authenticated patient can use the real assessment and workspace APIs', asy
   await expect(page.locator('.result-finding-card .result-finding-title')).toBeVisible()
   await expect(page.locator('.brain-assets-panel')).toBeVisible()
   await expect(page.getByText(/Technical details|What moved the model score|Feature contributions/i)).toHaveCount(0)
+
+  // Browser-only visual regression fixture for classifier/segmentation disagreement.
+  // The real inference flow above remains untouched and continues to use the model API.
+  const disagreementFixtureId = 'visual-mri-disagreement-fixture'
+  await page.route(`**/api/assessments/${disagreementFixtureId}`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        assessment: {
+          id: disagreementFixtureId,
+          module: 'brain',
+          status: 'complete',
+          created_at: '2026-12-01T12:00:00+00:00',
+          result: {
+            predicted_class: 'pituitary',
+            classification: 'pattern_suggestive',
+            model_score: 0.972,
+            calibrated: false,
+            class_scores: { pituitary: 0.972, glioma: 0.012, meningioma: 0.01, no_tumor: 0.006 },
+            reliability: { state: 'disagreement' },
+            segmentation: { status: 'empty_mask', mask_pixel_count: 0 },
+          },
+          segmentation: { status: 'empty_mask', mask_pixel_count: 0 },
+          inputs: {},
+          assets: [],
+        },
+      }),
+    }),
+  )
+  await page.goto(`/results/${disagreementFixtureId}`)
+  await expect(page.getByRole('heading', { name: 'Inconclusive result' })).toBeVisible()
+  await expect(page.getByText('Leading pattern: Pituitary tumor')).toBeVisible()
+  await expect(page.getByText(/no matching region was highlighted/i)).toBeVisible()
+  await expect(page.getByText('0.972')).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('mri-disagreement-ui-fixture.png'), fullPage: true })
+  await page.unroute(`**/api/assessments/${disagreementFixtureId}`)
 
   await page.goto('/history')
   await expect(page.getByText('4 saved')).toBeVisible()
