@@ -31,6 +31,13 @@ DAILYMED_LABEL_URL = "https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid={
 MAX_RESPONSE_BYTES = 2_000_000
 MAX_SEARCH_RESULTS = 3
 MAX_LABEL_CANDIDATES = 3
+DIABETES_GENERAL_HEALTH_LABELS = {
+    1: "Excellent",
+    2: "Very good",
+    3: "Good",
+    4: "Fair",
+    5: "Poor",
+}
 
 
 class _ExternalNotFound(Exception):
@@ -581,7 +588,7 @@ class MedicalTools:
             },
             "kidney": {
                 "bp": "Blood pressure", "bgr": "Blood glucose", "bu": "Blood urea", "sc": "Serum creatinine",
-                "hemo": "Hemoglobin", "pcv": "Packed cell volume", "al": "Urine albumin category",
+                "hemo": "Hemoglobin", "pcv": "Packed cell volume",
                 "sg": "Urine specific gravity", "rbc": "Red blood cells in urine", "sod": "Sodium",
             },
         }
@@ -589,6 +596,20 @@ class MedicalTools:
         for key, label in labels.get(module, {}).items():
             value = inputs.get(key)
             if value is not None and not isinstance(value, (dict, list)):
+                if module == "diabetes" and key == "GenHlth":
+                    if isinstance(value, bool):
+                        continue
+                    try:
+                        health_code = float(value)
+                    except (TypeError, ValueError):
+                        continue
+                    if not math.isfinite(health_code) or not health_code.is_integer():
+                        continue
+                    patient_label = DIABETES_GENERAL_HEALTH_LABELS.get(int(health_code))
+                    if patient_label is None:
+                        continue
+                    result[label] = patient_label
+                    continue
                 result[label] = _safe_context_value(value) if isinstance(value, str) else value
         if module == "brain":
             image = inputs.get("image")

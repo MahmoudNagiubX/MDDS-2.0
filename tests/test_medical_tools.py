@@ -365,3 +365,18 @@ def test_saved_assessment_context_uses_patient_interpretation_and_enforces_recor
     assert own_record["assessment_reference"]["id"] == own_id
     assert own_record["results"][0]["patient_interpretation"] == latest["results"][0]["patient_interpretation"]
     assert other_record == {"status": "no_results", "results": []}
+
+
+def test_patient_context_translates_diabetes_health_code_and_omits_unmapped_kidney_code():
+    diabetes = MedicalTools._assistant_relevant_inputs(
+        "diabetes", {"GenHlth": 3, "BMI": 27}
+    )
+    assert diabetes["Self-rated general health"] == "Good"
+    assert diabetes["Body mass index"] == 27
+
+    unknown_diabetes = MedicalTools._assistant_relevant_inputs("diabetes", {"GenHlth": 9})
+    assert "Self-rated general health" not in unknown_diabetes
+
+    kidney = MedicalTools._assistant_relevant_inputs("kidney", {"al": 0, "sc": 1.2})
+    assert "Urine albumin category" not in kidney
+    assert kidney["Serum creatinine"] == 1.2
