@@ -626,7 +626,9 @@ class MedicalTools:
             "id": assessment.get("id"),
             "assessment_type": assessment.get("module"),
             "assessment_date": str(assessment.get("created_at") or "")[:80],
-            "patient_interpretation": assessment.get("patient_interpretation") or patient_interpretation(assessment),
+            # Re-derive this from the stored model output so an old serialized
+            # summary cannot override current MRI disagreement handling.
+            "patient_interpretation": patient_interpretation(assessment),
             "relevant_recorded_information": cls._assistant_relevant_inputs(
                 str(assessment.get("module") or ""), assessment.get("inputs")
             ),

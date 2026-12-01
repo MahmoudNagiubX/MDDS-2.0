@@ -138,7 +138,7 @@ def test_normal_conversation_returns_a_validated_structured_response():
         ]
     )
 
-    response = agent.respond(17, "What does blood pressure mean?")
+    response = agent.respond(17, "I have a general health question.")
 
     assert response.summary == "Evidence-based explanation."
     assert response.clarifying_questions == ["What is your main concern?"]
@@ -236,7 +236,7 @@ def test_unknown_tool_and_extra_arguments_are_rejected_without_execution():
         handlers={"search_medical_knowledge": lambda **kwargs: executed.append(kwargs)},
     )
 
-    response = agent.respond(17, "What is blood pressure?")
+    response = agent.respond(17, "I have a general health question.")
 
     assert executed == []
     assert response.tools_used == []
@@ -488,6 +488,53 @@ def test_assessment_question_uses_consent_gated_canonical_interpretation_without
     assert response.assessment_reference.module == "kidney"
 
 
+def test_understand_my_mri_starter_retrieves_and_explains_classifier_segmentation_disagreement(monkeypatch):
+    from app.services.patient_workspace_service import PatientWorkspaceService
+
+    monkeypatch.setattr(PatientWorkspaceService, "assistant_consent_enabled", lambda _self, user_id: user_id == 17)
+    assessment_id = "3a66cc65-c2f0-4c5d-b21a-5b8b2afec369"
+
+    class AssessmentTools(FakeTools):
+        def get_assessment_results(self, user_id, *, module=None, assessment_id=None, limit=5):
+            assert user_id == 17
+            assert module == "brain"
+            assert assessment_id is None
+            assert limit == 10
+            return {
+                "status": "available",
+                "results": [{
+                    "id": assessment_id or "3a66cc65-c2f0-4c5d-b21a-5b8b2afec369",
+                    "assessment_type": "brain",
+                    "assessment_date": "2026-11-30T10:00:00+00:00",
+                    "patient_interpretation": {
+                        "state": "disagreement",
+                        "main_finding": "Inconclusive result",
+                        "leading_pattern": "Pituitary tumor",
+                        "what_it_means": "The classifier flagged a possible pituitary tumor pattern, but no matching region was highlighted. The automated checks do not confirm or rule out a tumor.",
+                        "what_to_do_next": ["Have the full MRI reviewed by a radiologist."],
+                        "important_note": None,
+                    },
+                    "segmentation_status": "empty_mask",
+                    "relevant_recorded_information": {},
+                }],
+                "assessment_reference": {
+                    "id": assessment_id or "3a66cc65-c2f0-4c5d-b21a-5b8b2afec369",
+                    "module": "brain",
+                    "created_at": "2026-11-30T10:00:00+00:00",
+                },
+            }
+
+    agent = MedicalAgent(client=None, tools=AssessmentTools(), db=MemoryDB())
+    response = agent.respond(17, "Understand my MRI result", use_patient_context=True)
+
+    assert response.response_type == "assessment_explanation"
+    assert response.summary == "Inconclusive result"
+    assert response.key_points[0] == "Leading pattern: Pituitary tumor."
+    assert "no matching region was highlighted" in response.key_points[1].lower()
+    assert "report" not in response.summary.lower()
+    assert response.assessment_reference.id == assessment_id
+
+
 def test_client_conversation_history_is_only_used_when_both_context_consents_are_enabled(monkeypatch):
     from app.services.patient_workspace_service import PatientWorkspaceService
 
@@ -617,5 +664,33 @@ def test_direct_definition_retrieves_evidence_even_without_provider_tool_call():
     )
     response = agent.respond(17, "What is hypertension?")
     assert response.status == "success"
+    assert response.tools_used == ["search_medical_knowledge"]
+    assert [item.url for item in response.sources] == [source["url"]]
+
+
+def test_natural_medical_fact_question_retrieves_evidence_before_generation():
+    source = {
+        "id": "medlineplus-blood-pressure",
+        "title": "High Blood Pressure",
+        "url": "https://medlineplus.gov/highbloodpressure.html",
+        "provider": "MedlinePlus",
+        "retrieved_at": "2026-01-01T00:00:00+00:00",
+    }
+    searches = []
+
+    def lookup(search_terms):
+        searches.append(search_terms)
+        return {"status": "ok", "sources": [source]}
+
+    agent, _, _ = make_agent(
+        [completion(content="draft"), completion(content=payload(source_ids=[source["id"]]))],
+        handlers={"search_medical_knowledge": lookup},
+    )
+    response = agent.respond(
+        17,
+        "What does high blood pressure usually mean? Please answer briefly.",
+    )
+    assert response.status == "success"
+    assert searches == ["high blood pressure"]
     assert response.tools_used == ["search_medical_knowledge"]
     assert [item.url for item in response.sources] == [source["url"]]
