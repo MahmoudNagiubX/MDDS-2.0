@@ -87,7 +87,7 @@ _MEDICAL_DOMAIN = re.compile(
     r"breath\w*|chest|heart|cardiac|blood pressure|hypertension|hypotension|stroke|brain|mri|tumou?r|cancer|kidney|renal|"
     r"diabetes|prediabetes|glucose|insulin|cholesterol|pregnan\w*|vaccine|vaccination|infection|rash|"
     r"nausea|vomit\w*|dizz\w*|fatigue|mental health|anxiety|depression|nutrition|diet|"
-    r"radiolog\w*|scan|imaging|test result|my result|my assessment)\b",
+    r"radiolog\w*|scan|imaging|segmentation|test result|my result|my assessment)\b",
     re.I,
 )
 _COMMON_MEDICATION_NAMES = re.compile(
@@ -120,7 +120,7 @@ _ASSESSMENT_MODULE_PATTERNS = {
     "kidney": re.compile(r"\b(?:kidney|renal|ckd)\b", re.I),
     "brain": re.compile(r"\b(?:brain|mri|scan|tumou?r|glioma|meningioma|pituitary)\b", re.I),
 }
-_SHORT_FOLLOW_UP = re.compile(r"\b(?:what does that mean|why|how so|what next|and then|tell me more|can you explain that)\b", re.I)
+_SHORT_FOLLOW_UP = re.compile(r"\b(?:what does that mean|should i be worried|should i be concerned|why|how so|what next|and then|tell me more|can you explain that)\b", re.I)
 _LATEST_ASSESSMENT = re.compile(r"\b(?:latest|most recent|current|last)\b", re.I)
 
 

@@ -690,6 +690,7 @@ class MedicalAgent:
                 status="success",
             )
 
+        self._refresh_configuration()
         patient_context_enabled = self._patient_context_enabled(user_id, request_data)
 
         deterministic = screen_message(request_data.message)
@@ -730,8 +731,6 @@ class MedicalAgent:
                     persist_allowed=patient_context_enabled,
                 )
                 return response
-
-        self._refresh_configuration()
 
         try:
             self._get_client()
