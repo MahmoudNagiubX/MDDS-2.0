@@ -80,6 +80,48 @@ _ASSESSMENT_SCORE = re.compile(
     r"\b(?:model|ai)\s+(?:score|result|prediction|confidence)|\b(?:confidence|probability)\s+(?:score|is)\b",
     re.I,
 )
+_MEDICAL_DOMAIN = re.compile(
+    r"\b(?:health|medical|doctor|clinician|hospital|clinic|appointment|symptom|disease|illness|"
+    r"condition|diagnos\w*|treatment|screening|assessment|blood test|lab test|medication|medicine|"
+    r"drug|prescription|dosage|dose|side effect|interaction|allerg\w*|pain|fever|cough|headache|"
+    r"breath\w*|chest|heart|cardiac|blood pressure|stroke|brain|mri|tumou?r|cancer|kidney|renal|"
+    r"diabetes|glucose|insulin|cholesterol|pregnan\w*|vaccine|vaccination|infection|rash|"
+    r"nausea|vomit\w*|dizz\w*|fatigue|mental health|anxiety|depression|nutrition|diet|"
+    r"radiolog\w*|scan|imaging|test result|my result|my assessment)\b",
+    re.I,
+)
+_COMMON_MEDICATION_NAMES = re.compile(
+    r"\b(?:metformin|insulin|ibuprofen|acetaminophen|paracetamol|aspirin|atorvastatin|"
+    r"simvastatin|rosuvastatin|lisinopril|losartan|amlodipine|omeprazole|amoxicillin|"
+    r"warfarin|apixaban|levothyroxine|sertraline|albuterol|salbutamol|prednisone|"
+    r"semaglutide|tirzepatide|empagliflozin|dapagliflozin|sitagliptin|glipizide|"
+    r"hydrochlorothiazide|furosemide|metoprolol|propranolol|gabapentin|acetylcysteine)\b",
+    re.I,
+)
+_GREETING_ONLY = re.compile(
+    r"^(?:hi|hello|hey|good morning|good afternoon|good evening|thanks(?: for (?:explaining|helping))?|thank you(?: for (?:explaining|helping))?|ok|okay|great|bye|goodbye|how are you|who are you|what can you help me with)[.! ]*$",
+    re.I,
+)
+_UNRELATED_TASK = re.compile(
+    r"\b(?:python|javascript|programming|game|poem|song|movie|film|sports score|stock price|"
+    r"politics|homework|essay|story|joke|travel itinerary)\b|"
+    r"\b(?:write|build|debug|show me)\b.{0,50}\b(?:code|program|script|website|software app)\b",
+    re.I,
+)
+_ASSESSMENT_QUESTION = re.compile(
+    r"\b(?:my|latest|most recent|previous|earlier|this|that)\b.{0,60}\b(?:assessment|screening|result|report|mri|scan)\b|"
+    r"\b(?:assessment|screening|result|report|mri|scan)\b.{0,60}\b(?:my|mean|explain|why|what|show)\b|"
+    r"\b(?:what does|what did|what was|explain|interpret|why did)\b.{0,50}\b(?:my|this|that|latest|previous)\b.{0,50}\b(?:result|assessment|screening|report|mri|scan)\b",
+    re.I,
+)
+_ASSESSMENT_MODULE_PATTERNS = {
+    "cardiovascular": re.compile(r"\b(?:cardiovascular|heart|blood pressure|cardiac)\b", re.I),
+    "diabetes": re.compile(r"\b(?:diabetes|prediabetes|blood sugar|glucose)\b", re.I),
+    "kidney": re.compile(r"\b(?:kidney|renal|ckd)\b", re.I),
+    "brain": re.compile(r"\b(?:brain|mri|scan|tumou?r|glioma|meningioma|pituitary)\b", re.I),
+}
+_SHORT_FOLLOW_UP = re.compile(r"\b(?:what does that mean|why|how so|what next|and then|tell me more|can you explain that)\b", re.I)
+_LATEST_ASSESSMENT = re.compile(r"\b(?:latest|most recent|current|last)\b", re.I)
 
 
 def _clause_for_match(text: str, start: int, end: int) -> tuple[str, int, int]:
@@ -176,6 +218,48 @@ def screen_message(message: str) -> AssistantResponse | None:
         )
 
     return None
+
+
+def assessment_question(message: str, assessment_id: str | None = None) -> bool:
+    return bool(assessment_id or _ASSESSMENT_QUESTION.search(" ".join((message or "").split())))
+
+
+def assessment_module(message: str) -> str | None:
+    """Map common patient wording to an assessment module, or leave it ambiguous."""
+    text = " ".join((message or "").split())
+    matches = [module for module, pattern in _ASSESSMENT_MODULE_PATTERNS.items() if pattern.search(text)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def asks_for_latest_assessment(message: str) -> bool:
+    return bool(_LATEST_ASSESSMENT.search(message or ""))
+
+
+def medical_scope_response(message: str, conversation_history=()) -> AssistantResponse | None:
+    """Answer greetings and refuse off-domain work before any provider call."""
+    text = " ".join((message or "").split())
+    if _GREETING_ONLY.fullmatch(text):
+        return safe_response(
+            "Hello. I’m MDDS Medical Assistant. I can help with health questions, medications, and understanding your assessments.",
+            response_type="medical_information",
+            status="success",
+        )
+    if _UNRELATED_TASK.search(text):
+        return safe_response(
+            "I’m MDDS Medical Assistant. I can help with health information, medical assessments, medications, and healthcare questions.",
+            response_type="clarification_required",
+            status="success",
+        )
+    if _MEDICAL_DOMAIN.search(text) or _COMMON_MEDICATION_NAMES.search(text):
+        return None
+    prior_health_context = any(_MEDICAL_DOMAIN.search(str(turn.get("content", ""))) for turn in conversation_history if isinstance(turn, dict))
+    if prior_health_context and _SHORT_FOLLOW_UP.search(text):
+        return None
+    return safe_response(
+        "I’m MDDS Medical Assistant. I can help with health information, medical assessments, medications, and healthcare questions.",
+        response_type="clarification_required",
+        status="success",
+    )
 
 
 def has_unsafe_medication_instruction(response: AssistantResponse) -> bool:

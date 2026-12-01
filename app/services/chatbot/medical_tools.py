@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 import requests
 
 from app.core.managers.database_manager import db_manager
+from app.services.patient_interpretation import patient_interpretation
 from app.services.patient_workspace_service import PatientWorkspaceService
 
 
@@ -564,85 +565,134 @@ class MedicalTools:
             logger.info("Patient context retrieval unavailable; record details omitted from logs.")
             return {"status": "unavailable", "message": "Patient context could not be retrieved.", "context": {}}
 
-    def get_assessment_results(self, user_id: int) -> dict[str, Any]:
-        """Read recent owned model outputs without raw inputs, images, or new inference."""
-        limitations = {
-            "heart_disease": "Legacy cross-sectional screening output; not a diagnosis or calibrated future-risk estimate.",
-            "brain_tumor_multiclass": "Legacy MRI classifier output; not a diagnosis and not a radiologist interpretation.",
+    @staticmethod
+    def _assistant_relevant_inputs(module: str, inputs: Any) -> dict[str, Any]:
+        if not isinstance(inputs, dict):
+            return {}
+        labels = {
+            "cardiovascular": {
+                "age_years": "Age (years)", "ap_hi": "Systolic blood pressure", "ap_lo": "Diastolic blood pressure",
+                "bmi": "Body mass index", "cholesterol": "Cholesterol category", "gluc": "Glucose category",
+            },
+            "diabetes": {
+                "BMI": "Body mass index", "HighBP": "High blood pressure reported", "HighChol": "High cholesterol reported",
+                "GenHlth": "Self-rated general health", "PhysActivity": "Physical activity reported",
+                "Smoker": "Smoking history reported", "HeartDiseaseorAttack": "Heart disease history reported",
+            },
+            "kidney": {
+                "bp": "Blood pressure", "bgr": "Blood glucose", "bu": "Blood urea", "sc": "Serum creatinine",
+                "hemo": "Hemoglobin", "pcv": "Packed cell volume", "al": "Urine albumin category",
+                "sg": "Urine specific gravity", "rbc": "Red blood cells in urine", "sod": "Sodium",
+            },
         }
+        result = {}
+        for key, label in labels.get(module, {}).items():
+            value = inputs.get(key)
+            if value is not None and not isinstance(value, (dict, list)):
+                result[label] = _safe_context_value(value) if isinstance(value, str) else value
+        if module == "brain":
+            image = inputs.get("image")
+            if isinstance(image, dict):
+                dimensions = [image.get("width"), image.get("height")]
+                if all(isinstance(value, int) and 0 < value <= 10000 for value in dimensions):
+                    result["Image dimensions"] = f"{dimensions[0]} × {dimensions[1]} pixels"
+        return result
+
+    @classmethod
+    def _assessment_context(cls, assessment: dict[str, Any]) -> dict[str, Any]:
+        result = assessment.get("result") if isinstance(assessment.get("result"), dict) else {}
+        return {
+            "id": assessment.get("id"),
+            "assessment_type": assessment.get("module"),
+            "assessment_date": str(assessment.get("created_at") or "")[:80],
+            "patient_interpretation": assessment.get("patient_interpretation") or patient_interpretation(assessment),
+            "relevant_recorded_information": cls._assistant_relevant_inputs(
+                str(assessment.get("module") or ""), assessment.get("inputs")
+            ),
+            "segmentation_status": (
+                result.get("segmentation", {}).get("status")
+                if isinstance(result.get("segmentation"), dict)
+                else None
+            ),
+        }
+
+    def get_assessment_results(
+        self,
+        user_id: int,
+        module: str | None = None,
+        assessment_id: str | None = None,
+        limit: int = 5,
+    ) -> dict[str, Any]:
+        """Read consented, user-owned patient interpretations, never model internals or image bytes."""
         try:
             workspace = PatientWorkspaceService(db=self.db)
             if not workspace.assistant_consent_enabled(user_id):
                 return {"status": "consent_required", "results": []}
-            rows = self.db.fetch_all(
-                """
-                SELECT assessment_id, module, model_id, model_version, result_json,
-                       explanation_json, limitations_json, created_at
-                FROM assessments
-                WHERE user_id = ?
-                ORDER BY created_at DESC, assessment_id DESC
-                LIMIT 10
-                """,
-                (user_id,),
-            )
-            results: list[dict[str, Any]] = []
-            for row in rows:
-                model_type = str(row["module"] or "unknown")[:80]
-                result = json.loads(row["result_json"])
-                explanation = json.loads(row["explanation_json"])
-                limitations_value = json.loads(row["limitations_json"])
-                score = result.get("model_score")
-                if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(float(score)):
-                    score = None
-                results.append(
-                    {
+            if module is not None and module not in {"cardiovascular", "diabetes", "kidney", "brain"}:
+                return {"status": "invalid_request", "results": []}
+            if assessment_id:
+                assessment = workspace.get_assessment(user_id, assessment_id)
+                if assessment is None or (module and assessment["module"] != module):
+                    return {"status": "no_results", "results": []}
+                context = self._assessment_context(assessment)
+                return {
+                    "status": "available",
+                    "results": [context],
+                    "assessment_reference": {
+                        "id": assessment["id"],
+                        "module": assessment["module"],
+                        "created_at": assessment["created_at"],
+                    },
+                }
+
+            listing = workspace.list_assessments(user_id, module=module, page=1, per_page=max(1, min(int(limit), 10)))
+            results = [self._assessment_context(item) for item in listing["items"]]
+            legacy_limits = {
+                "heart_disease": "Legacy cardiovascular screening output; it is not a diagnosis or a 10-year event estimate.",
+                "brain_tumor_multiclass": "Legacy MRI output; it is not a diagnosis or a radiologist's interpretation.",
+            }
+            legacy_modules = {
+                "cardiovascular": ("heart_disease", "cardiovascular"),
+                "diabetes": ("diabetes",),
+                "kidney": ("kidney", "ckd"),
+                "brain": ("brain_tumor_multiclass", "brain"),
+            }
+            if module is None or not results:
+                legacy_types = legacy_modules.get(module) if module else None
+                type_filter = " AND model_type IN (" + ", ".join("?" for _ in legacy_types) + ")" if legacy_types else ""
+                legacy_params = (user_id, *legacy_types) if legacy_types else (user_id,)
+                legacy = self.db.fetch_all(
+                    "SELECT model_type, prediction_result, created_at FROM prediction_logs "
+                    "WHERE user_id = ?" + type_filter + " ORDER BY created_at DESC, id DESC LIMIT 5",
+                    legacy_params,
+                )
+                for row in legacy:
+                    model_type = str(row["model_type"] or "unknown")[:80]
+                    results.append({
                         "assessment_type": model_type,
                         "assessment_date": str(row["created_at"] or "")[:80],
-                        "model_identifier": str(row["model_id"] or "unknown")[:100],
-                        "model_version": str(row["model_version"] or "unknown")[:120],
-                        "prediction_result": str(result.get("classification") or result.get("predicted_class") or "")[:160],
-                        "model_score": float(score) if score is not None else None,
-                        "decision_threshold": result.get("decision_threshold"),
-                        "calibrated": bool(result.get("calibrated", False)),
-                        "explanation": {
-                            "method": explanation.get("method") or explanation.get("kind"),
-                            "output_scale": explanation.get("output_scale"),
-                            "features": explanation.get("features", [])[:6] if isinstance(explanation.get("features", []), list) else [],
-                            "meaning": explanation.get("meaning"),
+                        "patient_interpretation": {
+                            "state": "uncertain",
+                            "main_finding": "A legacy screening result is available.",
+                            "what_it_means": legacy_limits.get(model_type, "This older result has limited context and cannot confirm a diagnosis."),
+                            "what_to_do_next": ["Discuss it with a healthcare professional if you have questions or concerns."],
+                            "important_note": None,
                         },
-                        "segmentation": {
-                            "status": result.get("segmentation", {}).get("status"),
-                            "image_pixel_fraction": result.get("segmentation", {}).get("image_pixel_fraction"),
-                            "meaning": result.get("segmentation", {}).get("meaning"),
-                        } if isinstance(result.get("segmentation"), dict) else None,
-                        "limitations": limitations_value if isinstance(limitations_value, list) else [str(limitations_value)],
-                    }
-                )
-            legacy = self.db.fetch_all(
-                """SELECT model_type, prediction_result, probability, created_at
-                FROM prediction_logs WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 10""",
-                (user_id,),
-            )
-            for row in legacy:
-                model_type = str(row["model_type"] or "unknown")[:80]
-                score = row["probability"]
-                results.append({
-                    "assessment_type": model_type,
-                    "assessment_date": str(row["created_at"] or "")[:80],
-                    "model_identifier": "legacy_unversioned",
-                    "model_version": "legacy_unversioned",
-                    "prediction_result": str(row["prediction_result"] or "")[:160],
-                    "model_score": float(score) if isinstance(score, (int, float)) and not isinstance(score, bool) and math.isfinite(float(score)) else None,
-                    "limitations": [limitations.get(model_type, "Legacy educational screening output; not a confirmed diagnosis.")],
-                })
+                        "relevant_recorded_information": {},
+                    })
             results.sort(key=lambda item: item.get("assessment_date", ""), reverse=True)
-            results = results[:5]
+            results = results[:max(1, min(int(limit), 10))]
             return {"status": "available" if results else "no_results", "results": results}
         except Exception:
             logger.info("Assessment history unavailable; record details omitted from logs.")
             return {"status": "unavailable", "results": []}
 
-    def build_tool_bundle(self, user_id: int, include_patient_context: bool) -> tuple[list[dict[str, Any]], dict[str, Callable[..., Any]]]:
+    def build_tool_bundle(
+        self,
+        user_id: int,
+        include_patient_context: bool,
+        current_assessment_id: str | None = None,
+    ) -> tuple[list[dict[str, Any]], dict[str, Callable[..., Any]]]:
         """Return only approved tools. Patient identity is bound by this server-side closure."""
         definitions = [
             {
@@ -691,12 +741,26 @@ class MedicalTools:
                         "type": "function",
                         "function": {
                             "name": "get_assessment_results",
-                            "description": "Read recent screening results owned by the authenticated user. Use only when relevant and consent was explicitly provided. Never treat a score as a diagnosis. No patient identifier is accepted.",
-                            "parameters": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+                            "description": "List or read this authenticated user's saved assessments after consent. Use an assessment_id returned by a previous tool result to read that exact record; use module to filter a history list. Never treat screening findings as a diagnosis. No user_id is accepted.",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {
+                                    "assessment_id": {"type": "string", "description": "A previously returned assessment ID, when reading one exact record."},
+                                    "module": {"type": "string", "enum": ["cardiovascular", "diabetes", "kidney", "brain"]},
+                                    "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+                                },
+                                "required": [],
+                                "additionalProperties": False,
+                            },
                         },
                     },
                 ]
             )
             handlers["get_patient_context"] = lambda: self.get_patient_context(user_id)
-            handlers["get_assessment_results"] = lambda: self.get_assessment_results(user_id)
+            handlers["get_assessment_results"] = lambda **arguments: self.get_assessment_results(
+                user_id,
+                module=arguments.get("module"),
+                assessment_id=arguments.get("assessment_id") or current_assessment_id,
+                limit=arguments.get("limit", 5),
+            )
         return definitions, handlers

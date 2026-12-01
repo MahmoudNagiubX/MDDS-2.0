@@ -419,6 +419,8 @@ def assistant_chat_api():
         user_id,
         assistant_request.message,
         use_patient_context=assistant_request.use_patient_context,
+        assessment_id=assistant_request.assessment_id,
+        conversation_history=assistant_request.conversation_history,
     )
     payload = response.model_dump(mode="json")
     if response.status == "service_unavailable":

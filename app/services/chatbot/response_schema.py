@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from typing import Literal, Mapping, Sequence
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, field_validator
 
 
 class StrictModel(BaseModel):
@@ -14,6 +15,35 @@ class StrictModel(BaseModel):
 class AssistantRequest(StrictModel):
     message: str = Field(min_length=1, max_length=4000)
     use_patient_context: StrictBool = False
+    assessment_id: str | None = Field(default=None, max_length=36)
+    conversation_history: list[dict[StrictStr, StrictStr]] = Field(default_factory=list, max_length=6)
+
+    @field_validator("assessment_id")
+    @classmethod
+    def valid_assessment_id(cls, value):
+        if value is None or value == "":
+            return None
+        try:
+            return str(UUID(value))
+        except (ValueError, TypeError, AttributeError) as error:
+            raise ValueError("assessment_id must be a UUID.") from error
+
+    @field_validator("conversation_history")
+    @classmethod
+    def safe_conversation_history(cls, value):
+        if len(value) > 6:
+            raise ValueError("conversation_history may contain at most six turns.")
+        cleaned = []
+        for turn in value:
+            if not isinstance(turn, dict) or set(turn) != {"role", "content"}:
+                raise ValueError("Each conversation history item must contain role and content.")
+            if turn["role"] not in {"user", "assistant"} or not isinstance(turn["content"], str):
+                raise ValueError("Conversation history roles and content are invalid.")
+            content = turn["content"].strip()
+            if not content or len(content) > 1000:
+                raise ValueError("Conversation history content must be between 1 and 1,000 characters.")
+            cleaned.append({"role": turn["role"], "content": content})
+        return cleaned
 
 
 class MedicationInformation(StrictModel):
@@ -35,6 +65,12 @@ class AssistantSource(StrictModel):
     url: str
     provider: str
     retrieved_at: str
+
+
+class AssessmentReference(StrictModel):
+    id: str = Field(min_length=1, max_length=36)
+    module: Literal["cardiovascular", "diabetes", "kidney", "brain"]
+    created_at: str = Field(max_length=80)
 
 
 class AssistantResponsePayload(StrictModel):
@@ -99,6 +135,7 @@ class AssistantResponse(StrictModel):
     sources: list[AssistantSource] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
     tools_used: list[str] = Field(default_factory=list)
+    assessment_reference: AssessmentReference | None = None
 
 
 def response_from_payload(

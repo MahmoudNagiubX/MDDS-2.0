@@ -320,9 +320,48 @@ def test_assessment_results_are_scoped_to_the_trusted_user_id(app):
 
     result = tools.get_assessment_results(alice.id)
 
-    assert [item["prediction_result"] for item in result["results"]] == ["synthetic result A"]
+    assert [item["assessment_type"] for item in result["results"]] == ["heart_disease"]
+    assert result["results"][0]["patient_interpretation"]["state"] == "uncertain"
+    assert "synthetic result A" not in str(result)
+    assert "0.61" not in str(result)
     definitions, handlers = tools.build_tool_bundle(alice.id, include_patient_context=True)
     names = {item["function"]["name"] for item in definitions}
     assert "get_assessment_results" in names
     assert "patient_id" not in str(definitions)
     assert handlers["get_assessment_results"]() == result
+
+
+def test_saved_assessment_context_uses_patient_interpretation_and_enforces_record_ownership(app):
+    for name in ("assessment-owner-a", "assessment-owner-b"):
+        success, message = auth_service.register(f"{name}", f"{name}@example.test", "test-password")
+        assert success, message
+    owner = auth_service.login("assessment-owner-a@example.test", "test-password")[1]
+    other = auth_service.login("assessment-owner-b@example.test", "test-password")[1]
+    workspace = PatientWorkspaceService(db_manager)
+    workspace.update_profile(owner.id, {"assistant_context_consent": True})
+    workspace.update_profile(other.id, {"assistant_context_consent": True})
+    own_id = "c9fd7ae2-d20d-4bee-92db-88dcd5a4150a"
+    other_id = "c9fd7ae2-d20d-4bee-92db-88dcd5a4150b"
+    for user, assessment_id, score in ((owner, own_id, 0.83), (other, other_id, 0.17)):
+        workspace.create_assessment(user.id, {
+            "id": assessment_id,
+            "module": "kidney",
+            "model": {"id": "kidney_catboost", "version": "test"},
+            "inputs": {"sc": 1.4, "bp": 90},
+            "result": {"classification": "screen_positive", "model_score": score, "decision_threshold": 0.58},
+            "explanation": {"features": [{"name": "sc", "contribution": 0.5}]},
+        })
+
+    tools = MedicalTools(db=db_manager, http_session=FakeSession([]))
+    latest = tools.get_assessment_results(owner.id, module="kidney")
+    own_record = tools.get_assessment_results(owner.id, assessment_id=own_id)
+    other_record = tools.get_assessment_results(owner.id, assessment_id=other_id)
+
+    assert latest["status"] == "available"
+    assert latest["results"][0]["patient_interpretation"]["state"] == "screening_finding"
+    assert latest["results"][0]["relevant_recorded_information"]["Serum creatinine"] == 1.4
+    assert "model_score" not in str(latest)
+    assert "contribution" not in str(latest)
+    assert own_record["assessment_reference"]["id"] == own_id
+    assert own_record["results"][0]["patient_interpretation"] == latest["results"][0]["patient_interpretation"]
+    assert other_record == {"status": "no_results", "results": []}

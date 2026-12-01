@@ -15,7 +15,7 @@ from app.core.managers.selected_model_manager import selected_model_manager
 from app.models.user.user import User
 from app.services.authentication.auth_service import auth_service
 from app.services.patient_workspace_service import patient_workspace_service
-from app.services.prediction.brain_assessment_service import brain_assessment_service
+from app.services.prediction.brain_assessment_service import MRIInputError, brain_assessment_service
 from app.services.prediction.selected_assessment_service import selected_assessment_service
 from app.services.report.report_service import report_service
 
@@ -252,6 +252,8 @@ def assessment_brain():
     image_bytes = uploaded.read(7 * 1024 * 1024 + 1)
     try:
         analysis = brain_assessment_service.analyze(image_bytes)
+    except MRIInputError as error:
+        return jsonify({"error": {"code": "unsupported_upload", "message": str(error), "state": error.state}}), 415
     except ValueError as error:
         return _error("unsupported_upload", str(error), 415)
     except RuntimeError:

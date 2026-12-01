@@ -45,8 +45,15 @@ def test_chat_endpoint_uses_only_session_user_and_returns_structured_contract(cl
     user = authenticate(client)
     calls = []
 
-    def respond(user_id, message, *, use_patient_context=False):
-        calls.append((user_id, message, use_patient_context))
+    def respond(
+        user_id,
+        message,
+        *,
+        use_patient_context=False,
+        assessment_id=None,
+        conversation_history=None,
+    ):
+        calls.append((user_id, message, use_patient_context, assessment_id, conversation_history))
         return safe_response(
             "Please share what you would like to know.",
             response_type="clarification_required",
@@ -57,11 +64,28 @@ def test_chat_endpoint_uses_only_session_user_and_returns_structured_contract(cl
     monkeypatch.setattr("app.routes.medical_agent.respond", respond)
     response = client.post(
         "/api/assistant/chat",
-        json={"message": "Help me understand this symptom.", "use_patient_context": True},
+        json={
+            "message": "Help me understand this symptom.",
+            "use_patient_context": True,
+            "assessment_id": "c9fd7ae2-d20d-4bee-92db-88dcd5a4150a",
+            "conversation_history": [
+                {"role": "user", "content": "I had a kidney screening."},
+                {"role": "assistant", "content": "I can explain a saved result."},
+            ],
+        },
     )
 
     assert response.status_code == 200
-    assert calls == [(user.id, "Help me understand this symptom.", True)]
+    assert calls == [(
+        user.id,
+        "Help me understand this symptom.",
+        True,
+        "c9fd7ae2-d20d-4bee-92db-88dcd5a4150a",
+        [
+            {"role": "user", "content": "I had a kidney screening."},
+            {"role": "assistant", "content": "I can explain a saved result."},
+        ],
+    )]
     assert response.get_json()["response_type"] == "clarification_required"
     assert response.get_json()["clarifying_questions"]
     assert "sources" in response.get_json()
