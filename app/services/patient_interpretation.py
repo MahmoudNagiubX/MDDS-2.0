@@ -1,12 +1,41 @@
-"""Plain-language interpretations shared by result APIs, reports, and assistant tools.
+"""Concise patient-facing interpretations shared by APIs, reports, and assistant tools.
 
-These messages describe the selected model's screening output only. They do not
-turn a screening label into a diagnosis or interpret raw scores as clinical risk.
+These statements describe the selected model's screening output only. They do
+not turn a screening label into a diagnosis or interpret raw scores as clinical
+risk.
 """
 
 from __future__ import annotations
 
 from typing import Any, Mapping
+
+
+_BRAIN_CATEGORIES = {
+    "glioma": "Glioma",
+    "meningioma": "Meningioma",
+    "pituitary": "Pituitary tumor",
+}
+
+
+def _summary(
+    state: str,
+    finding: str,
+    meaning: str,
+    next_step: str,
+    *,
+    note: str | None = None,
+    leading_pattern: str | None = None,
+) -> dict[str, Any]:
+    summary: dict[str, Any] = {
+        "state": state,
+        "main_finding": finding,
+        "what_it_means": meaning,
+        "what_to_do_next": [next_step],
+        "important_note": note,
+    }
+    if leading_pattern:
+        summary["leading_pattern"] = leading_pattern
+    return summary
 
 
 def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
@@ -18,85 +47,92 @@ def _brain_interpretation(result: Mapping[str, Any]) -> dict[str, Any]:
     segmentation = result.get("segmentation")
     segmentation = segmentation if isinstance(segmentation, Mapping) else {}
     segmentation_status = segmentation.get("status")
-    category = {"glioma": "Glioma", "meningioma": "Meningioma", "pituitary": "Pituitary tumor"}.get(
-        predicted
-    )
+    mask_pixels = segmentation.get("mask_pixel_count")
+    try:
+        empty_mask = segmentation_status == "empty_mask" or (
+            segmentation_status == "available" and mask_pixels is not None and int(mask_pixels) == 0
+        )
+        nonempty_mask = segmentation_status == "available" and mask_pixels is not None and int(mask_pixels) > 0
+    except (TypeError, ValueError, OverflowError):
+        empty_mask = segmentation_status == "empty_mask"
+        nonempty_mask = False
+
+    category = _BRAIN_CATEGORIES.get(predicted or "")
+    next_step = "Have the full MRI reviewed by a radiologist."
 
     if state == "unsupported":
-        return {
-            "state": "unsupported",
-            "main_finding": "This image is outside the supported input checks.",
-            "what_it_means": "This check cannot reliably assess this type of image.",
-            "what_to_do_next": ["Use a supported 2D brain MRI slice or ask a radiologist to review the scan."],
-            "important_note": None,
-        }
-    if state == "poor_quality":
-        return {
-            "state": "poor_quality",
-            "main_finding": "The image quality was not sufficient for a reliable review.",
-            "what_it_means": "This check could not assess the image reliably.",
-            "what_to_do_next": ["Use a clearer supported MRI image or ask a radiologist to review the scan."],
-            "important_note": None,
-        }
-    if state == "uncertain":
-        return {
-            "state": "uncertain",
-            "main_finding": "This MRI image could not be interpreted reliably.",
-            "what_it_means": "The image result is too uncertain to summarize as a finding.",
-            "what_to_do_next": ["Have the MRI reviewed by a radiologist."],
-            "important_note": "This image check is not a diagnosis.",
-        }
-    if state == "disagreement" or (
-        state is None
-        and predicted in {"glioma", "meningioma", "pituitary"}
-        and segmentation_status != "available"
-    ):
-        empty_mask = segmentation_status == "empty_mask"
-        explanation = (
-            "The classifier flagged a pattern, but segmentation did not highlight a region."
-            if empty_mask
-            else "The classifier flagged a pattern, but a segmentation result was unavailable."
+        return _summary(
+            "unsupported",
+            "Inconclusive result",
+            "This image did not meet the checks needed for a reliable brain MRI review.",
+            "Use a supported brain MRI image or ask a radiologist to review the scan.",
         )
-        return {
-            "state": "disagreement",
-            "leading_pattern": category,
-            "main_finding": "The image result is inconclusive.",
-            "what_it_means": explanation + " This result cannot confirm or rule out a tumor.",
-            "what_to_do_next": ["Have the MRI reviewed by a radiologist."],
-            "important_note": "An empty highlighted region does not rule out a tumor." if empty_mask else None,
-        }
+    if state == "poor_quality":
+        return _summary(
+            "poor_quality",
+            "Inconclusive result",
+            "The image quality was too limited for a reliable review.",
+            "Use a clearer MRI image or ask a radiologist to review the scan.",
+        )
+    if state == "uncertain":
+        return _summary(
+            "uncertain",
+            "Inconclusive result",
+            "The available image checks do not support a reliable conclusion.",
+            next_step,
+        )
+
+    checks_conflict = state == "disagreement" or (
+        predicted in _BRAIN_CATEGORIES and empty_mask
+    ) or (predicted == "no_tumor" and nonempty_mask)
+    if checks_conflict:
+        if predicted in _BRAIN_CATEGORIES:
+            if empty_mask:
+                detail = f"The image classification flagged a possible {category.lower()} pattern, but no matching region was highlighted."
+            elif nonempty_mask:
+                detail = f"The image classification flagged a possible {category.lower()} pattern, but the highlighted region gave a conflicting signal."
+            else:
+                detail = f"The image classification flagged a possible {category.lower()} pattern, but the region check was unavailable."
+        else:
+            detail = "The image classification and region check gave conflicting signals."
+        return _summary(
+            "disagreement",
+            "Inconclusive result",
+            f"{detail} The automated checks do not confirm or rule out a tumor.",
+            next_step,
+            leading_pattern=category,
+        )
+
     if predicted == "no_tumor":
-        return {
-            "state": "no_pattern_detected",
-            "main_finding": "The image check did not flag one of the tumor patterns it looks for.",
-            "what_it_means": "A clear result on this one image does not rule out a tumor or another brain condition. A radiologist should review the full MRI.",
-            "what_to_do_next": ["Follow the radiologist's interpretation, especially if you have symptoms or concerns."],
-            "important_note": None,
-        }
-    if predicted in {"glioma", "meningioma", "pituitary"} and segmentation_status == "available":
-        findings = {
-            "glioma": "The image check flagged a pattern associated with glioma, a type of brain tumor.",
-            "meningioma": "The image check flagged a pattern associated with meningioma, a growth that can develop around the brain.",
-            "pituitary": "The image check flagged a pattern associated with a tumor near the pituitary gland.",
-        }
-        return {
-            "state": "screening_finding",
-            "main_finding": findings[predicted],
-            "what_it_means": "A separate image check also highlighted a region. This does not confirm that a tumor is present; a radiologist needs to review the full scan.",
-            "what_to_do_next": ["Have the MRI and highlighted region reviewed by a radiologist."],
-            "important_note": "The highlighted region is a model output, not a confirmed tumor boundary.",
-        }
-    return {
-        "state": "uncertain",
-        "main_finding": "This MRI image could not be interpreted reliably.",
-        "what_it_means": "The stored image output does not meet the conditions for a patient-facing summary.",
-        "what_to_do_next": ["Have the MRI reviewed by a radiologist."],
-        "important_note": None,
-    }
+        return _summary(
+            "no_pattern_detected",
+            "No tumor-like pattern detected",
+            "This single 2D slice did not flag the tumor patterns checked; it does not rule out a tumor or another brain condition.",
+            next_step,
+        )
+
+    if predicted in _BRAIN_CATEGORIES and segmentation_status == "available" and nonempty_mask:
+        return _summary(
+            "screening_finding",
+            f"{category}-like pattern detected",
+            "This image check and highlighted region support the pattern on one slice, but this does not confirm a tumor.",
+            next_step,
+        )
+
+    meaning = "The saved image output does not support a reliable patient-facing summary."
+    if predicted in _BRAIN_CATEGORIES and segmentation_status == "available" and mask_pixels is None:
+        meaning = "The classification flagged a possible " + category.lower() + " pattern, but the saved region details are incomplete. This result cannot confirm or rule out a tumor."
+    return _summary(
+        "uncertain",
+        "Inconclusive result",
+        meaning,
+        next_step,
+        leading_pattern=category if predicted in _BRAIN_CATEGORIES else None,
+    )
 
 
 def patient_interpretation(assessment: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the same bounded, concise patient interpretation for any assessment."""
+    """Return a short, model-specific summary without exposing technical scores."""
     module = assessment.get("module")
     result = assessment.get("result")
     result = result if isinstance(result, Mapping) else {}
@@ -107,65 +143,65 @@ def patient_interpretation(assessment: Mapping[str, Any]) -> dict[str, Any]:
     positive = result.get("classification") == "screen_positive"
     negative = result.get("classification") == "screen_negative"
     if not (positive or negative):
-        return {
-            "state": "uncertain",
-            "main_finding": "A reliable summary is not available for this assessment.",
-            "what_it_means": "The saved output does not match a supported result category.",
-            "what_to_do_next": ["Review the assessment with a healthcare professional."],
-            "important_note": None,
-        }
+        return _summary(
+            "uncertain",
+            "Inconclusive result",
+            "This saved output cannot be matched to a supported result category.",
+            "Review the assessment with a healthcare professional.",
+        )
 
-    interpretation_keys = {
-        "cardiovascular": ("cardiovascular", "cardiovascular"),
-        "diabetes": ("diabetes-related", "diabetes"),
-        "kidney": ("kidney-health", "chronic kidney disease"),
+    messages = {
+        "cardiovascular": {
+            True: (
+                "Heart screening signal detected",
+                "Some entered details matched a pattern this screen flags for review; it does not estimate long-term risk.",
+                "Review your blood pressure and cholesterol with a healthcare professional.",
+            ),
+            False: (
+                "No heart screening signal detected",
+                "This screen did not flag a pattern in the details provided; it cannot rule out heart or blood-vessel conditions.",
+                "Discuss your routine heart-health checks with a healthcare professional.",
+            ),
+        },
+        "diabetes": {
+            True: (
+                "Diabetes screening signal detected",
+                "Your survey answers matched a pattern linked with diabetes or prediabetes; blood testing is needed to evaluate it.",
+                "Ask a healthcare professional about blood-sugar testing.",
+            ),
+            False: (
+                "No diabetes screening signal detected",
+                "Your answers did not flag a pattern; this survey cannot rule out diabetes or prediabetes.",
+                "Follow routine screening advice from a healthcare professional.",
+            ),
+        },
+        "kidney": {
+            True: (
+                "Kidney screening signal detected",
+                "The entered information matched a pattern flagged for review; this screen does not measure kidney function or establish kidney disease.",
+                "Review recent blood and urine tests with a healthcare professional.",
+            ),
+            False: (
+                "No kidney screening signal detected",
+                "This screen did not flag a pattern in the entered details; it cannot rule out kidney disease.",
+                "Continue routine kidney checks if your clinician recommends them.",
+            ),
+        },
     }
-    model_name, explanation_key = interpretation_keys.get(str(module), (None, None))
-    if model_name is None:
-        return {
-            "state": "uncertain",
-            "main_finding": "A reliable summary is not available for this assessment.",
-            "what_it_means": "The saved output does not match a supported assessment type.",
-            "what_to_do_next": ["Review the assessment with a healthcare professional."],
-            "important_note": None,
-        }
+    selected = messages.get(str(module))
+    if selected is None:
+        return _summary(
+            "uncertain",
+            "Inconclusive result",
+            "This saved output cannot be matched to a supported assessment type.",
+            "Review the assessment with a healthcare professional.",
+        )
 
-    if positive:
-        explanations = {
-            "cardiovascular": "Some of the heart-health details you entered matched a pattern flagged for review. This check does not diagnose heart disease or estimate your 10-year risk.",
-            "diabetes": "Your answers flagged a pattern linked with diabetes or prediabetes. This survey cannot tell whether you have either condition; blood tests are used to evaluate them.",
-            "chronic kidney disease": "The kidney-health details you entered matched a pattern flagged for review. This check does not diagnose kidney disease or estimate kidney function or stage.",
-        }
-        next_steps = {
-            "cardiovascular": ["Discuss your recorded blood pressure and cholesterol readings with a healthcare professional."],
-            "diabetes": ["Ask a healthcare professional whether confirmatory blood tests are appropriate."],
-            "chronic kidney disease": ["Ask a healthcare professional whether standard kidney tests are appropriate."],
-        }
-        return {
-            "state": "screening_finding",
-            "main_finding": {
-                "cardiovascular": "A heart-health pattern was flagged for review.",
-                "diabetes": "Your answers flagged a diabetes-related pattern.",
-                "kidney": "A kidney-health pattern was flagged for review.",
-            }[str(module)],
-            "what_it_means": explanations[explanation_key],
-            "what_to_do_next": next_steps[explanation_key],
-            "important_note": None,
-        }
-
-    explanations = {
-        "cardiovascular": "This check did not flag a heart-health pattern. It cannot rule out heart or blood-vessel conditions.",
-        "diabetes": "Your answers did not flag a diabetes-related pattern. This result cannot rule out diabetes or prediabetes.",
-        "chronic kidney disease": "This check did not flag a kidney-health pattern. It cannot rule out kidney disease.",
-    }
-    return {
-        "state": "no_pattern_detected",
-        "main_finding": {
-            "cardiovascular": "This check did not flag a heart-health pattern.",
-            "diabetes": "Your answers did not flag a diabetes-related pattern.",
-            "kidney": "This check did not flag a kidney-health pattern.",
-        }[str(module)],
-        "what_it_means": explanations[explanation_key],
-        "what_to_do_next": ["Continue routine care and discuss any symptoms or concerns with a healthcare professional."],
-        "important_note": None,
-    }
+    finding, meaning, next_step = selected[positive]
+    return _summary(
+        "screening_finding" if positive else "no_pattern_detected",
+        finding,
+        meaning,
+        next_step,
+        note="A screening result is not a diagnosis.",
+    )

@@ -241,10 +241,9 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.queryByTestId('heartbeat-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-atmosphere')).toBeNull()
     expect(screen.queryByTestId('neural-background')).toBeNull()
-    const findingHeading = screen.getByRole('heading', { name: 'Possible glioma-like pattern noted on this MRI slice' })
+    const findingHeading = screen.getByRole('heading', { name: 'Glioma-like pattern detected' })
     expect(findingHeading).toBeInTheDocument()
-    expect(screen.getByText(/brain support cells/i)).toBeInTheDocument()
-    expect(screen.getByText(/Any highlighted overlay is a visual aid only and must not be treated as confirming a tumor/i)).toBeInTheDocument()
+    expect(screen.getByText(/image check found a pattern that needs specialist review/i)).toBeInTheDocument()
     expect(screen.queryByText('0.942')).toBeNull()
     expect(screen.queryByText(/not a clinical probability/i)).toBeNull()
     expect(screen.queryByRole('button', { name: /Technical details/i })).toBeNull()
@@ -258,9 +257,10 @@ describe('BrainPages (Milestone 4)', () => {
     expect(screen.queryByText('phase05-run')).toBeNull()
     expect(screen.queryByText(/Mask threshold/i)).toBeNull()
     expect(screen.queryByText(/Model ID/i)).toBeNull()
-    expect(screen.getByText(/Highlighted areas are visual aids only and do not confirm a tumor/i)).toBeInTheDocument()
+    expect(screen.queryByText(/512 × 512 px/)).toBeNull()
+    expect(screen.getByText(/Segmentation and Mask show model-highlighted areas/i)).toBeInTheDocument()
     expect(screen.getByText(/do not outline a lesion/i)).toBeInTheDocument()
-    expect(screen.getByText('Have this MRI scan reviewed by a qualified radiologist and your doctor.')).toBeInTheDocument()
+    expect(screen.getByText('Have the full MRI reviewed by a radiologist.')).toBeInTheDocument()
     expect(screen.queryByText(/Not a clinical diagnosis/i)).toBeNull()
     expect(screen.getAllByRole('link', { name: 'Result summary' })).toHaveLength(1)
     expect(screen.queryByRole('button', { name: /Download active view/i })).toBeNull()
@@ -298,7 +298,7 @@ describe('BrainPages (Milestone 4)', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Grad-CAM overlay' }))
     expect(container.querySelector('.viewer-image-overlay')).toHaveAttribute('src', 'blob:private-gradcam_overlay')
     expect(container.querySelector('.cam-bar')).toBeNull()
-    expect(screen.getByText(/Model attention overlay \(Grad-CAM — visual aid only\)/i)).toBeInTheDocument()
+    expect(screen.getByText(/Image focus \(Grad-CAM visual aid\)/i)).toBeInTheDocument()
     fireEvent.change(screen.getByRole('slider', { name: 'Overlay opacity' }), { target: { value: '48' } })
     expect(container.querySelector('.viewer-image-overlay').style.opacity).toBe('0.48')
 
@@ -379,7 +379,7 @@ describe('BrainPages (Milestone 4)', () => {
 
     const { unmount } = renderBrainRoute('/assessments/brain/brain-disagree/viewer')
 
-    await screen.findByRole('heading', { name: 'Automated MRI checks did not agree' })
+    await screen.findByRole('heading', { name: 'Inconclusive result' })
     expect(screen.queryByText('0.512')).toBeNull()
     expect(screen.queryByText('0.402')).toBeNull()
     expect(screen.queryByText('Model score')).toBeNull()
@@ -414,14 +414,33 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: emptyMaskAssessment })
     const { unmount: unmountEmpty } = renderBrainRoute('/assessments/brain/brain-empty-mask/viewer')
 
-    await screen.findByRole('heading', { name: 'Automated MRI checks did not agree' })
-    expect(screen.getByText('Mixed signals')).toBeInTheDocument()
-    expect(screen.queryByText(/pituitary/i)).toBeNull()
-    expect(screen.getByText(/An empty highlight does not rule out disease/i)).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Inconclusive result' })
+    expect(screen.getByText('Inconclusive')).toBeInTheDocument()
+    expect(screen.getByText('Pituitary tumor')).toBeInTheDocument()
+    expect(screen.getByText(/no matching region was highlighted/i)).toBeInTheDocument()
     expect(screen.queryByText('0.780')).toBeNull()
     expect(screen.queryByText('Model score')).toBeNull()
 
     unmountEmpty()
+
+    // A stored asset alone cannot establish that an available mask is non-empty.
+    const incompleteMaskAssessment = makeBrainAssessment({
+      id: 'brain-incomplete-mask',
+      result: {
+        predicted_class: 'pituitary',
+        classification: 'pattern_suggestive',
+        model_score: 0.972,
+        class_scores: { pituitary: 0.972, glioma: 0.012, meningioma: 0.01, no_tumor: 0.006 },
+        segmentation: { status: 'available', threshold: 0.3 },
+      },
+    })
+    vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: incompleteMaskAssessment })
+    renderBrainRoute('/assessments/brain/brain-incomplete-mask/viewer')
+    await screen.findByRole('heading', { name: 'Inconclusive result' })
+    expect(screen.getByText('Pituitary tumor')).toBeInTheDocument()
+    expect(screen.getByText(/saved region details are incomplete/i)).toBeInTheDocument()
+    expect(screen.queryByText('0.972')).toBeNull()
+    cleanup()
 
     // Server patient_interpretation with poor_quality suppresses confident predicted tumor class
     // and never asserts a conflicting "no tumor pattern" callout even when raw predicted_class is no_tumor
@@ -446,13 +465,13 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: poorQualityAssessment })
     const { unmount: unmountPoor } = renderBrainRoute('/assessments/brain/brain-poor-quality/viewer')
 
-    await screen.findByRole('heading', { name: 'Uploaded image quality is not suitable for reliable review' })
-    expect(screen.getByText('Input quality issue')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Inconclusive result' })
+    expect(screen.getByText('Inconclusive')).toBeInTheDocument()
     expect(screen.queryByText(/no tumor pattern/i)).toBeNull()
     expect(screen.queryByText(/glioma/i)).toBeNull()
     expect(screen.queryByText('0.890')).toBeNull()
     expect(screen.queryByText('Model score')).toBeNull()
-    expect(screen.getByText(/could not produce a clear pattern/i)).toBeInTheDocument()
+    expect(screen.getByText(/image quality is too limited for a reliable review/i)).toBeInTheDocument()
 
     unmountPoor()
 
@@ -478,13 +497,13 @@ describe('BrainPages (Milestone 4)', () => {
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: mismatchAssessment })
     renderBrainRoute('/assessments/brain/brain-mismatch/viewer')
 
-    await screen.findByRole('heading', { name: 'MRI screening result is uncertain' })
-    expect(screen.getByText('Uncertain result')).toBeInTheDocument()
+    await screen.findByRole('heading', { name: 'Inconclusive result' })
+    expect(screen.getByText('Inconclusive')).toBeInTheDocument()
     expect(screen.queryByText(/meningioma/i)).toBeNull()
     expect(screen.queryByText('0.810')).toBeNull()
     expect(screen.queryByText('Model score')).toBeNull()
     expect(screen.getByText('Segmentation unavailable')).toBeInTheDocument()
-    expect(screen.getByText(/overlay dimensions did not match the original scan/i)).toBeInTheDocument()
+    expect(screen.getByText(/no segmentation overlay is available/i)).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Grad-CAM overlay' })).toBeDisabled()
 
     // Below selective acceptance threshold omits model score even with canonical interpretation
@@ -515,7 +534,7 @@ describe('BrainPages (Milestone 4)', () => {
     })
     vi.spyOn(clientModule.api, 'get').mockResolvedValue({ assessment: belowThresholdAssessment })
     renderBrainRoute('/assessments/brain/brain-below-threshold/viewer')
-    await screen.findByRole('heading', { name: 'This MRI image could not be interpreted reliably.' })
+    await screen.findByRole('heading', { name: 'Inconclusive result' })
     expect(screen.queryByText('0.950')).toBeNull()
     expect(screen.queryByText('Model score')).toBeNull()
   })

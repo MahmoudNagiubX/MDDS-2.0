@@ -776,8 +776,6 @@ function BrainViewer({ assessmentId }) {
     (activeView === 'segmentation_overlay' || activeView === 'mask') &&
     segmentation.mask_pixel_count === 0
 
-  const imgWidth = originalLoadedDims?.width || assessment.result?.image?.width || assetMap.original?.width || '—'
-  const imgHeight = originalLoadedDims?.height || assessment.result?.image?.height || assetMap.original?.height || '—'
   const canReset = zoom > ZOOM_MIN || pan.x !== 0 || pan.y !== 0
 
   return (
@@ -914,9 +912,6 @@ function BrainViewer({ assessmentId }) {
                   </span>
                 )}
                 <span className="viewer-image-badge">{activeTabMeta.accessibleLabel}</span>
-                <span className="viewer-dimension-badge tnum">
-                  {imgWidth} × {imgHeight} px
-                </span>
               </div>
             </div>
 
@@ -930,7 +925,7 @@ function BrainViewer({ assessmentId }) {
                   <div className="viewer-legend-row">
                     <span className="viewer-legend-item">
                       <i className="guide-chip guide-seg" aria-hidden="true" />
-                      Highlighted model region (visual aid only)
+                      Highlighted region (visual aid)
                     </span>
                     <label className="opacity-control">
                       <span>Overlay opacity</span>
@@ -952,7 +947,7 @@ function BrainViewer({ assessmentId }) {
                     </label>
                   </div>
                   <p className="viewer-footer-note">
-                    Automated highlight only — does not confirm a tumor or mark a verified boundary.
+                    Visual aid only; not a confirmed tumor boundary.
                   </p>
                 </div>
               )}
@@ -962,11 +957,11 @@ function BrainViewer({ assessmentId }) {
                   <div className="viewer-legend-row">
                     <span className="viewer-legend-item">
                       <i className="guide-chip guide-mask" aria-hidden="true" />
-                      Binary mask view (white shows highlighted model pixels)
+                      Mask view (white areas show the highlighted region)
                     </span>
                   </div>
                   <p className="viewer-footer-note">
-                    Aligned to submitted image dimensions. Visual aid only — does not confirm or rule out disease.
+                    Visual aid only; not a confirmed diagnosis.
                   </p>
                 </div>
               )}
@@ -976,7 +971,7 @@ function BrainViewer({ assessmentId }) {
                   <div className="viewer-legend-row">
                     <span className="viewer-legend-item">
                       <Flame size={15} className="guide-cam-icon" aria-hidden="true" />
-                      Model attention overlay (Grad-CAM — visual aid only)
+                      Image focus (Grad-CAM visual aid)
                     </span>
                     <label className="opacity-control">
                       <span>Overlay opacity</span>
@@ -998,7 +993,7 @@ function BrainViewer({ assessmentId }) {
                     </label>
                   </div>
                   <p className="viewer-footer-note">
-                    Shows areas that influenced the model — does not outline a lesion or confirm a tumor.
+                    Shows model focus, not a tumor outline.
                   </p>
                 </div>
               )}
@@ -1008,11 +1003,11 @@ function BrainViewer({ assessmentId }) {
                   <div className="viewer-legend-row">
                     <span className="viewer-legend-item">
                       <Flame size={15} className="guide-cam-icon" aria-hidden="true" />
-                      Model attention heatmap (Grad-CAM — visual aid only)
+                      Model focus (Grad-CAM visual aid)
                     </span>
                   </div>
                   <p className="viewer-footer-note">
-                    Visualizes model focus areas only — not a tumor outline or lesion boundary.
+                    Shows model focus, not a tumor outline.
                   </p>
                 </div>
               )}
@@ -1029,7 +1024,7 @@ function BrainViewer({ assessmentId }) {
 
             <h2 className="inspector-finding">{interpretation.main_finding}</h2>
             {interpretation.leading_pattern && (
-              <p className="result-leading-pattern">Leading classifier pattern: <strong>{interpretation.leading_pattern}</strong></p>
+              <p className="result-leading-pattern">Leading pattern: <strong>{interpretation.leading_pattern}</strong></p>
             )}
 
             <div className="inspector-copy-block">
@@ -1058,31 +1053,30 @@ function BrainViewer({ assessmentId }) {
           </Card>
 
           <Card className="inspector-card">
-            <div className="eyebrow">IMAGE VIEWS &amp; ACTIONS</div>
+            <div className="eyebrow">MRI VIEWS</div>
 
             {conflictOverlayHidden ? (
               <div className="inspector-body">
                 <strong>Overlay views hidden</strong>
                 <p className="notice-subcopy">
-                  Automated checks did not agree on this slice, so overlay views are disabled.
+                  Overlays are hidden because the checks disagree.
                 </p>
               </div>
             ) : isNoPatternState ? (
               <p className="inspector-body">
-                Region highlighting is not shown when no tumor pattern is detected.
+                No highlighted region was generated for this slice.
               </p>
             ) : isRestrictedState && segmentation.status === 'not_run_no_tumor_class' ? (
               <p className="inspector-body">
-                Overlay views are not shown for this scan because the automated check could not produce a clear pattern.
+                Overlays are unavailable for this result.
               </p>
             ) : tumorEmptyMask ? (
               <p className="inspector-body">
-                No region was highlighted by the automated overlay. An empty highlight does not rule out disease.
+                No region was highlighted.
               </p>
             ) : segmentationAvailable && !hasSegMismatch ? (
               <p className="inspector-body">
-                A highlighted overlay is available in the <strong>Segmentation</strong> and <strong>Mask</strong> tabs.
-                Highlighted areas are visual aids only and do not confirm a tumor.
+                Segmentation and Mask show model-highlighted areas.
               </p>
             ) : (
               <div className="unavailable-callout" role="status">
@@ -1091,8 +1085,8 @@ function BrainViewer({ assessmentId }) {
                   <strong>Segmentation unavailable</strong>
                   <p>
                     {hasSegMismatch
-                      ? 'Overlay dimensions did not match the original image, so the segmentation views are disabled.'
-                      : 'No region overlay was returned for this image, so the view is disabled.'}
+                      ? 'The overlay could not be aligned with this image.'
+                      : 'No segmentation overlay is available.'}
                   </p>
                 </div>
               </div>
@@ -1105,18 +1099,16 @@ function BrainViewer({ assessmentId }) {
                   <strong>Grad-CAM unavailable</strong>
                   <p>
                     {hasCamMismatch
-                      ? 'Grad-CAM dimensions did not match the original image, so the heatmap views are disabled.'
-                      : 'The attention view was not returned for this image, so Grad-CAM views are disabled.'}
+                      ? 'The heatmap could not be aligned with this image.'
+                      : 'No image-focus view is available.'}
                   </p>
                 </div>
               </div>
             ) : (
               <p className="inspector-caption">
-                Grad-CAM and Heatmap show where the image model focused — they do not outline a lesion.
+                Grad-CAM and Heatmap show image focus; they do not outline a lesion.
               </p>
             )}
-
-            <p className="inspector-caption">2D slice visual check only — cannot measure size, grade, or stage.</p>
 
             <div className="inspector-actions">
               <Button variant="primary" loading={reportBusy} onClick={downloadReport}>

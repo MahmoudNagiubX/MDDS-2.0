@@ -52,12 +52,12 @@ _INTERPRETATION_STATES = {
 _RESTRICTED_BRAIN_STATES = {"disagreement", "uncertain", "unsupported", "poor_quality"}
 
 _STATE_META = {
-    "screening_finding": ("SCREENING FINDING", _ACCENT_SOFT, _ACCENT_BORDER, _ACCENT_TEXT),
-    "no_pattern_detected": ("NO PATTERN DETECTED", _SUCCESS_SOFT, _SUCCESS_BORDER, _SUCCESS_TEXT),
-    "uncertain": ("UNCERTAIN RESULT", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
-    "disagreement": ("MIXED SIGNALS - NEEDS REVIEW", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
-    "unsupported": ("UNSUPPORTED INPUT", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
-    "poor_quality": ("INPUT QUALITY ISSUE", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
+    "screening_finding": ("FINDING DETECTED", _ACCENT_SOFT, _ACCENT_BORDER, _ACCENT_TEXT),
+    "no_pattern_detected": ("NO FINDING DETECTED", _SUCCESS_SOFT, _SUCCESS_BORDER, _SUCCESS_TEXT),
+    "uncertain": ("INCONCLUSIVE", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
+    "disagreement": ("INCONCLUSIVE", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
+    "unsupported": ("INCONCLUSIVE", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
+    "poor_quality": ("INCONCLUSIVE", _INDIGO_SOFT, _INDIGO_BORDER, _INDIGO),
 }
 
 _TECHNICAL_JARGON_RE = re.compile(
@@ -710,133 +710,69 @@ class ReportService:
 
     @staticmethod
     def _legacy_patient_interpretation(module: str, assessment: Dict[str, Any]) -> dict[str, Any]:
+        """Validate legacy stored outputs, then use the shared patient interpretation."""
+        from app.services.patient_interpretation import patient_interpretation
+
         status = str(assessment.get("status") or "complete").lower()
         result = assessment.get("result") or {}
         classification = str(result.get("classification") or "")
-        provided_steps = _clean_next_steps(result.get("next_steps") or assessment.get("next_steps"))
-        raw_reason = _clean_text(result.get("reason") or result.get("message"))
-        safe_reason = raw_reason if raw_reason and not _has_technical_jargon(raw_reason) else ""
 
         if status == "failed" or classification == "failed":
             return {
                 "state": "uncertain",
                 "main_finding": "Screening could not be completed",
-                "what_it_means": safe_reason or "This screening check did not finish, so no result summary is available.",
-                "what_to_do_next": provided_steps or [
-                    "Review your entered information or scan and try again.",
-                    "Contact a healthcare professional if you have health concerns or symptoms.",
-                ],
-                "important_note": "This screening tool does not provide a medical diagnosis.",
+                "what_it_means": "No result is available because this screening did not finish.",
+                "what_to_do_next": ["Review the entered information or scan and try again."],
+                "important_note": None,
             }
-
         if status == "indeterminate" or classification == "indeterminate":
             return {
                 "state": "uncertain",
-                "main_finding": "Screening result is uncertain",
-                "what_it_means": safe_reason or "The submitted information fell outside the range this screening check can summarize reliably.",
-                "what_to_do_next": provided_steps or [
-                    "Review your recorded information with a qualified healthcare professional."
-                ],
-                "important_note": "An uncertain screening result does not rule a condition in or out.",
+                "main_finding": "Inconclusive result",
+                "what_it_means": "The saved information does not support a reliable summary.",
+                "what_to_do_next": ["Review the recorded information with a healthcare professional."],
+                "important_note": None,
             }
 
         if module == "brain":
             predicted = str(result.get("predicted_class") or "")
             score = _unit_score(result.get("model_score"))
-            has_invalid_score = result.get("model_score") is not None and score is None
-            has_invalid_class_scores = result.get("class_scores") is not None and _validated_brain_scores(result) is None
-            if predicted not in _BRAIN_CLASS_LABELS or has_invalid_score or has_invalid_class_scores:
+            if (
+                predicted not in _BRAIN_CLASS_LABELS
+                or (result.get("model_score") is not None and score is None)
+                or (result.get("class_scores") is not None and _validated_brain_scores(result) is None)
+            ):
                 return {
                     "state": "uncertain",
-                    "main_finding": "MRI screening result is uncertain",
-                    "what_it_means": "This MRI record could not be summarized consistently. Please have the original scan reviewed directly by a specialist.",
-                    "what_to_do_next": provided_steps or [
-                        "Share the original MRI scan with a qualified radiologist or neurologist.",
-                        "Seek medical attention promptly if you have new or worsening symptoms.",
-                    ],
-                    "important_note": "Only a radiologist and your doctor can interpret a brain MRI scan.",
+                    "main_finding": "Inconclusive result",
+                    "what_it_means": "The saved MRI output could not be summarized consistently.",
+                    "what_to_do_next": ["Have the original scan reviewed by a radiologist."],
+                    "important_note": None,
                 }
 
-            seg = assessment.get("segmentation") or result.get("segmentation") or {}
-            seg_status = str(seg.get("status") or "").lower()
-            seg_pixels_raw = seg.get("mask_pixel_count")
-            seg_pixels = int(seg_pixels_raw) if seg_pixels_raw is not None and str(seg_pixels_raw).strip() != "" else None
-            has_seg_asset = any(
-                isinstance(asset, dict) and asset.get("asset_type") in {"segmentation_overlay", "mask"}
-                for asset in (assessment.get("assets") or [])
-            )
-            has_non_empty_seg_evidence = (
-                has_seg_asset
-                or (seg_pixels is not None and seg_pixels > 0)
-                or (seg_status == "available" and seg_pixels is None)
+            segmentation = assessment.get("segmentation") or result.get("segmentation") or {}
+            segmentation = segmentation if isinstance(segmentation, dict) else {}
+            seg_status = str(segmentation.get("status") or "").lower()
+            pixels_raw = segmentation.get("mask_pixel_count")
+            try:
+                seg_pixels = int(pixels_raw) if pixels_raw is not None and str(pixels_raw).strip() else None
+            except (TypeError, ValueError, OverflowError):
+                seg_pixels = None
+            has_region = (
+                seg_pixels is not None and seg_pixels > 0
             )
 
-            if predicted == "no_tumor":
-                if has_non_empty_seg_evidence:
-                    return {
-                        "state": "disagreement",
-                        "main_finding": "Automated MRI checks did not agree",
-                        "what_it_means": "Different automated checks on this MRI slice produced mixed signals, so a clear result cannot be stated.",
-                        "what_to_do_next": [
-                            "Have the original MRI scan reviewed directly by a qualified radiologist or neurologist.",
-                            "Do not rely on automated highlights or summaries to rule out a finding.",
-                        ],
-                        "important_note": "Only a specialist reviewing your full MRI study can resolve conflicting automated checks.",
-                    }
-                return {
-                    "state": "no_pattern_detected",
-                    "main_finding": _BRAIN_LEGACY_FINDINGS["no_tumor"],
-                    "what_it_means": "The automated check did not see one of the three specific tumor patterns it looks for in this single 2D slice. This cannot rule out a tumor or evaluate every brain condition.",
-                    "what_to_do_next": provided_steps or [
-                        "Have a qualified radiologist or neurologist review your complete MRI scan.",
-                        "Contact a doctor promptly if you have headaches, vision changes, seizures, or other symptoms.",
-                    ],
-                    "important_note": "No tumor pattern detected on this screening slice cannot rule out a tumor or other medical conditions.",
-                }
-
-            empty_mask = seg_status == "empty_mask" or (seg_status == "available" and seg_pixels == 0)
-            if empty_mask:
-                return {
-                    "state": "disagreement",
-                    "main_finding": "Automated MRI checks did not agree",
-                    "what_it_means": "The image classifier flagged a possible tumor-like pattern, but no matching region was highlighted on this slice. This result is inconclusive and cannot confirm or rule out a tumor.",
-                    "what_to_do_next": [
-                        "Have the original MRI scan reviewed directly by a qualified radiologist or neurologist.",
-                        "Do not rely on an empty highlight or automated label to rule a finding in or out.",
-                    ],
-                    "important_note": "An empty highlight or disagreement between automated checks cannot confirm or rule out a tumor.",
-                }
-
-            has_available_non_empty_overlay = (
-                seg_status == "available"
-                and ((seg_pixels is not None and seg_pixels > 0) or (seg_pixels is None and has_seg_asset))
-            )
-            if not has_available_non_empty_overlay:
-                return {
-                    "state": "uncertain",
-                    "main_finding": "MRI screening result is uncertain",
-                    "what_it_means": "The automated region overlay is unavailable or missing for this scan, so a single-slice classification check alone is inconclusive.",
-                    "what_to_do_next": [
-                        "Have the original MRI scan reviewed directly by a qualified radiologist or neurologist.",
-                        "Seek medical attention promptly if you notice new or worsening symptoms.",
-                    ],
-                    "important_note": "Without a supporting overlay, an automated MRI check is inconclusive and cannot confirm or rule out a tumor.",
-                }
-
-            pattern_phrase = _BRAIN_PATTERN_PHRASE.get(predicted, "a tumor-like pattern")
-            return {
-                "state": "screening_finding",
-                "main_finding": _BRAIN_LEGACY_FINDINGS.get(predicted, "MRI screening finding noted"),
-                "what_it_means": (
-                    f"The automated image check saw visual features resembling {pattern_phrase} on this 2D MRI slice. "
-                    "Any highlighted overlay is a visual aid only and must not be treated as confirming a tumor or a diagnosis."
-                ),
-                "what_to_do_next": provided_steps or [
-                    "Have this MRI scan reviewed by a qualified radiologist and your doctor.",
-                    "Share the original imaging study from your scan center rather than relying only on an automated view.",
-                ],
-                "important_note": "This automated check is not a diagnosis. A highlighted overlay is a visual aid only and does not confirm a tumor.",
+            normalized_result = dict(result)
+            normalized_result["segmentation"] = segmentation
+            if predicted == "no_tumor" and has_region:
+                normalized_result["reliability"] = {"state": "disagreement"}
+            normalized = {
+                **assessment,
+                "module": "brain",
+                "result": normalized_result,
+                "segmentation": segmentation,
             }
+            return patient_interpretation(normalized)
 
         score = _unit_score(result.get("model_score"))
         threshold_raw = result.get("decision_threshold")
@@ -850,104 +786,39 @@ class ReportService:
         ):
             return {
                 "state": "uncertain",
-                "main_finding": "Screening result is uncertain",
-                "what_it_means": "This stored record could not be verified for a reliable summary.",
-                "what_to_do_next": provided_steps or [
-                    "Review your recorded health details with a qualified healthcare professional."
-                ],
-                "important_note": "An uncertain screening result does not rule a condition in or out.",
+                "main_finding": "Inconclusive result",
+                "what_it_means": "The saved result could not be verified for a reliable summary.",
+                "what_to_do_next": ["Review your recorded health details with a healthcare professional."],
+                "important_note": None,
             }
 
-        tabular_copy = {
-            "cardiovascular": (
-                {
-                    "main_finding": "Cardiovascular screening finding noted",
-                    "what_it_means": "Based on the health details entered, this screening flagged a pattern that deserves review with a clinician. It does not measure 10-year heart event risk or confirm heart disease.",
-                    "what_to_do_next": [
-                        "Share this summary and your blood pressure or cholesterol readings with a doctor.",
-                        "Seek urgent medical care right away for chest pain, shortness of breath, dizziness, or fainting.",
-                    ],
-                    "important_note": "This screening summary is not a diagnosis and does not replace a clinical evaluation.",
-                }
-                if positive
-                else {
-                    "main_finding": "This check did not flag a cardiovascular screening pattern",
-                    "what_it_means": "This check did not flag a cardiovascular pattern in the details entered. A screening check cannot rule out cardiovascular disease or estimate long-term risk.",
-                    "what_to_do_next": [
-                        "Keep up with routine check-ups and discuss blood pressure and lab targets with your doctor.",
-                        "Seek prompt medical care if you notice chest discomfort, breathlessness, or other symptoms.",
-                    ],
-                    "important_note": "A clear screening result does not rule out cardiovascular conditions.",
-                }
-            ),
-            "diabetes": (
-                {
-                    "main_finding": "Diabetes or prediabetes screening finding noted",
-                    "what_it_means": "Your survey answers matched a screening pattern linked with diabetes or prediabetes. Because this is based on survey answers rather than a blood test, it cannot tell whether you have diabetes.",
-                    "what_to_do_next": [
-                        "Ask a healthcare professional whether blood sugar testing (such as fasting glucose or HbA1c) is right for you.",
-                        "Bring this summary to your next medical appointment.",
-                    ],
-                    "important_note": "This survey screening is not a blood glucose or HbA1c test and is not a diagnosis.",
-                }
-                if positive
-                else {
-                    "main_finding": "Your answers did not flag a diabetes or prediabetes pattern",
-                    "what_it_means": "Your survey answers did not flag a diabetes or prediabetes pattern. Survey screening cannot replace blood sugar tests.",
-                    "what_to_do_next": [
-                        "Discuss routine blood sugar screening with a healthcare professional at your regular visits.",
-                        "Consult a clinician if you notice unusual thirst, frequent urination, or unexplained fatigue.",
-                    ],
-                    "important_note": "This survey check does not measure blood sugar and cannot rule out diabetes.",
-                }
-            ),
-            "kidney": (
-                {
-                    "main_finding": "Kidney health screening finding noted",
-                    "what_it_means": "The lab and health details entered matched a pattern flagged by this kidney screening tool. It does not estimate kidney function (eGFR) or determine kidney disease stage.",
-                    "what_to_do_next": [
-                        "Review this summary and your recent blood or urine lab values with a doctor.",
-                        "Seek medical advice promptly if you notice swelling, changes in urination, or persistent fatigue.",
-                    ],
-                    "important_note": "This screening result does not diagnose kidney disease, stage CKD, or calculate eGFR.",
-                }
-                if positive
-                else {
-                    "main_finding": "This check did not flag a kidney health screening pattern",
-                    "what_it_means": "This check did not flag a kidney pattern in the values entered. Only clinical laboratory testing and a physician review can evaluate kidney function.",
-                    "what_to_do_next": [
-                        "Review your routine lab results with a clinician if you are monitoring kidney health.",
-                        "Consult a healthcare professional promptly if you have new symptoms or abnormal lab results.",
-                    ],
-                    "important_note": "A clear screening result does not rule out kidney disease or replace laboratory eGFR testing.",
-                }
-            ),
-        }
-        chosen = tabular_copy.get(
-            module,
-            {
-                "main_finding": "Screening finding noted" if positive else "This check did not flag a screening pattern",
-                "what_it_means": (
-                    "This screening flagged a pattern based on the entered information."
-                    if positive
-                    else "The entered information did not trigger this screening flag."
-                ),
-                "what_to_do_next": ["Discuss these results with a qualified healthcare professional."],
-                "important_note": "This screening output is not a medical diagnosis.",
-            },
-        )
-        return {
-            "state": "screening_finding" if positive else "no_pattern_detected",
-            "main_finding": chosen["main_finding"],
-            "what_it_means": chosen["what_it_means"],
-            "what_to_do_next": provided_steps or chosen["what_to_do_next"],
-            "important_note": chosen["important_note"],
-        }
-
+        return patient_interpretation({"module": module, "result": result})
     @classmethod
     def _resolve_patient_interpretation(cls, assessment: Dict[str, Any]) -> dict[str, Any]:
         module = str(assessment.get("module") or "").lower()
+        # Rebuild summaries from the persisted model output so older stored
+        # patient_interpretation text cannot keep stale, technical wording.
+        if isinstance(assessment.get("result"), dict) and assessment.get("result"):
+            refreshed = cls._legacy_patient_interpretation(module, assessment)
+            refreshed["has_canonical_interpretation"] = True
+            return refreshed
         raw = assessment.get("patient_interpretation")
+        segmentation = assessment.get("segmentation") or {}
+        if (
+            module == "brain"
+            and not assessment.get("result")
+            and isinstance(segmentation, dict)
+            and str(segmentation.get("status") or "").lower() == "empty_mask"
+        ):
+            return {
+                "state": "disagreement",
+                "main_finding": "Inconclusive result",
+                "leading_pattern": None,
+                "what_it_means": "No region was highlighted, and the saved summary lacks the classification needed to resolve this check.",
+                "what_to_do_next": ["Have the original scan reviewed by a radiologist."],
+                "important_note": None,
+                "has_canonical_interpretation": True,
+            }
         if isinstance(raw, dict):
             raw_state = _clean_text(raw.get("state"))
             raw_finding = _clean_text(raw.get("main_finding"))
@@ -1097,7 +968,7 @@ class ReportService:
         if interpretation.get("leading_pattern"):
             finding_inner.insert(
                 2, Paragraph(
-                    "Leading classifier pattern: " + _xml_text(interpretation["leading_pattern"]),
+                    "Leading pattern: " + _xml_text(interpretation["leading_pattern"]),
                     styles["subhead"],
                 ),
             )
@@ -1217,7 +1088,7 @@ class ReportService:
                 Paragraph("HIGHLIGHTED REGION OVERLAY", styles["eyebrow"]),
                 Paragraph("Overlay not shown", styles["section_head"]),
                 Paragraph(
-                    "Region highlighting is not shown because automated checks did not produce a consistent summary. Have a specialist review the original scan.",
+                    "The automated checks did not identify a matching region on this slice.",
                     styles["body"],
                 ),
             ]
@@ -1226,7 +1097,7 @@ class ReportService:
                 Paragraph("HIGHLIGHTED REGION OVERLAY", styles["eyebrow"]),
                 Paragraph("Overlay not shown", styles["section_head"]),
                 Paragraph(
-                    "Region highlighting was not generated because no tumor pattern was detected on this slice. An unhighlighted scan does not rule out disease.",
+                    "No tumor-like region was highlighted on this slice.",
                     styles["body"],
                 ),
             ]
@@ -1235,7 +1106,7 @@ class ReportService:
                 Paragraph("HIGHLIGHTED REGION OVERLAY", styles["eyebrow"]),
                 Paragraph("No region highlighted", styles["section_head"]),
                 Paragraph(
-                    "No area was highlighted by the automated overlay tool. An empty highlight does not rule out disease or replace radiologist review.",
+                    "No matching region was highlighted on this slice.",
                     styles["body"],
                 ),
             ]
@@ -1299,6 +1170,11 @@ class ReportService:
         )
         is_brain_disagreement = module == "brain" and state == "disagreement"
 
+        # The primary interpretation already explains MRI disagreement and gives
+        # the next step. Avoid repeating the same limitation in a second card.
+        if is_brain_disagreement:
+            return None
+
         notes: list[str] = []
         if has_canonical:
             if important_note:
@@ -1335,7 +1211,7 @@ class ReportService:
                 "Automated MRI checks disagreed on this slice; rely on a radiologist's review rather than automated highlights or labels."
             )
 
-        if is_empty_mask and not any(
+        if is_empty_mask and not is_brain_disagreement and not any(
             term in text.lower() for text in notes for term in ("empty", "no region", "no area", "unhighlighted")
         ):
             notes.append(

@@ -9,32 +9,32 @@ export const INTERPRETATION_STATES = new Set([
 
 const STATE_META = {
   screening_finding: {
-    label: 'Screening finding',
-    tone: 'warning',
+    label: 'Finding detected',
+    tone: 'finding',
     cardModifier: 'positive',
   },
   no_pattern_detected: {
-    label: 'No pattern detected',
+    label: 'No finding detected',
     tone: 'success',
     cardModifier: 'clear',
   },
   uncertain: {
-    label: 'Uncertain result',
+    label: 'Inconclusive',
     tone: 'indigo',
     cardModifier: 'attention',
   },
   disagreement: {
-    label: 'Mixed signals',
+    label: 'Inconclusive',
     tone: 'indigo',
     cardModifier: 'attention',
   },
   unsupported: {
-    label: 'Unsupported input',
+    label: 'Inconclusive',
     tone: 'indigo',
     cardModifier: 'attention',
   },
   poor_quality: {
-    label: 'Input quality issue',
+    label: 'Inconclusive',
     tone: 'indigo',
     cardModifier: 'attention',
   },
@@ -43,16 +43,136 @@ const STATE_META = {
 const BRAIN_CLASSES = new Set(['glioma', 'meningioma', 'pituitary', 'no_tumor'])
 
 const BRAIN_LEGACY_FINDINGS = {
-  glioma: 'Possible glioma-like pattern noted on this MRI slice',
-  meningioma: 'Possible meningioma-like pattern noted on this MRI slice',
-  pituitary: 'Possible pituitary-region pattern noted on this MRI slice',
-  no_tumor: 'No tumor pattern detected on this MRI slice',
+  glioma: 'Glioma-like pattern detected',
+  meningioma: 'Meningioma-like pattern detected',
+  pituitary: 'Pituitary tumor-like pattern detected',
+  no_tumor: 'No tumor-like pattern detected',
 }
 
 const BRAIN_PATTERN_PHRASE = {
   glioma: 'a glioma-like pattern (a type of tumor starting in brain support cells)',
   meningioma: 'a meningioma-like pattern (a type of tumor on the membranes covering the brain)',
   pituitary: 'a pituitary-region pattern (an abnormal growth near the pituitary gland at the base of the brain)',
+}
+
+const BRAIN_PATTERN_NAMES = {
+  glioma: 'Glioma',
+  meningioma: 'Meningioma',
+  pituitary: 'Pituitary tumor',
+  'pituitary tumor': 'Pituitary tumor',
+}
+
+function patientFacingCopy(assessment, interpretation) {
+  const module = String(assessment?.module || '').toLowerCase()
+  const result = assessment?.result || {}
+  const state = interpretation.state
+  const leadingPattern =
+    module === 'brain'
+      ? BRAIN_PATTERN_NAMES[result.predicted_class] ||
+        BRAIN_PATTERN_NAMES[String(interpretation.leading_pattern || '').toLowerCase()]
+      : null
+
+  if (module === 'brain') {
+    const segmentation = assessment?.segmentation || result.segmentation || {}
+    const segStatus = String(segmentation.status || '').toLowerCase()
+    const rawSegPixels = segmentation.mask_pixel_count
+    const segPixels =
+      rawSegPixels != null && rawSegPixels !== '' && Number.isFinite(Number(rawSegPixels))
+        ? Number(rawSegPixels)
+        : null
+    const emptyMask = segStatus === 'empty_mask' || (segStatus === 'available' && segPixels === 0)
+    const nonEmptyMask = segStatus === 'available' && segPixels !== null && segPixels > 0
+    if (state === 'disagreement') {
+      const what = leadingPattern
+        ? emptyMask
+          ? `The scan check flagged a possible ${leadingPattern.toLowerCase()} pattern, but no matching region was highlighted. This result cannot confirm or rule out a tumor.`
+          : nonEmptyMask
+            ? `The scan check flagged a possible ${leadingPattern.toLowerCase()} pattern, but the highlighted region gave a conflicting signal. This result cannot confirm or rule out a tumor.`
+            : `The scan check flagged a possible ${leadingPattern.toLowerCase()} pattern, but the region result is unavailable. This result cannot confirm or rule out a tumor.`
+        : 'The automated checks did not agree on this scan. They cannot confirm or rule out a tumor.'
+      return {
+        ...interpretation,
+        main_finding: 'Inconclusive result',
+        leading_pattern: leadingPattern,
+        what_it_means: what,
+        what_to_do_next: ['Have the full MRI reviewed by a radiologist.'],
+        important_note: null,
+      }
+    }
+    if (state === 'screening_finding' && leadingPattern) {
+      return {
+        ...interpretation,
+        main_finding: `${leadingPattern}-like pattern detected`,
+        leading_pattern: null,
+        what_it_means: 'The image check found a pattern that needs specialist review. It does not confirm a tumor.',
+        what_to_do_next: ['Have the full MRI reviewed by a radiologist.'],
+        important_note: null,
+      }
+    }
+    if (state === 'no_pattern_detected') {
+      return {
+        ...interpretation,
+        main_finding: 'No tumor-like pattern detected',
+        what_it_means: 'This slice did not flag the tumor patterns checked; it does not rule out a tumor or another brain condition.',
+        what_to_do_next: ['Discuss the complete scan with a radiologist.'],
+        important_note: null,
+      }
+    }
+    const reason = state === 'unsupported'
+      ? 'This file is not a supported brain MRI image.'
+      : state === 'poor_quality'
+        ? 'The image quality is too limited for a reliable review.'
+        : 'The available image checks do not support a reliable result.'
+    const incompleteLeadingPattern =
+      state === 'uncertain' &&
+      ['Glioma', 'Meningioma', 'Pituitary tumor'].includes(interpretation.leading_pattern)
+        ? interpretation.leading_pattern
+        : null
+    return {
+      ...interpretation,
+      main_finding: 'Inconclusive result',
+      leading_pattern: incompleteLeadingPattern,
+      what_it_means: incompleteLeadingPattern
+        ? `The classifier flagged a possible ${incompleteLeadingPattern.toLowerCase()} pattern, but the saved region details are incomplete. This result cannot confirm or rule out a tumor.`
+        : reason,
+      what_to_do_next: ['Ask a radiologist to review the full scan.'],
+      important_note: null,
+    }
+  }
+
+  const moduleCopy = {
+    cardiovascular: {
+      positive: ['Heart screening signal detected', 'Some entered details matched a pattern this screen flags for review; it does not estimate long-term risk.', 'Review your blood pressure and cholesterol with a healthcare professional.'],
+      negative: ['No heart screening signal detected', 'This screen did not flag a pattern in the details provided; it cannot rule out heart or blood-vessel conditions.', 'Discuss routine heart-health checks with a healthcare professional.'],
+    },
+    diabetes: {
+      positive: ['Diabetes screening signal detected', 'Your survey answers matched a pattern linked with diabetes or prediabetes; blood testing is needed to evaluate it.', 'Ask a healthcare professional about blood-sugar testing.'],
+      negative: ['No diabetes screening signal detected', 'Your answers did not flag a pattern; this survey cannot rule out diabetes or prediabetes.', 'Follow routine screening advice from a healthcare professional.'],
+    },
+    kidney: {
+      positive: ['Kidney screening signal detected', 'The entered information matched a pattern flagged for review; this screen does not measure kidney function.', 'Review recent blood and urine tests with a healthcare professional.'],
+      negative: ['No kidney screening signal detected', 'This screen did not flag a pattern in the entered details; it cannot rule out kidney disease.', 'Continue routine kidney checks if your clinician recommends them.'],
+    },
+  }
+  const copy = moduleCopy[module]
+  if (copy && ['screening_finding', 'no_pattern_detected'].includes(state)) {
+    const [main_finding, what_it_means, nextStep] = copy[state === 'screening_finding' ? 'positive' : 'negative']
+    return {
+      ...interpretation,
+      main_finding,
+      what_it_means,
+      what_to_do_next: [nextStep],
+      important_note: 'A screening result is not a diagnosis.',
+    }
+  }
+  return {
+    ...interpretation,
+    state: 'uncertain',
+    main_finding: 'Inconclusive result',
+    what_it_means: 'The saved result could not be verified for a reliable summary.',
+    what_to_do_next: ['Review the recorded information with a healthcare professional.'],
+    important_note: null,
+  }
 }
 
 function cleanString(value) {
@@ -113,6 +233,19 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
   const rawReason = cleanString(result.reason || result.message)
   const safeReason = rawReason && !hasTechnicalJargon(rawReason) ? rawReason : ''
 
+  if (module === 'brain') {
+    const reliabilityState = String(result.reliability?.state || '').toLowerCase()
+    if (['uncertain', 'disagreement', 'unsupported', 'poor_quality'].includes(reliabilityState)) {
+      return {
+        state: reliabilityState,
+        main_finding: 'Inconclusive result',
+        what_it_means: 'The available image checks do not support a reliable result.',
+        what_to_do_next: ['Ask a radiologist to review the full scan.'],
+        important_note: null,
+      }
+    }
+  }
+
   if (status === 'failed' || classification === 'failed') {
     return {
       state: 'uncertain',
@@ -149,10 +282,6 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
   if (module === 'brain') {
     const predicted = result.predicted_class
     const segmentation = assessment?.segmentation || result.segmentation || {}
-    const assets = assessment?.assets || []
-    const hasSegAsset = assets.some(
-      (asset) => asset?.asset_type === 'segmentation_overlay' || asset?.asset_type === 'mask'
-    )
     const segStatus = String(segmentation.status || '').toLowerCase()
     const segPixelsRaw = segmentation.mask_pixel_count
     const segPixels =
@@ -160,9 +289,7 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
         ? Number(segPixelsRaw)
         : null
     const hasNonEmptySegEvidence =
-      hasSegAsset ||
-      (segPixels !== null && segPixels > 0) ||
-      (segStatus === 'available' && segPixels === null)
+      segPixels !== null && segPixels > 0
 
     // Dashboard summary items store classification without predicted_class.
     if (!predicted && summaryMode) {
@@ -237,6 +364,15 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
             'Only a specialist reviewing your full MRI study can resolve conflicting automated checks.',
         }
       }
+      if (segStatus === 'available' && segPixels === null) {
+        return {
+          state: 'uncertain',
+          main_finding: 'Inconclusive result',
+          what_it_means: 'The saved segmentation details are incomplete, so the automated checks cannot be compared reliably.',
+          what_to_do_next: ['Have the full MRI reviewed by a radiologist.'],
+          important_note: null,
+        }
+      }
       return {
         state: 'no_pattern_detected',
         main_finding: BRAIN_LEGACY_FINDINGS.no_tumor,
@@ -274,8 +410,19 @@ function buildLegacyFallback(assessment, { summaryMode = false } = {}) {
 
     const hasAvailableNonEmptyOverlay =
       segStatus === 'available' &&
-      ((segPixels !== null && segPixels > 0) || (segPixels === null && hasSegAsset))
+      segPixels !== null && segPixels > 0
     if (!hasAvailableNonEmptyOverlay) {
+      if (segStatus === 'available' && segPixels === null) {
+        const leadingPattern = BRAIN_PATTERN_NAMES[predicted]
+        return {
+          state: 'uncertain',
+          main_finding: 'Inconclusive result',
+          leading_pattern: leadingPattern,
+          what_it_means: `The classifier flagged a possible ${leadingPattern.toLowerCase()} pattern, but the saved region details are incomplete. This result cannot confirm or rule out a tumor.`,
+          what_to_do_next: ['Have the full MRI reviewed by a radiologist.'],
+          important_note: null,
+        }
+      }
       return {
         state: 'uncertain',
         main_finding: 'MRI screening result is uncertain',
@@ -469,19 +616,35 @@ export function resolvePatientInterpretation(assessment, options = {}) {
     const importantNote =
       typeof raw.important_note === 'string' ? cleanString(raw.important_note) || null : null
 
-    return {
+    // When a positive/negative summary conflicts with the persisted model
+    // output, use the validated output and abstain instead of preserving stale
+    // result text. Explicit server-side uncertainty states remain authoritative.
+    if (
+      assessment?.result &&
+      typeof assessment.result === 'object' &&
+      !Array.isArray(assessment.result) &&
+      ['screening_finding', 'no_pattern_detected'].includes(state)
+    ) {
+      return patientFacingCopy(assessment, buildLegacyFallback(assessment, options))
+    }
+
+    return patientFacingCopy(assessment, {
       state,
       main_finding: mainFinding,
-      leading_pattern: assessment?.module === 'brain' && state === 'disagreement' &&
+      leading_pattern: assessment?.module === 'brain' && ['disagreement', 'uncertain'].includes(state) &&
         ['Glioma', 'Meningioma', 'Pituitary tumor'].includes(raw.leading_pattern)
         ? raw.leading_pattern : null,
       what_it_means: whatItMeans,
       what_to_do_next: whatToDoNext,
       important_note: importantNote,
-    }
+    })
   }
 
-  return buildLegacyFallback(assessment, options)
+  if (assessment?.result && typeof assessment.result === 'object' && !Array.isArray(assessment.result)) {
+    return patientFacingCopy(assessment, buildLegacyFallback(assessment, options))
+  }
+
+  return patientFacingCopy(assessment, buildLegacyFallback(assessment, options))
 }
 
 export function getInterpretationStateMeta(state) {

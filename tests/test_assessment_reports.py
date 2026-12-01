@@ -122,7 +122,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Screening result is uncertain"
+    assert heading == "Inconclusive result"
     assert not positive
 
     heading, _, positive = service._finding_summary(
@@ -136,7 +136,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Screening result is uncertain"
+    assert heading == "Inconclusive result"
     assert not positive
 
     heading, _, positive = service._finding_summary(
@@ -150,7 +150,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "This check did not flag a cardiovascular screening pattern"
+    assert heading == "No heart screening signal detected"
     assert not positive
 
     heading, meaning, positive = service._finding_summary(
@@ -164,8 +164,8 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "Your answers did not flag a diabetes or prediabetes pattern"
-    assert "cannot replace blood sugar tests" in meaning.lower()
+    assert heading == "No diabetes screening signal detected"
+    assert "cannot rule out diabetes" in meaning.lower()
     assert not positive
 
     heading, _, positive = service._finding_summary(
@@ -179,7 +179,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "This check did not flag a kidney health screening pattern"
+    assert heading == "No kidney screening signal detected"
     assert not positive
 
     # Legacy brain tumor prediction with missing/unavailable or empty segmentation resolves as inconclusive/disagreement
@@ -195,8 +195,8 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             },
         },
     )
-    assert heading == "MRI screening result is uncertain"
-    assert "inconclusive" in meaning.lower()
+    assert heading == "Inconclusive result"
+    assert "reliable patient-facing summary" in meaning.lower()
     assert not positive
 
     empty_seg_tumor = service._resolve_patient_interpretation(
@@ -213,8 +213,9 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
         }
     )
     assert empty_seg_tumor["state"] == "disagreement"
-    assert empty_seg_tumor["main_finding"] == "Automated MRI checks did not agree"
-    assert "pituitary" not in empty_seg_tumor["what_it_means"].lower()
+    assert empty_seg_tumor["main_finding"] == "Inconclusive result"
+    assert empty_seg_tumor["leading_pattern"] == "Pituitary tumor"
+    assert "pituitary tumor pattern" in empty_seg_tumor["what_it_means"].lower()
 
     # Non-empty available segmentation allows everyday-worded screening finding with visual-aid caveat
     heading, meaning, positive = service._finding_summary(
@@ -230,10 +231,30 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
             "segmentation": {"status": "available", "mask_pixel_count": 320},
         },
     )
-    assert heading == "Possible meningioma-like pattern noted on this MRI slice"
-    assert "membranes covering the brain" in meaning.lower()
-    assert "visual aid only" in meaning.lower()
+    assert heading == "Meningioma-like pattern detected"
+    assert "does not confirm a tumor" in meaning.lower()
     assert positive
+
+    incomplete_segmentation = service._resolve_patient_interpretation(
+        {
+            "module": "brain",
+            "status": "complete",
+            "result": {
+                "predicted_class": "pituitary",
+                "classification": "pattern_suggestive",
+                "model_score": 0.972,
+                "class_scores": {"pituitary": 0.972, "glioma": 0.012, "meningioma": 0.01, "no_tumor": 0.006},
+                "reliability": {"state": "screening_finding"},
+                "segmentation": {"status": "available"},
+            },
+            # An overlay file without its recorded mask count cannot prove that
+            # the segmentation is non-empty.
+            "assets": [{"asset_type": "segmentation_overlay"}],
+        }
+    )
+    assert incomplete_segmentation["state"] == "uncertain"
+    assert incomplete_segmentation["leading_pattern"] == "Pituitary tumor"
+    assert "incomplete" in incomplete_segmentation["what_it_means"].lower()
 
     no_tumor_interp = service._resolve_patient_interpretation(
         {
@@ -248,7 +269,7 @@ def test_report_findings_withhold_inconsistent_or_unknown_output_fields():
         }
     )
     assert no_tumor_interp["state"] == "no_pattern_detected"
-    assert "cannot rule out a tumor" in no_tumor_interp["what_it_means"].lower()
+    assert "does not rule out a tumor" in no_tumor_interp["what_it_means"].lower()
 
 
 def test_brain_report_uses_top_level_empty_mask_status_without_technical_metrics():
@@ -276,7 +297,7 @@ def test_brain_report_uses_top_level_empty_mask_status_without_technical_metrics
     assert "Grad-CAM" not in text
     assert "Attention view" not in text
     assert "No region highlighted" in text
-    assert "An empty highlight does not rule out disease" in text
+    assert "No matching region was highlighted" in text
     assert "0.30" not in text
     assert "0 pixels" not in text
     assert "U-Net" not in text
@@ -307,15 +328,15 @@ def test_report_uses_patient_interpretation_and_omits_scores_thresholds_and_shap
         service._styles(),
     )
     summary_text = " ".join(_paragraph_texts(summary_story))
-    assert "Cardiovascular check flagged for doctor follow-up" in summary_text
-    assert "Your blood pressure and health details matched a screening pattern worth discussing." in summary_text
-    assert "Share your recent blood pressure readings with your doctor." in summary_text
+    assert "Heart screening signal detected" in summary_text
+    assert "Some entered details matched a pattern this screen flags for review" in summary_text
+    assert "Review your blood pressure and cholesterol" in summary_text
     assert "0.742" not in summary_text
     assert "0.3737" not in summary_text
     assert "0.285" not in summary_text
     assert "SHAP" not in summary_text
 
-    # Restricted MRI patient_interpretation state omits confident tumor class in PDF summary
+    # Current interpretation is reconstructed from validated MRI output.
     brain_disagree = {
         "id": "brain-pi-disagree",
         "module": "brain",
@@ -339,8 +360,8 @@ def test_report_uses_patient_interpretation_and_omits_scores_thresholds_and_shap
             )
         )
     )
-    assert "Automated MRI checks gave mixed signals" in brain_summary_text
-    assert "glioma" not in brain_summary_text.lower()
+    assert "Inconclusive result" in brain_summary_text
+    assert "Leading pattern: Glioma" in brain_summary_text
     assert "0.61" not in brain_summary_text
 
 
@@ -348,7 +369,7 @@ def test_report_limitations_are_concise_and_conditional():
     service = ReportService()
     styles = service._styles()
 
-    # 1. Ordinary canonical tabular assessment with important_note=None omits repeated generic card
+    # 1. Ordinary tabular assessment carries one concise limitation note.
     tabular_plain = {
         "id": "cardio-plain-1",
         "module": "cardiovascular",
@@ -362,13 +383,15 @@ def test_report_limitations_are_concise_and_conditional():
             "important_note": None,
         },
     }
-    assert service._build_limitations_card(
+    plain_card = service._build_limitations_card(
         "cardiovascular",
         tabular_plain,
         service._resolve_patient_interpretation(tabular_plain),
         500,
         styles,
-    ) is None
+    )
+    assert plain_card is not None
+    assert "not a diagnosis" in " ".join(_paragraph_texts(plain_card)).lower()
 
     # Legacy ordinary tabular assessment also omits repeated generic disclaimer card
     tabular_legacy = {
@@ -377,13 +400,15 @@ def test_report_limitations_are_concise_and_conditional():
         "status": "complete",
         "result": {"classification": "screen_negative", "model_score": 0.2, "decision_threshold": 0.5},
     }
-    assert service._build_limitations_card(
+    legacy_card = service._build_limitations_card(
         "diabetes",
         tabular_legacy,
         service._resolve_patient_interpretation(tabular_legacy),
         500,
         styles,
-    ) is None
+    )
+    assert legacy_card is not None
+    assert "not a diagnosis" in " ".join(_paragraph_texts(legacy_card)).lower()
 
     # 2. Canonical important_note is preserved concisely without appending generic boilerplate
     tabular_with_note = {
@@ -454,8 +479,7 @@ def test_report_limitations_are_concise_and_conditional():
         500,
         styles,
     )
-    assert empty_card is not None
-    assert "empty highlight does not rule out" in " ".join(_paragraph_texts(empty_card)).lower()
+    assert empty_card is None
 
     disagree_brain = {
         "id": "brain-disagree-1",
@@ -476,8 +500,7 @@ def test_report_limitations_are_concise_and_conditional():
         500,
         styles,
     )
-    assert disagree_card is not None
-    assert "disagreed" in " ".join(_paragraph_texts(disagree_card)).lower()
+    assert disagree_card is None
 
 
 def test_modern_reports_generate_valid_pdf_documents_for_all_modules(tmp_path):

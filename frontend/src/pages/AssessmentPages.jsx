@@ -1160,7 +1160,7 @@ function ResultsPage({ assessmentId }) {
 
           <h2 className="result-finding-title">{interpretation.main_finding}</h2>
           {interpretation.leading_pattern && (
-            <p className="result-leading-pattern">Leading classifier pattern: <strong>{interpretation.leading_pattern}</strong></p>
+            <p className="result-leading-pattern">Leading pattern: <strong>{interpretation.leading_pattern}</strong></p>
           )}
 
           <div className="result-copy-section">
