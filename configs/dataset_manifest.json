@@ -1,0 +1,156 @@
+{
+  "random_seed": 42,
+  "datasets": {
+    "cardiovascular": {
+      "name": "cardiovascular",
+      "source_url": "https://www.kaggle.com/datasets/sulianova/cardiovascular-disease-dataset",
+      "source_type": "kaggle",
+      "source_version": 1,
+      "download_date_utc": "2026-11-28T20:00:55+00:00",
+      "license_or_access_terms": "Unknown",
+      "raw_location": "data/raw/cardiovascular/kaggle_v1.zip",
+      "source_sha256": "b78ff607480810c3e27de3e11d52c4962a3a81dbb3d69365e1cf3394a67c2b23",
+      "raw_sample_count": 70000,
+      "cleaned_sample_count": 68694,
+      "removed_sample_count": 1306,
+      "task": "classification of recorded cardiovascular disease label",
+      "target_definition": "cardio=0/1 is the recorded cardiovascular-disease label; this is not a prospective risk estimate.",
+      "train_sample_count": 49065,
+      "validation_sample_count": 9814,
+      "test_sample_count": 9815,
+      "split_seed": 42,
+      "feature_schema_path": "data/manifests/cardiovascular/feature_schema.json",
+      "known_limitations": [
+        "Kaggle dataset license is not declared by source metadata; raw data remains local."
+      ],
+      "status": "prepared",
+      "source_last_updated": "2019-01-20T01:28:23.973Z",
+      "archive_bytes": 760066,
+      "source_reported_bytes": 2941524,
+      "extracted_file_count": 1,
+      "target_counts": {
+        "train": {
+          "0": 24823,
+          "1": 24242
+        },
+        "validation": {
+          "0": 4912,
+          "1": 4902
+        },
+        "test": {
+          "0": 4974,
+          "1": 4841
+        }
+      },
+      "preparation_audit_path": "data/manifests/cardiovascular/split_metadata.json"
+    },
+    "diabetes": {
+      "name": "diabetes",
+      "source_url": "https://archive.ics.uci.edu/dataset/891/cdc+diabetes+health+indicators",
+      "source_type": "uci",
+      "source_version": "Fri Nov 03 2023",
+      "download_date_utc": "2026-11-28T20:04:21+00:00",
+      "license_or_access_terms": "UCI page points to the source dataset license; linked Kaggle source declares CC0 1.0. Verify terms for any redistribution of upstream CDC-derived data.",
+      "raw_location": "data/raw/diabetes/data.csv",
+      "source_sha256": "9f71fda9d4ae5f4878c99b9233b6a16accfa9a17c194116a6b78100540934964",
+      "raw_sample_count": 253680,
+      "cleaned_sample_count": 253680,
+      "removed_sample_count": 0,
+      "task": "Diabetes and Prediabetes Screening",
+      "target_definition": "Diabetes_binary=0 no diabetes; 1 prediabetes or diabetes.",
+      "train_sample_count": 180708,
+      "validation_sample_count": 36545,
+      "test_sample_count": 36427,
+      "split_seed": 42,
+      "feature_schema_path": "data/manifests/diabetes/feature_schema.json",
+      "known_limitations": [
+        "Cross-sectional self-reported target; source license must be rechecked before redistribution.",
+        "Cross-sectional self-reported target; not a confirmed type 2 diabetes diagnosis."
+      ],
+      "status": "prepared",
+      "source_download_url": "https://archive.ics.uci.edu/static/public/891/data.csv",
+      "source_file_bytes": 13494568,
+      "source_feature_count": 21,
+      "target_counts": {
+        "train": {
+          "0": 155469,
+          "1": 25239
+        },
+        "validation": {
+          "0": 31488,
+          "1": 5057
+        },
+        "test": {
+          "0": 31377,
+          "1": 5050
+        }
+      },
+      "preparation_audit_path": "data/manifests/diabetes/split_metadata.json"
+    },
+    "kidney": {
+      "name": "kidney",
+      "source_url": "https://archive.ics.uci.edu/dataset/336/chronic+kidney+disease",
+      "source_type": "uci",
+      "source_version": "Mon Mar 04 2024",
+      "download_date_utc": "2026-11-28T20:04:23+00:00",
+      "license_or_access_terms": "UCI dataset page declares CC BY 4.0.",
+      "raw_location": "data/raw/kidney/data.csv",
+      "source_sha256": "0eeea8d17f5ad8792d854999d6ddf1602ec4e116616f6ccdfdaef0ba8109e694",
+      "raw_sample_count": 400,
+      "cleaned_sample_count": 400,
+      "removed_sample_count": 0,
+      "task": "binary chronic kidney disease classification",
+      "target_definition": "class is ckd or notckd.",
+      "train_sample_count": 320,
+      "validation_sample_count": null,
+      "test_sample_count": 80,
+      "split_seed": 42,
+      "feature_schema_path": "data/manifests/kidney/feature_schema.json",
+      "known_limitations": [
+        "Only 400 source samples; no external validation and substantial missingness."
+      ],
+      "status": "prepared",
+      "source_download_url": "https://archive.ics.uci.edu/static/public/336/data.csv",
+      "source_file_bytes": 45092,
+      "source_feature_count": 24,
+      "target_counts": {
+        "ckd": 250,
+        "notckd": 150
+      },
+      "preparation_audit_path": "data/manifests/kidney/split_metadata.json"
+    },
+    "brisc2025": {
+      "name": "brisc2025",
+      "source_url": "https://www.kaggle.com/datasets/briscdataset/brisc2025",
+      "source_type": "kaggle",
+      "source_version": 6,
+      "download_date_utc": "2026-11-28T20:03:10+00:00",
+      "license_or_access_terms": "Attribution 4.0 International (CC BY 4.0)",
+      "raw_location": "data/raw/brisc2025/kaggle_v6.zip",
+      "source_sha256": "edc2295d0eb6be19aa4ecee74974db0efbb5e088ddcdfde5229e3e2bfb0d010b",
+      "raw_sample_count": 6000,
+      "cleaned_sample_count": 5894,
+      "removed_sample_count": 106,
+      "task": "brain MRI classification and binary tumor segmentation",
+      "target_definition": "Four classes: glioma, meningioma, no_tumor, pituitary; masks annotate binary tumor regions.",
+      "train_sample_count": 4191,
+      "validation_sample_count": 703,
+      "test_sample_count": 1000,
+      "split_seed": 42,
+      "feature_schema_path": "data/manifests/brain/image_preprocessing.json",
+      "known_limitations": [
+        "BRISC metadata does not provide trustworthy patient identifiers.",
+        "Duplicate-group separation is a safeguard and cannot establish patient-level independence.",
+        "Official test partition is preserved; a separate deduplicated clean test manifest is provided."
+      ],
+      "status": "prepared",
+      "source_last_updated": "2025-11-04T17:11:56.713Z",
+      "archive_bytes": 262284213,
+      "source_reported_bytes": 276583891,
+      "extracted_file_count": 15591,
+      "segmentation_pair_count": 4793,
+      "preparation_audit_path": "data/manifests/brain/brisc_audit.json"
+    }
+  },
+  "preparation_run_utc": "2026-11-28T21:04:14+00:00"
+}

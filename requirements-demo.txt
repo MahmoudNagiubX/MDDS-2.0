@@ -1,0 +1,10 @@
+# Public demo: Flask API plus the three tabular models. The MRI models need
+# requirements-training.txt and about 1 GB of memory.
+-r requirements-app-inference.txt
+catboost==1.2.10
+numpy==2.5.5
+pandas==3.1.1
+Pillow==13.0.0
+scikit-learn==1.7.2
+joblib==1.5.3
+gunicorn==23.0.0

@@ -1,54 +1,124 @@
-﻿# Multi-Disease Detection System 2.0
+<div align="center">
 
-MDDS is an academic Flask research prototype with legacy heart disease screening and brain MRI classification workflows. Outputs are educational model results, not confirmed diagnoses or clinically validated risk estimates.
+# MDDS 2.0: Multi-Disease Detection System
 
-## Windows setup
+**A web app that screens for heart disease, diabetes, kidney disease and brain tumours with five trained models, then explains each result in plain language.**
 
-Use Python 3.12. From the project root:
+[![CI](https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml)
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+[Screenshots](#screenshots) · [Results](#model-results) · [Architecture](#architecture) · [Run it](#run-it-locally) · [Limitations](#limitations)
+
+<img src="docs/images/landing.webp" alt="MDDS 2.0 landing page with the headline Medical insight, with context" width="920" />
+
+</div>
+
+> **Research prototype.** MDDS is academic software. Its results are educational, not a diagnosis, and it has not been clinically validated.
+
+## What it does
+
+- **Three health questionnaires.** Heart, diabetes and kidney forms check their inputs, run a CatBoost model and list the recorded details behind the result.
+- **Brain MRI analysis.** One model classifies a 2D slice, a second outlines the suspicious region, and Grad-CAM shows where the classifier looked.
+- **PDF reports and history.** Every result is saved to the user's account and can be downloaded or deleted.
+- **Medical assistant.** An optional chat, run through Groq, answers general questions using MedlinePlus and DailyMed. It sees a user's health profile only if they opt in for that message.
+
+## Screenshots
+
+Captured from the running app with made-up patient details.
+
+| Overview | Heart result |
+|---|---|
+| ![Overview page with saved assessments and vital signs](docs/images/dashboard.webp) | ![Heart screening result with an explanation, next step and recorded details](docs/images/heart-result.webp) |
+| **MRI viewer** | **Medical assistant** |
+| ![MRI viewer with the segmented region highlighted in red](docs/images/mri-viewer.webp) | ![Medical assistant start screen with suggested questions](docs/images/assistant.webp) |
+
+<p align="center"><img src="docs/images/mobile-dashboard.webp" alt="Overview page on a phone" width="260" /></p>
+
+The MRI slice comes from the [BRISC 2025](https://doi.org/10.1038/s41597-026-06753-y) research dataset, whose Kaggle page lists it under CC BY 4.0.
+
+## Model results
+
+Measured once on held-out test data. Full details are in the [training summary](docs/MODEL_TRAINING_SUMMARY.md).
+
+| Model | Task | Held-out result |
+|---|---|---|
+| CatBoost | Heart disease | Accuracy 0.718, sensitivity 0.804, AUC 0.805 |
+| CatBoost | Diabetes or prediabetes | Accuracy 0.721, sensitivity 0.807, AUC 0.834 |
+| CatBoost | Kidney disease | Accuracy 0.988 on only 80 test records |
+| EfficientNet-B2 | Tumour type (4 classes) | Accuracy 0.952, macro F1 0.945 |
+| U-Net with ResNet-34 | Tumour outline | Mean Dice 0.860 |
+
+The diabetes model was later reduced from 21 to 13 inputs. The table shows the original version; the [optimisation report](docs/DIABETES_KIDNEY_FEATURE_OPTIMIZATION_REPORT.md) covers the one now in use.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U[Browser] --> R[React app]
+    R -->|session + CSRF token| F[Flask API]
+    F --> T[CatBoost models<br/>heart, diabetes, kidney]
+    F --> M[PyTorch models<br/>MRI class and outline]
+    F --> P[PDF reports]
+    F --> D[(SQLite)]
+    F -.optional.-> G[Groq assistant]
+    G -.-> S[MedlinePlus and DailyMed]
 ```
 
-Copy `.env.example` to `.env` if you want local settings, then set a private `SECRET_KEY` for persistent sessions. Keep `.env` private and out of Git. The app can start without a Groq key; chatbot requests then return a service-unavailable response. If `SECRET_KEY` is empty, the app uses a temporary local key and logs a warning.
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, Vite, Recharts, Motion |
+| Backend | Python 3.12, Flask, SQLite, ReportLab |
+| Models | CatBoost, PyTorch, segmentation-models-pytorch |
+| Tests | pytest, Vitest, Playwright |
 
-## Fresh development database
+Each model file's size and SHA-256 are checked against [the manifest](configs/model_selection_manifest.json) before it loads.
 
-The application creates missing tables and parent directories on startup. It uses `instance/app.db` by default. The clean migration contains no original database or patient records. To initialize a new development database explicitly:
+## Run it locally
 
-```powershell
-$env:DATABASE_PATH = "$PWD\instance\app.db"
-.\.venv\Scripts\python.exe -c "from app import create_app; create_app()"
+You need Python 3.12 and Node.js 24. These steps run everything except MRI analysis.
+
+```bash
+git clone https://github.com/MahmoudNagiubX/MDDS-2.0.git
+cd MDDS-2.0
+python -m venv .venv
+source .venv/bin/activate          # Windows: .\.venv\Scripts\Activate.ps1
+pip install -r requirements-demo.txt
+python scripts/fetch_demo_models.py
+cd frontend && npm ci && npm run build && cd ..
+python run.py
 ```
 
-`DATABASE_PATH` may point to another new SQLite file. No migration or reconciliation of the original database snapshots is included.
+Open <http://127.0.0.1:5000/>.
 
-`MDDS_MODEL_DIR` optionally points to an absolute artifact directory or a path relative to the project root. It defaults to `app/data/saved_models`.
+**Settings.** Copy `.env.example` to `.env` to set a permanent `SECRET_KEY` or a `GROQ_API_KEY` for the assistant. Keep `.env` out of Git.
 
-## Start the application
+**MRI analysis.** Install `requirements-training.txt` and place the two PyTorch files as described in [models/README.md](models/README.md). They aren't published. Without them, the MRI page reports that the model is unavailable and the rest of the app works.
 
-```powershell
-.\.venv\Scripts\python.exe run.py
+### Run the tests
+
+```bash
+pip install pytest
+python -m pytest -q
+cd frontend && npm test
 ```
 
-Open <http://127.0.0.1:5000/>. Set `FLASK_DEBUG=true` only for local development. `GET /api/health` checks application availability; `GET /api/ready` reports database, model, and optional assistant readiness without making an external LLM call.
+CI installs the imaging libraries too, so it runs every backend test.
 
-## Tests
+## Public demo
 
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-```
+The [Dockerfile](Dockerfile) and [render.yaml](render.yaml) describe a small demo with the three questionnaires. It tells visitors to use made-up details, limits sign-in attempts, and erases accounts and results at every restart.
 
-The tests use temporary SQLite databases and mock external provider/model calls where appropriate. Real-model smoke checks are separate and do not measure clinical accuracy.
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/MahmoudNagiubX/MDDS-2.0)
 
-## Legacy model files
+## Limitations
 
-Model binaries are not stored in Git. The two brain H5 files each exceed 50 MB, and redistribution rights for all three artifacts have not been established. The local migration workspace may have ignored copies for smoke testing; a fresh clone will not.
+- **Not clinically validated.** The test data comes from public datasets, not from patients seen in practice.
+- **Small kidney dataset.** It has 400 records, so the near-perfect score is unlikely to hold elsewhere.
+- **Diabetes accuracy is below the 0.861 you'd get by always answering "no".** The model trades accuracy for catching more likely cases.
+- **MRI patients can't be told apart.** The dataset has no reliable patient IDs, so scans from one person may appear in both training and test data.
+- **Scores aren't probabilities.** The app hides raw scores for that reason.
 
-See [`models/README.md`](models/README.md) for exact expected filenames, destinations, artifact provenance, and safe installation requirements. Without approved files, the application still starts; affected inference is unavailable and readiness is degraded.
+Dataset sources and licences are listed in [docs/DATASETS.md](docs/DATASETS.md). The heart dataset's page doesn't state a licence.
 
-## Optional medical assistant
+## Author
 
-Set `GROQ_API_KEY` in the private local `.env` file to enable chatbot requests. Do not send patient records or identifying information. The service is an informational prototype and does not diagnose or prescribe.
-
+[Mahmoud Nagiub](https://github.com/MahmoudNagiubX), Software Engineering student at the Egyptian Chinese University. MDDS 2.0 replaces an earlier version of the same project.

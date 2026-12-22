@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-*.txt
+      - name: Install app, tabular and CPU imaging dependencies
+        run: |
+          pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-demo.txt segmentation-models-pytorch==0.6.0 scipy==1.18.1 pytest
+      - name: Fetch and verify the released tabular models
+        run: python scripts/fetch_demo_models.py
+      - run: python -m pytest -q
+
+  frontend:
+    name: Frontend tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm audit --omit=dev --audit-level=high
+        working-directory: frontend
+      - run: npm test
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+
+  demo-image:
+    name: Demo container
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t mdds-demo .
+      - name: Start within the free host's 512 MB limit and check it
+        run: |
+          docker run -d --name demo --memory 512m -e SECRET_KEY=ci-only -p 10000:10000 mdds-demo
+          for attempt in $(seq 1 30); do
+            curl --fail --silent http://127.0.0.1:10000/api/health && break
+            sleep 1
+          done
+          curl --fail --silent --show-error http://127.0.0.1:10000/api/health
+          curl --fail --silent http://127.0.0.1:10000/app/ | grep -q '<div id="root">'
+          docker logs demo

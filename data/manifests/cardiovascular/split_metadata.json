@@ -1,0 +1,67 @@
+{
+  "source_rows": 70000,
+  "cleaned_rows": 68694,
+  "removed_rows": 1306,
+  "removed_by_rule": {
+    "missing_or_non_numeric": 0,
+    "age_outside_1_to_120_years": 0,
+    "non_positive_height": 0,
+    "non_positive_weight": 0,
+    "systolic_pressure_outside_30_to_300_mmhg": 228,
+    "diastolic_pressure_outside_20_to_300_mmhg": 991,
+    "diastolic_exceeds_systolic": 1234,
+    "invalid_gender_code": 0,
+    "invalid_cholesterol_code": 0,
+    "invalid_glucose_code": 0,
+    "invalid_binary_feature": 0,
+    "invalid_target": 0,
+    "overlapping_rule_hits": 1147
+  },
+  "target_counts": {
+    "train": {
+      "0": 24823,
+      "1": 24242
+    },
+    "validation": {
+      "0": 4912,
+      "1": 4902
+    },
+    "test": {
+      "0": 4974,
+      "1": 4841
+    }
+  },
+  "duplicate_feature_rows": 82,
+  "duplicate_feature_groups": 41,
+  "conflicting_label_groups": 17,
+  "pressure_extreme_review_counts_kept": {
+    "systolic_below_50_or_above_300": 0,
+    "diastolic_below_30_or_above_200": 14
+  },
+  "row_counts": {
+    "train": 49065,
+    "validation": 9814,
+    "test": 9815
+  },
+  "duplicate_group_count": 68653,
+  "duplicate_rows": 82,
+  "train_feature_order": [
+    "age_years",
+    "gender",
+    "height",
+    "weight",
+    "ap_hi",
+    "ap_lo",
+    "cholesterol",
+    "gluc",
+    "smoke",
+    "alco",
+    "active",
+    "bmi",
+    "pulse_pressure"
+  ],
+  "target_column": "cardio",
+  "sample_id_column": "sample_id",
+  "raw_sha256": "21a705d23381b0dfd6a6416da701b490744f1fc3b47e9ff3db3968c420ffa10c",
+  "source_file": "data/raw/cardiovascular/kaggle_v1/cardio_train.csv"
+}

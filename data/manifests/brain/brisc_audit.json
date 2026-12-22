@@ -1,0 +1,245 @@
+{
+  "source": "BRISC 2025 Kaggle dataset version 6",
+  "source_root_relative_to_workspace": "data/raw/brisc2025/kaggle_v6/brisc2025",
+  "official_source_files": {
+    "manifest_csv_sha256": "4eaa0c3b88ce1fd246d90382c1dcd1010cc126fff1bd3a4a415159661ca8b605",
+    "manifest_json_sha256": "ada767e102e9e7ee788b50188712dfe19ba825c250c362d831b560902c249e3a"
+  },
+  "manifest_rows": 15586,
+  "manifest_files_checked": 15586,
+  "classification_samples": 6000,
+  "classification_official_split_counts": {
+    "test": {
+      "rows": 1000,
+      "classes": {
+        "glioma": 254,
+        "meningioma": 306,
+        "no_tumor": 140,
+        "pituitary": 300
+      }
+    },
+    "train": {
+      "rows": 5000,
+      "classes": {
+        "glioma": 1147,
+        "meningioma": 1329,
+        "no_tumor": 1067,
+        "pituitary": 1457
+      }
+    }
+  },
+  "classification_prepared_split_counts": {
+    "excluded_train_test_duplicate": {
+      "rows": 106,
+      "classes": {
+        "meningioma": 99,
+        "pituitary": 7
+      }
+    },
+    "test": {
+      "rows": 1000,
+      "classes": {
+        "glioma": 254,
+        "meningioma": 306,
+        "no_tumor": 140,
+        "pituitary": 300
+      }
+    },
+    "train": {
+      "rows": 4191,
+      "classes": {
+        "glioma": 981,
+        "meningioma": 1069,
+        "no_tumor": 894,
+        "pituitary": 1247
+      }
+    },
+    "validation": {
+      "rows": 703,
+      "classes": {
+        "glioma": 166,
+        "meningioma": 161,
+        "no_tumor": 173,
+        "pituitary": 203
+      }
+    }
+  },
+  "segmentation_image_count": 4793,
+  "segmentation_mask_count": 4793,
+  "segmentation_pairs_verified": 4793,
+  "segmentation_prepared_split_counts": {
+    "excluded_train_test_duplicate": {
+      "rows": 106,
+      "classes": {
+        "meningioma": 99,
+        "pituitary": 7
+      }
+    },
+    "test": {
+      "rows": 860,
+      "classes": {
+        "glioma": 254,
+        "meningioma": 306,
+        "pituitary": 300
+      }
+    },
+    "train": {
+      "rows": 3297,
+      "classes": {
+        "glioma": 981,
+        "meningioma": 1069,
+        "pituitary": 1247
+      }
+    },
+    "validation": {
+      "rows": 530,
+      "classes": {
+        "glioma": 166,
+        "meningioma": 161,
+        "pituitary": 203
+      }
+    }
+  },
+  "segmentation_classes": [
+    "glioma",
+    "meningioma",
+    "pituitary"
+  ],
+  "no_tumor_segmentation_pair_count": 0,
+  "empty_binary_mask_count": 0,
+  "mask_pixel_histogram": {
+    "minimum_value": 0,
+    "maximum_value": 255,
+    "intermediate_gray_pixel_count": 4171563,
+    "background_pixel_count": 1202996838,
+    "foreground_pixel_count": 19804109
+  },
+  "image_dimensions": {
+    "classification_unique_sizes": 183,
+    "classification_most_common": [
+      {
+        "size": "512x512",
+        "count": 4881
+      },
+      {
+        "size": "369x369",
+        "count": 363
+      },
+      {
+        "size": "216x369",
+        "count": 354
+      },
+      {
+        "size": "256x256",
+        "count": 32
+      },
+      {
+        "size": "187x369",
+        "count": 21
+      },
+      {
+        "size": "225x225",
+        "count": 20
+      },
+      {
+        "size": "202x369",
+        "count": 19
+      },
+      {
+        "size": "210x369",
+        "count": 12
+      },
+      {
+        "size": "236x236",
+        "count": 11
+      },
+      {
+        "size": "442x442",
+        "count": 10
+      }
+    ],
+    "segmentation_unique_sizes": 140,
+    "segmentation_most_common": [
+      {
+        "size": "512x512",
+        "count": 4504
+      },
+      {
+        "size": "256x256",
+        "count": 30
+      },
+      {
+        "size": "225x225",
+        "count": 15
+      },
+      {
+        "size": "442x442",
+        "count": 8
+      },
+      {
+        "size": "201x251",
+        "count": 5
+      },
+      {
+        "size": "455x500",
+        "count": 5
+      },
+      {
+        "size": "554x554",
+        "count": 5
+      },
+      {
+        "size": "212x237",
+        "count": 4
+      },
+      {
+        "size": "210x240",
+        "count": 4
+      },
+      {
+        "size": "200x223",
+        "count": 4
+      }
+    ]
+  },
+  "corrupt_image_count": 0,
+  "corrupt_mask_count": 0,
+  "exact_duplicate_pixel_groups": 134,
+  "samples_in_exact_duplicate_pixel_groups": 278,
+  "perceptual_candidate_pairs": 243251,
+  "perceptual_pairs_reviewed_dhash_hamming_le_3": 1346,
+  "verified_near_duplicate_pairs_ssim_ge_0_98": 45,
+  "near_duplicate_cross_split_pairs": 23,
+  "duplicate_group_count": 5845,
+  "official_train_test_duplicate_groups": 92,
+  "contaminated_official_train_samples_excluded": 106,
+  "official_test_rows_preserved": 1000,
+  "clean_test_rows": 984,
+  "official_test_duplicate_groups_collapsed": 16,
+  "official_test_conflicting_label_groups_excluded_from_clean_test": 0,
+  "class_mapping": {
+    "0": "glioma",
+    "1": "meningioma",
+    "2": "no_tumor",
+    "3": "pituitary"
+  },
+  "patient_level_ids_available": false,
+  "patient_independence_claim": "not established; grouping uses pixels/perceptual hashes only",
+  "cross_task_split_mismatches": 0,
+  "duplicate_group_max_size": 6,
+  "source_manifest_checksums_verified": {
+    "manifest.csv": {
+      "verified": true,
+      "sha256": "4eaa0c3b88ce1fd246d90382c1dcd1010cc126fff1bd3a4a415159661ca8b605"
+    },
+    "manifest.json": {
+      "verified": true,
+      "sha256": "ada767e102e9e7ee788b50188712dfe19ba825c250c362d831b560902c249e3a"
+    }
+  },
+  "limitations": [
+    "BRISC metadata does not provide trustworthy patient identifiers.",
+    "Duplicate-group separation is a safeguard and cannot establish patient-level independence.",
+    "Official test partition is preserved; a separate deduplicated clean test manifest is provided."
+  ]
+}

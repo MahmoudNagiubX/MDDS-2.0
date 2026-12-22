@@ -1,0 +1,41 @@
+{
+  "classifier": {
+    "architecture": "EfficientNet-B2",
+    "width": 260,
+    "height": 260,
+    "color_mode": "RGB",
+    "resize_interpolation": "bilinear",
+    "scale": "float32 in [0, 1] before ImageNet normalization",
+    "mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "augmentation": "training-only, to be defined during training phase"
+  },
+  "segmentation": {
+    "architecture": "U-Net with ResNet34 encoder",
+    "width": 256,
+    "height": 256,
+    "image_color_mode": "RGB",
+    "image_resize_interpolation": "bilinear",
+    "image_mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "image_std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "mask_encoding": "0=background, 1=tumor; source grayscale threshold >=128",
+    "mask_resize_interpolation": "nearest",
+    "empty_mask_policy": "not synthesized; no-tumor images have no source segmentation pair"
+  }
+}

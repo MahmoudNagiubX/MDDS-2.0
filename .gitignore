@@ -5,6 +5,7 @@
 
 # Python environments and generated files
 .venv/
+.venv-training/
 venv/
 __pycache__/
 *.py[cod]
@@ -31,6 +32,9 @@ instance/*.sqlite3
 *.db
 *.sqlite
 *.sqlite3
+/app/ui/react_dist/
+/frontend/test-results/
+/frontend/playwright-report/
 
 # Private uploads, patient data, generated reports, and temporary output
 uploads/
@@ -51,5 +55,23 @@ app/data/datasets/
 app/data/brain_mri/
 app/data/saved_models/
 
+# Phase 03 dataset files and local quality-control images
+/data/raw/
+/data/processed/
+/data/qc/
+/checkpoints/
+/outputs/
+/artifacts/
+*.pt
+*.pth
+*.keras
+*.h5
+*.joblib
+*.cbm
+*.safetensors
+*.onnx
+/data/manifests/**/*.csv
+
 # Local logs
 *.log
+/catboost_info/

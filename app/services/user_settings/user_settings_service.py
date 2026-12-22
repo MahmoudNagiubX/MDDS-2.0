@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import Optional, Tuple, Dict, Any
 from app.core.managers.database_manager import db_manager
 from app.models.user.user import User 
+from app.services.patient_workspace_service import patient_workspace_service
 
 
 class UserSettingsService: 
@@ -74,13 +75,15 @@ class UserSettingsService:
         return True, "Password updated successfully."
 
     def clear_prediction_history(self, user_id: int) -> Tuple[bool, str]:
+        patient_workspace_service.delete_all_assessments(user_id)
         db_manager.execute(
             "DELETE FROM prediction_logs WHERE user_id = ?",
             (user_id,),
         )
-        return True, "Prediction history cleared."
+        return True, "Assessment and prediction history cleared."
 
     def delete_account(self, user_id: int) -> Tuple[bool, str]:
+        patient_workspace_service.delete_all_assessments(user_id)
         with db_manager.connection() as connection:
             connection.execute("DELETE FROM prediction_logs WHERE user_id = ?", (user_id,))
             connection.execute("DELETE FROM chat_logs WHERE user_id = ?", (user_id,))

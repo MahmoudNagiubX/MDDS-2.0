@@ -1,0 +1,356 @@
+{
+  "dataset": "Chronic Kidney Disease (UCI ID 336)",
+  "source": "https://archive.ics.uci.edu/dataset/336/chronic+kidney+disease",
+  "task": "binary chronic kidney disease classification",
+  "feature_order": [
+    "age",
+    "bp",
+    "bgr",
+    "bu",
+    "sc",
+    "sod",
+    "pot",
+    "hemo",
+    "pcv",
+    "wc",
+    "rc",
+    "sg",
+    "al",
+    "su",
+    "rbc",
+    "pc",
+    "pcc",
+    "ba",
+    "htn",
+    "dm",
+    "cad",
+    "appet",
+    "pe",
+    "ane"
+  ],
+  "features": [
+    {
+      "name": "age",
+      "source_name": "age",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": null,
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "age"
+    },
+    {
+      "name": "bp",
+      "source_name": "bp",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "blood pressure",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "blood pressure"
+    },
+    {
+      "name": "bgr",
+      "source_name": "bgr",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "blood glucose random",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "blood glucose random"
+    },
+    {
+      "name": "bu",
+      "source_name": "bu",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "blood urea",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "blood urea"
+    },
+    {
+      "name": "sc",
+      "source_name": "sc",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "serum creatinine",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "serum creatinine"
+    },
+    {
+      "name": "sod",
+      "source_name": "sod",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "sodium",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "sodium"
+    },
+    {
+      "name": "pot",
+      "source_name": "pot",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "potassium",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "potassium"
+    },
+    {
+      "name": "hemo",
+      "source_name": "hemo",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "hemoglobin",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "hemoglobin"
+    },
+    {
+      "name": "pcv",
+      "source_name": "pcv",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "packed cell volume",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "packed cell volume"
+    },
+    {
+      "name": "wc",
+      "source_name": "wbcc",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "white blood cell count",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "white blood cell count"
+    },
+    {
+      "name": "rc",
+      "source_name": "rbcc",
+      "dtype": "numeric",
+      "unit": null,
+      "medical_meaning": "red blood cell count",
+      "accepted_categories": null,
+      "missing_value_policy": "Keep NaN for CatBoost; no global imputation.",
+      "user_facing_label": "red blood cell count"
+    },
+    {
+      "name": "sg",
+      "source_name": "sg",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "specific gravity",
+      "accepted_categories": [
+        "1.005",
+        "1.010",
+        "1.015",
+        "1.020",
+        "1.025"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "specific gravity"
+    },
+    {
+      "name": "al",
+      "source_name": "al",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "albumin",
+      "accepted_categories": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "albumin"
+    },
+    {
+      "name": "su",
+      "source_name": "su",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "sugar",
+      "accepted_categories": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "sugar"
+    },
+    {
+      "name": "rbc",
+      "source_name": "rbc",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "red blood cells",
+      "accepted_categories": [
+        "abnormal",
+        "normal"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "red blood cells"
+    },
+    {
+      "name": "pc",
+      "source_name": "pc",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "pus cell",
+      "accepted_categories": [
+        "abnormal",
+        "normal"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "pus cell"
+    },
+    {
+      "name": "pcc",
+      "source_name": "pcc",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "pus cell clumps",
+      "accepted_categories": [
+        "notpresent",
+        "present"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "pus cell clumps"
+    },
+    {
+      "name": "ba",
+      "source_name": "ba",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "bacteria",
+      "accepted_categories": [
+        "notpresent",
+        "present"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "bacteria"
+    },
+    {
+      "name": "htn",
+      "source_name": "htn",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "hypertension",
+      "accepted_categories": [
+        "no",
+        "yes"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "hypertension"
+    },
+    {
+      "name": "dm",
+      "source_name": "dm",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "diabetes mellitus",
+      "accepted_categories": [
+        "no",
+        "yes"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "diabetes mellitus"
+    },
+    {
+      "name": "cad",
+      "source_name": "cad",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "coronary artery disease",
+      "accepted_categories": [
+        "no",
+        "yes"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "coronary artery disease"
+    },
+    {
+      "name": "appet",
+      "source_name": "appet",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "appetite",
+      "accepted_categories": [
+        "good",
+        "poor"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "appetite"
+    },
+    {
+      "name": "pe",
+      "source_name": "pe",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "pedal edema",
+      "accepted_categories": [
+        "no",
+        "yes"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "pedal edema"
+    },
+    {
+      "name": "ane",
+      "source_name": "ane",
+      "dtype": "categorical",
+      "unit": null,
+      "medical_meaning": "anemia",
+      "accepted_categories": [
+        "no",
+        "yes"
+      ],
+      "missing_value_policy": "__MISSING__ category for CatBoost; not imputed globally.",
+      "user_facing_label": "anemia"
+    }
+  ],
+  "categorical_features": [
+    "sg",
+    "al",
+    "su",
+    "rbc",
+    "pc",
+    "pcc",
+    "ba",
+    "htn",
+    "dm",
+    "cad",
+    "appet",
+    "pe",
+    "ane"
+  ],
+  "target": {
+    "name": "target",
+    "source_name": "class",
+    "mapping": {
+      "0": "notckd",
+      "1": "ckd"
+    },
+    "interpretation": "Small UCI sample; not evidence of clinical generalization."
+  },
+  "excluded_fields": {
+    "source_row_number": "Local source row index for reproducibility; not a patient identifier."
+  },
+  "missing_value_policy": {
+    "numeric": "Keep NaN for CatBoost.",
+    "categorical": "Normalize missing markers to __MISSING__.",
+    "zero": "Retain zero as a recorded value; never treat zero as missing."
+  },
+  "unit_policy": "Units are unknown unless explicitly stated by the UCI data dictionary; no units are inferred."
+}

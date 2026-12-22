@@ -129,6 +129,40 @@
                                 </div>
                                 <div style="background: var(--color-surface-hover); color: var(--color-text); padding: 0.75rem 1rem; border-radius: 1rem 1rem 1rem 0;">
                                     {{ assistant_reply|nl2br }}
+                                    {% if assistant_response %}
+                                        {% if assistant_response.key_points %}
+                                            <h4>Key points</h4>
+                                            <ul>{% for item in assistant_response.key_points %}<li>{{ item }}</li>{% endfor %}</ul>
+                                        {% endif %}
+                                        {% if assistant_response.clarifying_questions %}
+                                            <h4>Questions</h4>
+                                            <ul>{% for item in assistant_response.clarifying_questions %}<li>{{ item }}</li>{% endfor %}</ul>
+                                        {% endif %}
+                                        {% if assistant_response.medication_information %}
+                                            {% for medicine in assistant_response.medication_information %}
+                                                <h4>Medication information: {{ medicine.generic_name }}</h4>
+                                                {% if medicine.common_uses %}<p><strong>Labeled uses:</strong> {{ medicine.common_uses|join('; ') }}</p>{% endif %}
+                                                {% if medicine.important_precautions %}<p><strong>Label precautions:</strong> {{ medicine.important_precautions|join('; ') }}</p>{% endif %}
+                                                <p><strong>Label classification:</strong> {{ medicine.prescription_status }}</p>
+                                            {% endfor %}
+                                        {% endif %}
+                                        {% if assistant_response.next_steps %}
+                                            <h4>Next steps</h4>
+                                            <ul>{% for item in assistant_response.next_steps %}<li>{{ item }}</li>{% endfor %}</ul>
+                                        {% endif %}
+                                        {% if assistant_response.warning_signs %}
+                                            <h4>Warning signs</h4>
+                                            <ul>{% for item in assistant_response.warning_signs %}<li>{{ item }}</li>{% endfor %}</ul>
+                                        {% endif %}
+                                        {% if assistant_response.sources %}
+                                            <h4>Sources</h4>
+                                            <ul>{% for source in assistant_response.sources %}<li><a href="{{ source.url }}" target="_blank" rel="noopener noreferrer">{{ source.title }} ({{ source.provider }})</a></li>{% endfor %}</ul>
+                                        {% endif %}
+                                        {% if assistant_response.limitations %}
+                                            <h4>Limitations</h4>
+                                            <ul>{% for item in assistant_response.limitations %}<li>{{ item }}</li>{% endfor %}</ul>
+                                        {% endif %}
+                                    {% endif %}
                                 </div>
                             </div>
                         {% endif %}
@@ -146,15 +180,21 @@
                 </div>
 
                 <div style="padding: 1rem; border-top: 1px solid var(--color-border); background: var(--color-surface);">
+                    <p style="font-size: 0.85rem; color: var(--color-text-light);">Educational information only; this assistant does not diagnose or prescribe. Do not include names, contact details, or record numbers.</p>
                     <form method="post" action="{{ url_for('main.chatbot', mode=mode) }}" id="chatbot-form" style="display: flex; gap: 0.75rem;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                         <input type="hidden" name="mode" id="mode-input" value="{{ mode or 'chat' }}">
+                        <label style="font-size: 0.85rem; color: var(--color-text-light);">
+                            <input type="checkbox" name="use_patient_context" value="on">
+                            For this turn, share eligible saved health context with the assistant provider.
+                        </label>
                         <textarea
                             name="message"
                             id="message-input"
                             class="form-input"
                             placeholder="{% if mode == 'symptoms' %}Describe your symptoms...{% else %}Type your message...{% endif %}"
                             required
+                            maxlength="4000"
                             rows="1"
                             style="resize: none; min-height: 44px; padding-top: 0.75rem;"
                         ></textarea>

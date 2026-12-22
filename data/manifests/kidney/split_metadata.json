@@ -1,0 +1,143 @@
+{
+  "source_rows": 400,
+  "cleaned_rows": 400,
+  "removed_rows": 0,
+  "invalid_target_rows": 0,
+  "missing_before_normalization": {
+    "age": 9,
+    "bp": 12,
+    "bgr": 44,
+    "bu": 19,
+    "sc": 17,
+    "sod": 87,
+    "pot": 88,
+    "hemo": 52,
+    "pcv": 71,
+    "wc": 106,
+    "rc": 131,
+    "sg": 47,
+    "al": 46,
+    "su": 49,
+    "rbc": 152,
+    "pc": 65,
+    "pcc": 4,
+    "ba": 4,
+    "htn": 2,
+    "dm": 2,
+    "cad": 2,
+    "appet": 1,
+    "pe": 1,
+    "ane": 1
+  },
+  "missing_by_feature": {
+    "age": 9,
+    "bp": 12,
+    "bgr": 44,
+    "bu": 19,
+    "sc": 17,
+    "sod": 87,
+    "pot": 88,
+    "hemo": 52,
+    "pcv": 71,
+    "wc": 106,
+    "rc": 131,
+    "sg": 47,
+    "al": 46,
+    "su": 49,
+    "rbc": 152,
+    "pc": 65,
+    "pcc": 4,
+    "ba": 4,
+    "htn": 2,
+    "dm": 2,
+    "cad": 2,
+    "appet": 1,
+    "pe": 1,
+    "ane": 1
+  },
+  "duplicate_feature_rows": 0,
+  "target_counts": {
+    "ckd": 250,
+    "notckd": 150
+  },
+  "raw_sha256": "0eeea8d17f5ad8792d854999d6ddf1602ec4e116616f6ccdfdaef0ba8109e694",
+  "source_file": "data/raw/kidney/data.csv",
+  "train_development_rows": 320,
+  "test_rows": 80,
+  "train_development_target_counts": {
+    "ckd": 204,
+    "notckd": 116
+  },
+  "test_target_counts": {
+    "ckd": 46,
+    "notckd": 34
+  },
+  "duplicate_group_count": 400,
+  "duplicate_rows": 0,
+  "cross_validation_folds": {
+    "0": {
+      "rows": 64,
+      "target_counts": {
+        "ckd": 36,
+        "notckd": 28
+      }
+    },
+    "1": {
+      "rows": 64,
+      "target_counts": {
+        "ckd": 44,
+        "notckd": 20
+      }
+    },
+    "2": {
+      "rows": 64,
+      "target_counts": {
+        "ckd": 42,
+        "notckd": 22
+      }
+    },
+    "3": {
+      "rows": 64,
+      "target_counts": {
+        "ckd": 43,
+        "notckd": 21
+      }
+    },
+    "4": {
+      "rows": 64,
+      "target_counts": {
+        "ckd": 39,
+        "notckd": 25
+      }
+    }
+  },
+  "train_feature_order": [
+    "age",
+    "bp",
+    "bgr",
+    "bu",
+    "sc",
+    "sod",
+    "pot",
+    "hemo",
+    "pcv",
+    "wc",
+    "rc",
+    "sg",
+    "al",
+    "su",
+    "rbc",
+    "pc",
+    "pcc",
+    "ba",
+    "htn",
+    "dm",
+    "cad",
+    "appet",
+    "pe",
+    "ane"
+  ],
+  "target_column": "target",
+  "test_policy": "Fixed stratified 20% holdout; untouched by future model selection.",
+  "cross_validation_policy": "Stratified five-fold validation within the development subset."
+}

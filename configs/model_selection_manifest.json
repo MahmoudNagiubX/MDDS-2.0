@@ -1,0 +1,1394 @@
+{
+  "campaign": "MDDS Phases 04-06",
+  "updated_at_utc": "2026-11-30T22:06:53+00:00",
+  "models": {
+    "cardiovascular_catboost": {
+      "disease_module": "cardiovascular",
+      "architecture": "CatBoostClassifier",
+      "artifact_path": "artifacts/models/cardiovascular/heart_model.cbm",
+      "artifact_sha256": "7c0c0281c4dc84a5614778b4cc36d0d681ed3e96ddb474336968f8e283d8e336",
+      "artifact_bytes": 1243496,
+      "input_schema": {
+        "features": [
+          "age_years",
+          "gender",
+          "height",
+          "weight",
+          "ap_hi",
+          "ap_lo",
+          "cholesterol",
+          "gluc",
+          "smoke",
+          "alco",
+          "active",
+          "bmi",
+          "pulse_pressure"
+        ],
+        "categorical_features": [
+          "gender",
+          "cholesterol",
+          "gluc",
+          "smoke",
+          "alco",
+          "active"
+        ]
+      },
+      "output_schema": {
+        "classes": [
+          0,
+          1
+        ],
+        "positive_class": 1,
+        "score": "raw model probability"
+      },
+      "dataset": {
+        "name": "cardiovascular",
+        "source_version": 1,
+        "source_sha256": "b78ff607480810c3e27de3e11d52c4962a3a81dbb3d69365e1cf3394a67c2b23"
+      },
+      "split_sha256": {
+        "train": "33d3b151e3baf45c479eb3d89215ff6b58f614874e984bb66160f78143ff8840",
+        "validation": "0c9c84e6425eaf4f9659cb7a2467da26428cc775e9188421cbaec18483c9bf47",
+        "test": "4021623daf14792214d088be179a08bafd16b1882c13dcfc708a4cd9b97aafc5"
+      },
+      "training_seed": 42,
+      "training_run_id": "phase04-cardiovascular-20261128T214859Z",
+      "selected_checkpoint": {
+        "best_iteration": 1056,
+        "validation_metric": {
+          "Logloss": 0.5448216182743576,
+          "AUC": 0.7975753307165725
+        }
+      },
+      "validation_metrics": {
+        "threshold_0_5": {
+          "threshold": 0.5,
+          "accuracy": 0.7301813735479926,
+          "balanced_accuracy": 0.7301279342208259,
+          "precision_positive": 0.7567198177676537,
+          "sensitivity_recall_positive": 0.6776825785393716,
+          "specificity_negative_recall": 0.7825732899022801,
+          "f1_positive": 0.7150236762806715,
+          "roc_auc": 0.7975753307165725,
+          "average_precision": 0.7817961371058553,
+          "brier_score_raw_model_probability": 0.18224652634863134,
+          "confusion_matrix_labels_0_1": [
+            [
+              3844,
+              1068
+            ],
+            [
+              1580,
+              3322
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.0151055409903421,
+          "accuracy_95_ci_wilson": [
+            0.7213107457452822,
+            0.7388718671011095
+          ],
+          "sensitivity_95_ci_wilson": [
+            0.664464308846793,
+            0.6906225736974783
+          ],
+          "specificity_95_ci_wilson": [
+            0.7708191101057844,
+            0.7938858226162138
+          ]
+        },
+        "selected_threshold": {
+          "threshold": 0.37372343874295527,
+          "accuracy": 0.7149989810474832,
+          "balanced_accuracy": 0.7150855879472182,
+          "precision_positive": 0.683394319567869,
+          "sensitivity_recall_positive": 0.8000815993472052,
+          "specificity_negative_recall": 0.6300895765472313,
+          "f1_positive": 0.7371487642138896,
+          "roc_auc": 0.7975753307165725,
+          "average_precision": 0.7817961371058553,
+          "brier_score_raw_model_probability": 0.18224652634863134,
+          "confusion_matrix_labels_0_1": [
+            [
+              3095,
+              1817
+            ],
+            [
+              980,
+              3922
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.0151055409903421,
+          "accuracy_95_ci_wilson": [
+            0.705985023358233,
+            0.7238446858519869
+          ],
+          "sensitivity_95_ci_wilson": [
+            0.7886525319558504,
+            0.8110406990689751
+          ],
+          "specificity_95_ci_wilson": [
+            0.6164914856824026,
+            0.6434843442955203
+          ]
+        }
+      },
+      "test_metrics": {
+        "threshold_0_5": {
+          "threshold": 0.5,
+          "accuracy": 0.7414161996943454,
+          "balanced_accuracy": 0.7408163640768808,
+          "precision_positive": 0.7592884485476245,
+          "sensitivity_recall_positive": 0.6965502995248916,
+          "specificity_negative_recall": 0.7850824286288701,
+          "f1_positive": 0.7265675500969618,
+          "roc_auc": 0.8045730382164076,
+          "average_precision": 0.7842489719552733,
+          "brier_score_raw_model_probability": 0.17865279923497476,
+          "confusion_matrix_labels_0_1": [
+            [
+              3905,
+              1069
+            ],
+            [
+              1469,
+              3372
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.014329593741977448,
+          "accuracy_95_ci_wilson": [
+            0.7326604385449975,
+            0.7499830537382468
+          ],
+          "sensitivity_95_ci_wilson": [
+            0.6834475034403723,
+            0.7093413959944411
+          ],
+          "specificity_95_ci_wilson": [
+            0.7734491559443949,
+            0.79627568222643
+          ]
+        },
+        "selected_threshold": {
+          "threshold": 0.37372343874295527,
+          "accuracy": 0.7183902190524707,
+          "balanced_accuracy": 0.7195288044827526,
+          "precision_positive": 0.6820971418551639,
+          "sensitivity_recall_positive": 0.803552984920471,
+          "specificity_negative_recall": 0.6355046240450342,
+          "f1_positive": 0.7378603945371776,
+          "roc_auc": 0.8045730382164076,
+          "average_precision": 0.7842489719552733,
+          "brier_score_raw_model_probability": 0.17865279923497476,
+          "confusion_matrix_labels_0_1": [
+            [
+              3161,
+              1813
+            ],
+            [
+              951,
+              3890
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.014329593741977448,
+          "accuracy_95_ci_wilson": [
+            0.709407642127158,
+            0.7272019066000563
+          ],
+          "sensitivity_95_ci_wilson": [
+            0.7921218608144963,
+            0.8145027190272885
+          ],
+          "specificity_95_ci_wilson": [
+            0.6220293483744217,
+            0.6487707510100182
+          ]
+        }
+      },
+      "threshold_metadata": {
+        "threshold": 0.37372343874295527,
+        "selection_rule": "highest threshold with validation sensitivity >= 0.80",
+        "target_sensitivity": 0.8,
+        "validation_sensitivity": 0.8000815993472052,
+        "validation_specificity": 0.6300895765472313
+      },
+      "runtime_dependencies": {
+        "python": "3.12.10",
+        "catboost": "1.2.10",
+        "numpy": "2.5.5",
+        "pandas": "3.1.1",
+        "scikit_learn": "1.7.2",
+        "torch": "2.11.0+cu128",
+        "torchvision": "0.26.0+cu128",
+        "cuda_runtime": "12.8",
+        "cuda_available": true,
+        "device": "NVIDIA GeForce RTX 4050 Laptop GPU"
+      },
+      "limitations": [
+        "Kaggle dataset license is not declared by source metadata; raw data remains local."
+      ],
+      "deployment_readiness": "research artifact; requires integration and clinical review",
+      "inference_smoke": {
+        "artifact_loaded": true,
+        "artifact_sha256_verified": true,
+        "feature_order_verified": true,
+        "input_type": "synthetic median/mode feature prototype",
+        "output_shape": [
+          1,
+          2
+        ],
+        "output_finite": true,
+        "probability_sum": 1.0,
+        "shap_shape": [
+          1,
+          14
+        ],
+        "shap_finite": true,
+        "latency": {
+          "device": "CPU",
+          "warmup_iterations": 5,
+          "measured_runs": 100,
+          "median_latency_ms": 0.3860499709844589,
+          "mean_latency_ms": 0.4110420006327331,
+          "peak_gpu_memory_bytes": 0
+        }
+      }
+    },
+    "diabetes_catboost": {
+      "disease_module": "diabetes",
+      "architecture": "CatBoostClassifier",
+      "artifact_path": "artifacts/models/diabetes/diabetes_model_feature_reduced_feature-reduced-20261130T214551Z.cbm",
+      "artifact_sha256": "b3291876c02d39b81fea92971bb61c856209f883f75a75bda5d57df205e02653",
+      "artifact_bytes": 485248,
+      "input_schema": {
+        "features": [
+          "HighBP",
+          "HighChol",
+          "BMI",
+          "Smoker",
+          "Stroke",
+          "HeartDiseaseorAttack",
+          "PhysActivity",
+          "GenHlth",
+          "MentHlth",
+          "PhysHlth",
+          "DiffWalk",
+          "Sex",
+          "Age"
+        ],
+        "categorical_features": [
+          "DiffWalk",
+          "HeartDiseaseorAttack",
+          "HighBP",
+          "HighChol",
+          "PhysActivity",
+          "Sex",
+          "Smoker",
+          "Stroke"
+        ]
+      },
+      "output_schema": {
+        "classes": [
+          0,
+          1
+        ],
+        "positive_class": 1,
+        "score": "raw model probability"
+      },
+      "dataset": {
+        "name": "diabetes",
+        "source_sha256": "9f71fda9d4ae5f4878c99b9233b6a16accfa9a17c194116a6b78100540934964",
+        "source_version": "Fri Nov 03 2023"
+      },
+      "split_sha256": {
+        "test": "09c5141d56498fe7d6279486e76d6dd9b0e6b5f2eaab69d77e6f596c3ce470bf",
+        "train": "397f091bd06bd80c7193815eeae7593222e49165108e046816d7ad4da450782a",
+        "validation": "9517e650fa0bd9910699b4eca40f995b115f8c8bfb777fd79c86e7f58c6fd1cc"
+      },
+      "training_seed": 42,
+      "training_run_id": "feature-reduced-20261130T214551Z",
+      "selected_checkpoint": {
+        "best_iteration": 405,
+        "selection": "validation ROC-AUC with early stopping"
+      },
+      "validation_metrics": {
+        "selected_threshold": {
+          "accuracy": 0.7132302640580107,
+          "accuracy_95_ci_wilson": [
+            0.7085711850306379,
+            0.7178445183879899
+          ],
+          "average_precision": 0.425252701445118,
+          "balanced_accuracy": 0.7496806822698876,
+          "brier_score_raw_model_probability": 0.17581640052352038,
+          "confusion_matrix_labels_0_1": [
+            [
+              22019,
+              9469
+            ],
+            [
+              1011,
+              4046
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.24075389157063143,
+          "f1_positive": 0.4357096704716778,
+          "precision_positive": 0.2993710691823899,
+          "roc_auc": 0.8278202896281175,
+          "sensitivity_95_ci_wilson": [
+            0.7888300078492614,
+            0.8108726186862145
+          ],
+          "sensitivity_recall_positive": 0.8000790982796124,
+          "specificity_95_ci_wilson": [
+            0.6941930919921164,
+            0.7043228207768595
+          ],
+          "specificity_negative_recall": 0.6992822662601627,
+          "threshold": 0.4899683315732391
+        },
+        "threshold_0_5": {
+          "accuracy": 0.7200437816390751,
+          "accuracy_95_ci_wilson": [
+            0.7154175653547045,
+            0.7246237409065589
+          ],
+          "average_precision": 0.425252701445118,
+          "balanced_accuracy": 0.7489869175344166,
+          "brier_score_raw_model_probability": 0.17581640052352038,
+          "confusion_matrix_labels_0_1": [
+            [
+              22324,
+              9164
+            ],
+            [
+              1067,
+              3990
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.24075389157063143,
+          "f1_positive": 0.43819669430563946,
+          "precision_positive": 0.3033297856165425,
+          "roc_auc": 0.8278202896281175,
+          "sensitivity_95_ci_wilson": [
+            0.7775424195676178,
+            0.8000295004861534
+          ],
+          "sensitivity_recall_positive": 0.7890053391338738,
+          "specificity_95_ci_wilson": [
+            0.7039259811556384,
+            0.7139600277718294
+          ],
+          "specificity_negative_recall": 0.7089684959349594,
+          "threshold": 0.5
+        }
+      },
+      "test_metrics": {
+        "selected_threshold": {
+          "accuracy": 0.7155955747110659,
+          "accuracy_95_ci_wilson": [
+            0.7109401988114736,
+            0.7202054818856201
+          ],
+          "average_precision": 0.4379006557742536,
+          "balanced_accuracy": 0.7521685588579893,
+          "brier_score_raw_model_probability": 0.17389398217136695,
+          "confusion_matrix_labels_0_1": [
+            [
+              22013,
+              9364
+            ],
+            [
+              996,
+              4054
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.2387793727569119,
+          "f1_positive": 0.4390296729478016,
+          "precision_positive": 0.30213146519600537,
+          "roc_auc": 0.8296584526030766,
+          "sensitivity_95_ci_wilson": [
+            0.7915692409499749,
+            0.8135150181213818
+          ],
+          "sensitivity_recall_positive": 0.8027722772277228,
+          "specificity_95_ci_wilson": [
+            0.6964773993917474,
+            0.7066029309968423
+          ],
+          "specificity_negative_recall": 0.7015648404882557,
+          "threshold": 0.4899683315732391
+        },
+        "threshold_0_5": {
+          "accuracy": 0.7221017377220194,
+          "accuracy_95_ci_wilson": [
+            0.7174781967852312,
+            0.7266784377955083
+          ],
+          "average_precision": 0.4379006557742536,
+          "balanced_accuracy": 0.7509607308374016,
+          "brier_score_raw_model_probability": 0.17389398217136695,
+          "confusion_matrix_labels_0_1": [
+            [
+              22310,
+              9067
+            ],
+            [
+              1056,
+              3994
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.2387793727569119,
+          "f1_positive": 0.4410579206007399,
+          "precision_positive": 0.3057958808667024,
+          "roc_auc": 0.8296584526030766,
+          "sensitivity_95_ci_wilson": [
+            0.7794556175503677,
+            0.8018843278883654
+          ],
+          "sensitivity_recall_positive": 0.7908910891089109,
+          "specificity_95_ci_wilson": [
+            0.7059892061954054,
+            0.7160198708332999
+          ],
+          "specificity_negative_recall": 0.7110303725658922,
+          "threshold": 0.5
+        }
+      },
+      "threshold_metadata": {
+        "selection_rule": "highest threshold with validation sensitivity >= 0.80",
+        "target_sensitivity": 0.8,
+        "threshold": 0.4899683315732391,
+        "validation_sensitivity": 0.8000790982796124,
+        "validation_specificity": 0.6992822662601627
+      },
+      "runtime_dependencies": {
+        "python": "3.12.10",
+        "catboost": "1.2.10",
+        "numpy": "2.5.5",
+        "pandas": "3.1.1",
+        "scikit_learn": "1.7.2",
+        "torch": "2.11.0+cu128",
+        "torchvision": "0.26.0+cu128",
+        "cuda_runtime": "12.8",
+        "cuda_available": true,
+        "device": "NVIDIA GeForce RTX 4050 Laptop GPU"
+      },
+      "limitations": [
+        "Cross-sectional self-reported target; source license must be rechecked before redistribution.",
+        "Cross-sectional self-reported target; not a confirmed type 2 diabetes diagnosis."
+      ],
+      "deployment_readiness": "research artifact; requires external and clinical review",
+      "inference_smoke": {
+        "artifact_loaded": true,
+        "artifact_sha256_verified": true,
+        "feature_order_verified": true,
+        "input_type": "synthetic median/mode feature prototype",
+        "output_shape": [
+          1,
+          2
+        ],
+        "output_finite": true,
+        "probability_sum": 1.0,
+        "shap_shape": [
+          1,
+          22
+        ],
+        "shap_finite": true,
+        "latency": {
+          "device": "CPU",
+          "warmup_iterations": 5,
+          "measured_runs": 100,
+          "median_latency_ms": 0.3475999692454934,
+          "mean_latency_ms": 0.36827299976721406,
+          "peak_gpu_memory_bytes": 0
+        }
+      },
+      "feature_selection": {
+        "selected_feature_count": 13,
+        "baseline_feature_count": 21,
+        "test_comparison_passed": true,
+        "report_path": "artifacts/runs/feature_optimization/feature-reduced-20261130T214551Z/diabetes-final-comparison.json"
+      }
+    },
+    "kidney_catboost": {
+      "disease_module": "kidney",
+      "architecture": "CatBoostClassifier",
+      "artifact_path": "artifacts/models/kidney/kidney_model.cbm",
+      "artifact_sha256": "7383062a13beb2149fea92241a8e2d7c38ab19501d4c653a205abeeadace890d",
+      "artifact_bytes": 14540,
+      "input_schema": {
+        "features": [
+          "age",
+          "bp",
+          "bgr",
+          "bu",
+          "sc",
+          "sod",
+          "pot",
+          "hemo",
+          "pcv",
+          "wc",
+          "rc",
+          "sg",
+          "al",
+          "su",
+          "rbc",
+          "pc",
+          "pcc",
+          "ba",
+          "htn",
+          "dm",
+          "cad",
+          "appet",
+          "pe",
+          "ane"
+        ],
+        "categorical_features": [
+          "sg",
+          "al",
+          "su",
+          "rbc",
+          "pc",
+          "pcc",
+          "ba",
+          "htn",
+          "dm",
+          "cad",
+          "appet",
+          "pe",
+          "ane"
+        ],
+        "minimum_observed_features": 22
+      },
+      "output_schema": {
+        "classes": [
+          "notckd",
+          "ckd"
+        ],
+        "positive_class": "ckd",
+        "score": "raw model probability"
+      },
+      "dataset": {
+        "name": "kidney",
+        "source_version": "Mon Mar 04 2024",
+        "source_sha256": "0eeea8d17f5ad8792d854999d6ddf1602ec4e116616f6ccdfdaef0ba8109e694"
+      },
+      "split_sha256": {
+        "train_development": "7e7e8d7c77fc85839b0e4c90227392389d66c85788ca0fd827fe8f6df7f86ea6",
+        "test": "43aa3f941dbe59e04209f4f5a64c0050f3c4042bb178eee0b0c0075d21692252",
+        "cv_folds": "e1ab77daa1bd0b64b90ff9138a7f80ff3652c7830ebb329e4c361bd9553a9343"
+      },
+      "training_seed": 42,
+      "training_run_id": "phase04-kidney-20261128T215405Z",
+      "selected_checkpoint": {
+        "iterations": 19,
+        "selection": "median of fold best iteration counts"
+      },
+      "validation_metrics": {
+        "fold_mean_std": {
+          "accuracy": {
+            "mean": 0.978125,
+            "std": 0.00855816496101822
+          },
+          "balanced_accuracy": {
+            "mean": 0.971557535487768,
+            "std": 0.016013632939250483
+          },
+          "precision_positive": {
+            "mean": 0.9714916820690082,
+            "std": 0.019219568641167604
+          },
+          "sensitivity_recall_positive": {
+            "mean": 0.9953488372093023,
+            "std": 0.010400316174417645
+          },
+          "specificity_negative_recall": {
+            "mean": 0.9477662337662338,
+            "std": 0.03905058972583603
+          },
+          "f1_positive": {
+            "mean": 0.9831099471752172,
+            "std": 0.006263521673159129
+          },
+          "roc_auc": {
+            "mean": 1.0,
+            "std": 0.0
+          },
+          "average_precision": {
+            "mean": 1.0,
+            "std": 5.551115123125783e-17
+          }
+        },
+        "out_of_fold": {
+          "threshold_0_5": {
+            "threshold": 0.5,
+            "accuracy": 0.978125,
+            "balanced_accuracy": 0.9716869506423259,
+            "precision_positive": 0.9712918660287081,
+            "sensitivity_recall_positive": 0.9950980392156863,
+            "specificity_negative_recall": 0.9482758620689655,
+            "f1_positive": 0.9830508474576272,
+            "roc_auc": 0.994210615280595,
+            "average_precision": 0.996290448592551,
+            "brier_score_raw_model_probability": 0.08552965984443152,
+            "confusion_matrix_labels_0_1": [
+              [
+                110,
+                6
+              ],
+              [
+                1,
+                203
+              ]
+            ],
+            "expected_calibration_error_15_bins": 0.21376437597991693,
+            "accuracy_95_ci_wilson": [
+              0.9555420481102652,
+              0.9893643505735357
+            ],
+            "sensitivity_95_ci_wilson": [
+              0.972759799694777,
+              0.9991341811059866
+            ],
+            "specificity_95_ci_wilson": [
+              0.8917305061462193,
+              0.9760816725963877
+            ]
+          },
+          "selected_threshold": {
+            "threshold": 0.5837266230818311,
+            "accuracy": 0.86875,
+            "balanced_accuracy": 0.893340094658553,
+            "precision_positive": 0.9879518072289156,
+            "sensitivity_recall_positive": 0.803921568627451,
+            "specificity_negative_recall": 0.9827586206896551,
+            "f1_positive": 0.8864864864864865,
+            "roc_auc": 0.994210615280595,
+            "average_precision": 0.996290448592551,
+            "brier_score_raw_model_probability": 0.08552965984443152,
+            "confusion_matrix_labels_0_1": [
+              [
+                114,
+                2
+              ],
+              [
+                40,
+                164
+              ]
+            ],
+            "expected_calibration_error_15_bins": 0.21376437597991693,
+            "accuracy_95_ci_wilson": [
+              0.8273385534620491,
+              0.9014127866993137
+            ],
+            "sensitivity_95_ci_wilson": [
+              0.7440352190567222,
+              0.8525729671774099
+            ],
+            "specificity_95_ci_wilson": [
+              0.9393078755773211,
+              0.9952590861454863
+            ]
+          }
+        }
+      },
+      "test_metrics": {
+        "threshold_0_5": {
+          "threshold": 0.5,
+          "accuracy": 0.9875,
+          "balanced_accuracy": 0.9891304347826086,
+          "precision_positive": 1.0,
+          "sensitivity_recall_positive": 0.9782608695652174,
+          "specificity_negative_recall": 1.0,
+          "f1_positive": 0.989010989010989,
+          "roc_auc": 1.0,
+          "average_precision": 0.9999999999999999,
+          "brier_score_raw_model_probability": 0.04524144569858944,
+          "confusion_matrix_labels_0_1": [
+            [
+              34,
+              0
+            ],
+            [
+              1,
+              45
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.20141937218011424,
+          "accuracy_95_ci_wilson": [
+            0.9325356757603457,
+            0.9977900813816939
+          ],
+          "sensitivity_95_ci_wilson": [
+            0.8866444550566697,
+            0.9961522448887572
+          ],
+          "specificity_95_ci_wilson": [
+            0.8984820937803899,
+            1.0
+          ]
+        },
+        "selected_threshold": {
+          "threshold": 0.5837266230818311,
+          "accuracy": 0.9875,
+          "balanced_accuracy": 0.9891304347826086,
+          "precision_positive": 1.0,
+          "sensitivity_recall_positive": 0.9782608695652174,
+          "specificity_negative_recall": 1.0,
+          "f1_positive": 0.989010989010989,
+          "roc_auc": 1.0,
+          "average_precision": 0.9999999999999999,
+          "brier_score_raw_model_probability": 0.04524144569858944,
+          "confusion_matrix_labels_0_1": [
+            [
+              34,
+              0
+            ],
+            [
+              1,
+              45
+            ]
+          ],
+          "expected_calibration_error_15_bins": 0.20141937218011424,
+          "accuracy_95_ci_wilson": [
+            0.9325356757603457,
+            0.9977900813816939
+          ],
+          "sensitivity_95_ci_wilson": [
+            0.8866444550566697,
+            0.9961522448887572
+          ],
+          "specificity_95_ci_wilson": [
+            0.8984820937803899,
+            1.0
+          ]
+        }
+      },
+      "threshold_metadata": {
+        "threshold": 0.5837266230818311,
+        "selection_rule": "highest threshold with validation sensitivity >= 0.80",
+        "target_sensitivity": 0.8,
+        "validation_sensitivity": 0.803921568627451,
+        "validation_specificity": 0.9827586206896551
+      },
+      "runtime_dependencies": {
+        "python": "3.12.10",
+        "catboost": "1.2.10",
+        "numpy": "2.5.5",
+        "pandas": "3.1.1",
+        "scikit_learn": "1.7.2",
+        "torch": "2.11.0+cu128",
+        "torchvision": "0.26.0+cu128",
+        "cuda_runtime": "12.8",
+        "cuda_available": true,
+        "device": "NVIDIA GeForce RTX 4050 Laptop GPU"
+      },
+      "limitations": [
+        "Only 400 source samples; no external validation and substantial missingness.",
+        "Only 80 held-out test records; confidence intervals are wide."
+      ],
+      "deployment_readiness": "research artifact; requires integration and clinical review",
+      "inference_smoke": {
+        "artifact_loaded": true,
+        "artifact_sha256_verified": true,
+        "feature_order_verified": true,
+        "input_type": "synthetic median/mode feature prototype",
+        "output_shape": [
+          1,
+          2
+        ],
+        "output_finite": true,
+        "probability_sum": 1.0,
+        "shap_shape": [
+          1,
+          25
+        ],
+        "shap_finite": true,
+        "latency": {
+          "device": "CPU",
+          "warmup_iterations": 5,
+          "measured_runs": 100,
+          "median_latency_ms": 0.29689999064430594,
+          "mean_latency_ms": 0.3442059992812574,
+          "peak_gpu_memory_bytes": 0
+        }
+      }
+    },
+    "brain_efficientnet_b2": {
+      "disease_module": "brain_tumor_classification",
+      "architecture": "EfficientNet-B2",
+      "artifact_path": "artifacts/models/brain_classification/best_model.pt",
+      "artifact_sha256": "5cd851bac9cbc14d81b45827ca4c6f8b856e24a253d5847040461a6fd38f6bc7",
+      "artifact_bytes": 31283283,
+      "input_schema": {
+        "architecture": "EfficientNet-B2",
+        "width": 260,
+        "height": 260,
+        "color_mode": "RGB",
+        "resize_interpolation": "bilinear",
+        "scale": "float32 in [0, 1] before ImageNet normalization",
+        "mean": [
+          0.485,
+          0.456,
+          0.406
+        ],
+        "std": [
+          0.229,
+          0.224,
+          0.225
+        ],
+        "augmentation": "training-only, to be defined during training phase"
+      },
+      "output_schema": {
+        "classes": {
+          "0": "glioma",
+          "1": "meningioma",
+          "2": "no_tumor",
+          "3": "pituitary"
+        },
+        "score": "raw softmax output"
+      },
+      "dataset": {
+        "name": "brisc2025",
+        "source_version": 6,
+        "source_sha256": "edc2295d0eb6be19aa4ecee74974db0efbb5e088ddcdfde5229e3e2bfb0d010b"
+      },
+      "split_sha256": {
+        "classification_train": "173c1ddae8537a55f53b7e0c0e31d7dfcd046c2d6b689111557bfc8845be85a1",
+        "classification_validation": "016b576370a820e0a5b93e8e7df13e112edad689aced98f64ffff14f56697129",
+        "classification_test_clean": "d0e024443e2baa444d8688dced8ff673caab732d325eb1b75be13f3c50aea9c6",
+        "classification_test_official": "52204f1c09a539749c97725d4554aaf914f42a625dbe106dd903d52812e7fd80"
+      },
+      "training_seed": 42,
+      "training_run_id": "phase05-brain-classification-20261128T232827Z",
+      "selected_checkpoint": {
+        "epoch": 15,
+        "validation_macro_f1": 0.9957705911701458,
+        "validation_loss": 0.039127624390983315
+      },
+      "validation_metrics": {
+        "sample_count": 703,
+        "accuracy": 0.9957325746799431,
+        "macro_precision": 0.9957705911701458,
+        "macro_recall": 0.9957705911701458,
+        "macro_f1": 0.9957705911701458,
+        "weighted_f1": 0.9957325746799431,
+        "roc_auc_ovr_macro": 0.9994280689815025,
+        "brier_score_multiclass_raw_probability": 0.00893932448411314,
+        "expected_calibration_error_max_confidence_15_bins": 0.004951537333715041,
+        "per_class": {
+          "0": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 166.0
+          },
+          "1": {
+            "precision": 0.9937888198757764,
+            "recall": 0.9937888198757764,
+            "f1-score": 0.9937888198757764,
+            "support": 161.0
+          },
+          "2": {
+            "precision": 0.9942196531791907,
+            "recall": 0.9942196531791907,
+            "f1-score": 0.9942196531791907,
+            "support": 173.0
+          },
+          "3": {
+            "precision": 0.9950738916256158,
+            "recall": 0.9950738916256158,
+            "f1-score": 0.9950738916256158,
+            "support": 203.0
+          }
+        },
+        "confusion_matrix_labels_class_index": [
+          [
+            166,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            160,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            172,
+            1
+          ],
+          [
+            0,
+            1,
+            0,
+            202
+          ]
+        ],
+        "decision_rule": "argmax of softmax probabilities"
+      },
+      "test_metrics": {
+        "duplicate_controlled_clean": {
+          "sample_count": 984,
+          "accuracy": 0.9522357723577236,
+          "macro_precision": 0.938391110258704,
+          "macro_recall": 0.9594963181547458,
+          "macro_f1": 0.9445247977128366,
+          "weighted_f1": 0.9524692384614427,
+          "roc_auc_ovr_macro": 0.9981947342852509,
+          "brier_score_multiclass_raw_probability": 0.0820418791272585,
+          "expected_calibration_error_max_confidence_15_bins": 0.04058465516058415,
+          "per_class": {
+            "0": {
+              "precision": 0.98046875,
+              "recall": 0.9920948616600791,
+              "f1-score": 0.9862475442043221,
+              "support": 253.0
+            },
+            "1": {
+              "precision": 0.9919678714859438,
+              "recall": 0.8458904109589042,
+              "f1-score": 0.9131238447319778,
+              "support": 292.0
+            },
+            "2": {
+              "precision": 0.7942857142857143,
+              "recall": 1.0,
+              "f1-score": 0.8853503184713376,
+              "support": 139.0
+            },
+            "3": {
+              "precision": 0.9868421052631579,
+              "recall": 1.0,
+              "f1-score": 0.9933774834437086,
+              "support": 300.0
+            }
+          },
+          "confusion_matrix_labels_class_index": [
+            [
+              251,
+              2,
+              0,
+              0
+            ],
+            [
+              5,
+              247,
+              36,
+              4
+            ],
+            [
+              0,
+              0,
+              139,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              300
+            ]
+          ],
+          "decision_rule": "argmax of softmax probabilities",
+          "cross_entropy_loss": 0.248583455880483
+        },
+        "official_partition": {
+          "sample_count": 1000,
+          "accuracy": 0.951,
+          "macro_precision": 0.9365602177571031,
+          "macro_recall": 0.9596328032525346,
+          "macro_f1": 0.9434405612185977,
+          "weighted_f1": 0.951359788785446,
+          "roc_auc_ovr_macro": 0.9980535262635732,
+          "brier_score_multiclass_raw_probability": 0.08442721230569757,
+          "expected_calibration_error_max_confidence_15_bins": 0.041962916582822835,
+          "per_class": {
+            "0": {
+              "precision": 0.980544747081712,
+              "recall": 0.9921259842519685,
+              "f1-score": 0.9863013698630136,
+              "support": 254.0
+            },
+            "1": {
+              "precision": 0.9923371647509579,
+              "recall": 0.8464052287581699,
+              "f1-score": 0.9135802469135802,
+              "support": 306.0
+            },
+            "2": {
+              "precision": 0.7865168539325843,
+              "recall": 1.0,
+              "f1-score": 0.8805031446540881,
+              "support": 140.0
+            },
+            "3": {
+              "precision": 0.9868421052631579,
+              "recall": 1.0,
+              "f1-score": 0.9933774834437086,
+              "support": 300.0
+            }
+          },
+          "confusion_matrix_labels_class_index": [
+            [
+              252,
+              2,
+              0,
+              0
+            ],
+            [
+              5,
+              259,
+              38,
+              4
+            ],
+            [
+              0,
+              0,
+              140,
+              0
+            ],
+            [
+              0,
+              0,
+              0,
+              300
+            ]
+          ],
+          "decision_rule": "argmax of softmax probabilities",
+          "cross_entropy_loss": 0.2602928501367569
+        }
+      },
+      "threshold_calibration_metadata": "Validation-fitted temperature scaling and a validation-only selective acceptance cutoff are recorded below; this is not clinical probability calibration or an OOD detector.",
+      "inference_calibration": {
+        "calibration_id": "brisc-temperature-scaling-v1",
+        "fitted_on": "validation",
+        "temperature": 1.8843360411437886,
+        "selective_acceptance_threshold": 0.99399733543396,
+        "threshold_rule": "Highest validation coverage with at least 99.9% accuracy among accepted samples and at least 20% validation coverage.",
+        "validation": {
+          "sample_count": 703,
+          "raw_negative_log_likelihood": 0.03880122093324766,
+          "scaled_negative_log_likelihood": 0.026874150644934782,
+          "raw_multiclass_brier_score": 0.008782268799259281,
+          "scaled_multiclass_brier_score": 0.009161771510635562,
+          "raw_ece_15_bins": 0.004782616159485186,
+          "scaled_ece_15_bins": 0.0022694731335212923,
+          "selective_coverage": 0.8776671408250356,
+          "selective_accuracy": 1.0
+        },
+        "duplicate_clean_test_once": {
+          "sample_count": 984,
+          "raw_negative_log_likelihood": 0.2523924882073863,
+          "scaled_negative_log_likelihood": 0.1565888170622817,
+          "raw_multiclass_brier_score": 0.08246516178198461,
+          "scaled_multiclass_brier_score": 0.0741694764626869,
+          "raw_ece_15_bins": 0.036932391424973836,
+          "scaled_ece_15_bins": 0.024627529478412305,
+          "selective_coverage": 0.818089430894309,
+          "selective_accuracy": 0.9937888198757764,
+          "accuracy_without_rejection": 0.9522357723577236
+        },
+        "evaluation_report": "docs/brain_classifier_calibration_evaluation.json",
+        "limitations": [
+          "BRISC metadata has no trustworthy patient identifiers; patient-level independence is not established.",
+          "The duplicate-clean test is not external clinical validation.",
+          "Temperature scaling and selective rejection do not detect OOD modalities and do not produce clinical probabilities."
+        ]
+      },
+      "runtime_dependencies": {
+        "python": "3.12.10",
+        "catboost": "1.2.10",
+        "numpy": "2.5.5",
+        "pandas": "3.1.1",
+        "scikit_learn": "1.7.2",
+        "torch": "2.11.0+cu128",
+        "torchvision": "0.26.0+cu128",
+        "cuda_runtime": "12.8",
+        "cuda_available": true,
+        "device": "NVIDIA GeForce RTX 4050 Laptop GPU"
+      },
+      "limitations": [
+        "No patient IDs; duplicate-controlled partitions are not patient-level independent."
+      ],
+      "deployment_readiness": "research artifact; requires inference integration and clinical review",
+      "inference_smoke": {
+        "artifact_loaded": true,
+        "artifact_sha256_verified": true,
+        "class_mapping_verified": true,
+        "input_shape": [
+          1,
+          3,
+          260,
+          260
+        ],
+        "output_shape": [
+          1,
+          4
+        ],
+        "output_finite": true,
+        "probability_sum": 0.9999999403953552,
+        "fixture_true_class": "glioma",
+        "fixture_prediction_class": "glioma",
+        "gradcam": {
+          "relative_image_path": "classification_task/train/glioma/brisc2025_train_00003_gl_ax_t1.jpg",
+          "true_class": "glioma",
+          "predicted_class": "glioma",
+          "explanation_class": "glioma",
+          "correct": true,
+          "heatmap_shape": [
+            260,
+            260
+          ],
+          "heatmap_min": 0.0,
+          "heatmap_max": 1.0,
+          "overlay_path": "artifacts/evaluation/inference_smoke/efficientnet_gradcam.png"
+        },
+        "latency": {
+          "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
+          "warmup_iterations": 5,
+          "measured_runs": 30,
+          "median_latency_ms": 74.3335000006482,
+          "mean_latency_ms": 75.58187666193892,
+          "peak_gpu_memory_bytes": 128645632
+        }
+      }
+    },
+    "brain_unet_resnet34": {
+      "disease_module": "brain_tumor_segmentation",
+      "architecture": "U-Net with ResNet34 encoder",
+      "artifact_path": "artifacts/models/brain_segmentation/best_model.pt",
+      "artifact_sha256": "f61f86be67a6779b909626f222dfa4e25ce69efd1444de1e521a89ad24567262",
+      "artifact_bytes": 97921467,
+      "input_schema": {
+        "architecture": "U-Net with ResNet34 encoder",
+        "width": 256,
+        "height": 256,
+        "image_color_mode": "RGB",
+        "image_resize_interpolation": "bilinear",
+        "image_mean": [
+          0.485,
+          0.456,
+          0.406
+        ],
+        "image_std": [
+          0.229,
+          0.224,
+          0.225
+        ],
+        "mask_encoding": "0=background, 1=tumor; source grayscale threshold >=128",
+        "mask_resize_interpolation": "nearest",
+        "empty_mask_policy": "not synthesized; no-tumor images have no source segmentation pair"
+      },
+      "output_schema": {
+        "shape": "N\u00d71\u00d7256\u00d7256 logits",
+        "activation_for_inference": "sigmoid once",
+        "mask_values": [
+          0,
+          1
+        ]
+      },
+      "dataset": {
+        "name": "brisc2025",
+        "source_version": 6,
+        "source_sha256": "edc2295d0eb6be19aa4ecee74974db0efbb5e088ddcdfde5229e3e2bfb0d010b"
+      },
+      "split_sha256": {
+        "segmentation_train": "0d9d4b9f3e9b307252d9b67512de4b2f09ecd5764142604edbe4e5b3e3d72674",
+        "segmentation_validation": "f82333f61dd9a869f09f5722acc261e3670c2f92e3596b2d68d98657ead50441",
+        "segmentation_test": "f6697222c1930281d4102d5ba1b4529825ba7979fb51eaa1c9b9970b1b4243f3"
+      },
+      "training_seed": 42,
+      "training_run_id": "phase06-brain-segmentation-20261129T005218Z",
+      "selected_checkpoint": {
+        "epoch": 19,
+        "validation_dice_at_0_5": 0.8757431888602687,
+        "validation_loss": 0.07259127116357943
+      },
+      "validation_metrics": {
+        "selection_metric": "mean per-image foreground Dice at fixed 0.5",
+        "threshold_selection": {
+          "threshold": 0.3,
+          "selection_rule": "highest validation mean per-image foreground Dice; ties prefer 0.5",
+          "validation_grid": [
+            {
+              "threshold": 0.3,
+              "mean_per_image_dice": 0.87652817592573,
+              "mean_per_image_iou": 0.8038760604473546
+            },
+            {
+              "threshold": 0.4,
+              "mean_per_image_dice": 0.8762175924351876,
+              "mean_per_image_iou": 0.8035031318319221
+            },
+            {
+              "threshold": 0.5,
+              "mean_per_image_dice": 0.8757431888602687,
+              "mean_per_image_iou": 0.8029067941748153
+            },
+            {
+              "threshold": 0.6,
+              "mean_per_image_dice": 0.8749476258352519,
+              "mean_per_image_iou": 0.8018044425088119
+            },
+            {
+              "threshold": 0.7,
+              "mean_per_image_dice": 0.8738597019821533,
+              "mean_per_image_iou": 0.8002919224686191
+            }
+          ]
+        }
+      },
+      "test_metrics": {
+        "sample_count": 860,
+        "empty_target_images": 0,
+        "foreground_positive_mask_count": 860,
+        "threshold": 0.3,
+        "mean_per_image_foreground_dice": 0.8600529898411624,
+        "std_per_image_foreground_dice": 0.18159948822531322,
+        "mean_per_image_foreground_iou": 0.7867759662833995,
+        "global_foreground_dice": 0.8834583292719952,
+        "global_foreground_iou": 0.7912452821361919,
+        "pixel_precision": 0.8848767216968132,
+        "pixel_recall_sensitivity": 0.8820444767279433,
+        "pixel_specificity": 0.9977711634206435,
+        "pixel_confusion_counts": {
+          "tp": 947157,
+          "fp": 123226,
+          "fn": 126663,
+          "tn": 55163914
+        },
+        "averaging": "mean and standard deviation of per-image foreground scores; global scores aggregate all pixels",
+        "empty_mask_policy": "both-empty gives Dice/IoU 1; one-empty gives 0 for that image",
+        "cross_entropy_plus_dice_loss": 0.08380431992889836,
+        "per_class": {
+          "glioma": {
+            "sample_count": 254,
+            "empty_target_images": 0,
+            "foreground_positive_mask_count": 254,
+            "threshold": 0.3,
+            "mean_per_image_foreground_dice": 0.7614432506376042,
+            "std_per_image_foreground_dice": 0.25589507454617383,
+            "mean_per_image_foreground_iou": 0.6690910670852797,
+            "global_foreground_dice": 0.7962910856917945,
+            "global_foreground_iou": 0.661531269085465,
+            "pixel_precision": 0.8391505553270259,
+            "pixel_recall_sensitivity": 0.7575969522441919,
+            "pixel_specificity": 0.9971253483040915,
+            "pixel_confusion_counts": {
+              "tp": 244797,
+              "fp": 46923,
+              "fn": 78326,
+              "tn": 16276098
+            },
+            "averaging": "mean and standard deviation of per-image foreground scores; global scores aggregate all pixels",
+            "empty_mask_policy": "both-empty gives Dice/IoU 1; one-empty gives 0 for that image"
+          },
+          "meningioma": {
+            "sample_count": 306,
+            "empty_target_images": 0,
+            "foreground_positive_mask_count": 306,
+            "threshold": 0.3,
+            "mean_per_image_foreground_dice": 0.9231314998726164,
+            "std_per_image_foreground_dice": 0.0971449997301172,
+            "mean_per_image_foreground_iou": 0.8687176098579343,
+            "global_foreground_dice": 0.9246270414741017,
+            "global_foreground_iou": 0.8598198737873822,
+            "pixel_precision": 0.9119919427339277,
+            "pixel_recall_sensitivity": 0.9376171621863442,
+            "pixel_specificity": 0.9973262725297348,
+            "pixel_confusion_counts": {
+              "tp": 539684,
+              "fp": 52080,
+              "fn": 35907,
+              "tn": 19426345
+            },
+            "averaging": "mean and standard deviation of per-image foreground scores; global scores aggregate all pixels",
+            "empty_mask_policy": "both-empty gives Dice/IoU 1; one-empty gives 0 for that image"
+          },
+          "pituitary": {
+            "sample_count": 300,
+            "empty_target_images": 0,
+            "foreground_positive_mask_count": 300,
+            "threshold": 0.3,
+            "mean_per_image_foreground_dice": 0.8792024888014256,
+            "std_per_image_foreground_dice": 0.12966254273657268,
+            "mean_per_image_foreground_iou": 0.8028353711584488,
+            "global_foreground_dice": 0.898750017264955,
+            "global_foreground_iou": 0.816118076145468,
+            "pixel_precision": 0.870395240209953,
+            "pixel_recall_sensitivity": 0.9290144255479538,
+            "pixel_specificity": 0.9987568828700687,
+            "pixel_confusion_counts": {
+              "tp": 162676,
+              "fp": 24223,
+              "fn": 12430,
+              "tn": 19461471
+            },
+            "averaging": "mean and standard deviation of per-image foreground scores; global scores aggregate all pixels",
+            "empty_mask_policy": "both-empty gives Dice/IoU 1; one-empty gives 0 for that image"
+          }
+        }
+      },
+      "threshold_calibration_metadata": {
+        "threshold": 0.3,
+        "selection": "validation-only grid"
+      },
+      "runtime_dependencies": {
+        "python": "3.12.10",
+        "catboost": "1.2.10",
+        "numpy": "2.5.5",
+        "pandas": "3.1.1",
+        "scikit_learn": "1.7.2",
+        "torch": "2.11.0+cu128",
+        "torchvision": "0.26.0+cu128",
+        "cuda_runtime": "12.8",
+        "cuda_available": true,
+        "device": "NVIDIA GeForce RTX 4050 Laptop GPU"
+      },
+      "limitations": [
+        "No negative/no-tumor masks; absence-of-tumor segmentation is unvalidated.",
+        "No patient-level identifiers; clinical independence is not established."
+      ],
+      "deployment_readiness": "research artifact; requires coordinate-aware inference integration and clinical review",
+      "inference_smoke": {
+        "artifact_loaded": true,
+        "artifact_sha256_verified": true,
+        "input_shape": [
+          1,
+          3,
+          256,
+          256
+        ],
+        "logit_shape": [
+          1,
+          1,
+          256,
+          256
+        ],
+        "probability_finite": true,
+        "binary_mask_values": [
+          0,
+          1
+        ],
+        "threshold": 0.3,
+        "original_overlay_size": [
+          512,
+          512
+        ],
+        "overlay_path": "artifacts/evaluation/inference_smoke/unet_overlay.png",
+        "latency": {
+          "device": "NVIDIA GeForce RTX 4050 Laptop GPU",
+          "warmup_iterations": 5,
+          "measured_runs": 30,
+          "median_latency_ms": 35.31570004997775,
+          "mean_latency_ms": 34.85522667566935,
+          "peak_gpu_memory_bytes": 297189376
+        }
+      }
+    }
+  }
+}

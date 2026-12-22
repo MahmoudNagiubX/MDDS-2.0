@@ -1,0 +1,12 @@
+# Render Blueprint for the public demo. Data is not persistent on the free plan.
+services:
+  - type: web
+    name: mdds-2
+    runtime: docker
+    plan: free
+    branch: main
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true

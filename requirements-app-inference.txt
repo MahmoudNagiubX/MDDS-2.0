@@ -1,0 +1,8 @@
+# Install with requirements-training.txt for one runtime with Flask and all five models.
+Flask==3.1.3
+Flask-WTF==1.3.0
+Groq==1.7.0
+pydantic==2.14.4
+requests==2.34.2
+python-dotenv==1.2.4
+reportlab==5.1.2

@@ -1,0 +1,11 @@
+.git
+**/node_modules
+**/__pycache__
+.env
+.env.*
+artifacts
+data
+docs
+instance
+tests
+app/ui/react_dist

@@ -1,13 +1,18 @@
 from app.services.user_settings.user_settings_service import user_settings_service
 from app.services.prediction.prediction_service import prediction_service
 from app.services.authentication.auth_service import auth_service
-from app.services.chatbot.chatbot_service import chatbot_service
+from app.services.chatbot.medical_agent import medical_agent
+from app.services.chatbot.response_schema import AssistantRequest
 from app.services.report.report_service import report_service
+from app.services.patient_workspace_service import patient_workspace_service
+from app.services.prediction.selected_assessment_service import selected_assessment_service
 from app.core.managers.database_manager import db_manager
-from app.core.managers.model_manager import model_manager
+from app.core.managers.selected_model_manager import selected_model_manager
 from werkzeug.utils import secure_filename
 from app.models.user.user import User
-from flask import send_file, send_from_directory
+from flask import current_app, send_file, send_from_directory
+from flask_wtf.csrf import generate_csrf
+from pydantic import ValidationError
 from pathlib import Path
 from uuid import uuid4
 import os
@@ -34,7 +39,7 @@ main_bp = Blueprint("main", __name__)
 def request_too_large(_error):
     message = "The request exceeds the 8 MB upload limit."
     if request.path.startswith("/api/"):
-        return jsonify({"error": message}), 413
+        return jsonify({"error": {"code": "payload_too_large", "message": message}}), 413
     return message, 413
 
 
@@ -78,7 +83,34 @@ def _remove_session_brain_upload() -> None:
 
 @main_bp.route("/")
 def welcome():
+    react_build = Path(current_app.config.get("REACT_BUILD_DIR", PROJECT_ROOT / "app" / "ui" / "react_dist"))
+    if (react_build / "index.html").is_file():
+        return redirect("/app/")
     return render_template("welcome.html")
+
+
+@main_bp.get("/app")
+def react_app_root():
+    return redirect("/app/")
+
+
+@main_bp.get("/app/")
+@main_bp.get("/app/<path:filename>")
+def react_app(filename=""):
+    """Serve the built React application without shadowing legacy Flask routes."""
+    build_dir = Path(current_app.config.get("REACT_BUILD_DIR", PROJECT_ROOT / "app" / "ui" / "react_dist")).resolve()
+    index_file = build_dir / "index.html"
+    if not index_file.is_file():
+        abort(404)
+    if filename:
+        requested = (build_dir / filename).resolve()
+        try:
+            requested.relative_to(build_dir)
+        except ValueError:
+            abort(404)
+        if requested.is_file():
+            return send_from_directory(build_dir, filename)
+    return send_from_directory(build_dir, "index.html")
 
 
 @main_bp.get("/api/health")
@@ -94,17 +126,17 @@ def api_ready():
     except Exception:
         database_status = "unavailable"
 
-    services = {
+    selected_models = selected_model_manager.readiness()
+    assistant_status = "configured_unverified" if os.getenv("GROQ_API_KEY") else "unavailable"
+    ready = database_status == "ready" and all(value == "ready" for value in selected_models.values())
+    return jsonify({
+        "status": "ready" if ready else "degraded",
+        "flask": "ready",
         "database": database_status,
-        **model_manager.readiness(),
-        "medical_assistant": (
-            "configured" if os.getenv("GROQ_API_KEY") else "unavailable"
-        ),
-    }
-    status = "ready" if all(
-        value in {"ready", "configured"} for value in services.values()
-    ) else "degraded"
-    return jsonify({"status": status, **services}), (200 if status == "ready" else 503)
+        "models": selected_models,
+        "medical_assistant": assistant_status,
+        "medical_assistant_live_verified": False,
+    }), (200 if ready else 503)
 
 
 @main_bp.route("/register", methods = ["GET", "POST"])  # Registration page.
@@ -192,65 +224,38 @@ def dashboard():
 
 @main_bp.route("/heart-disease", methods = ["GET", "POST"])
 def heart_disease():
-    if "user_id" not in session:
+    user_id = _active_session_user_id()
+    if user_id is None:
         flash("Please log in to access heart disease detection.", "error")
         return redirect(url_for("main.login"))
-    
+
     result = None
     if request.method == "POST":
-        # Required fields for heart disease prediction
-        required_fields = ["age", "sex", "cp", "trestbps", "chol", "fbs", "restecg", 
-                          "thalach", "exang", "oldpeak", "slope", "ca", "thal"]
-        
-        # Validate all required fields are present and not empty
-        missing_fields = []
-        for field in required_fields:
-            value = request.form.get(field, "").strip()
-            if not value:
-                missing_fields.append(field)
-        
-        if missing_fields:
-            flash(f"Please fill in all required fields. Missing: {', '.join(missing_fields)}", "error")
-            return redirect(url_for("main.heart_disease"))
-        
-        # Validate numeric fields are valid numbers
-        numeric_fields = ["age", "trestbps", "chol", "thalach", "oldpeak", "ca"]
-        for field in numeric_fields:
-            try:
-                value = float(request.form.get(field, ""))
-                if value < 0:
-                    flash(f"{field} must be a non-negative number.", "error")
-                    return redirect(url_for("main.heart_disease"))
-            except ValueError:
-                flash(f"{field} must be a valid number.", "error")
-                return redirect(url_for("main.heart_disease"))
-        
-        # Validate ca is between 0 and 3
+        expected_fields = {
+            "age_years", "gender", "height", "weight", "ap_hi", "ap_lo",
+            "cholesterol", "gluc", "smoke", "alco", "active",
+        }
+        form_data = {name: request.form.get(name, "") for name in expected_fields}
         try:
-            ca_value = float(request.form.get("ca", ""))
-            if ca_value < 0 or ca_value > 4:
-                flash("Number of Major Vessels (ca) must be between 0 and 4.", "error")
-                return redirect(url_for("main.heart_disease"))
-        except ValueError:
-            pass  # Already caught above
-        
-        user_id = session.get("user_id")
-        form_data = request.form.to_dict()
-        
-        try:
-            result = prediction_service.predict_heart_disease(form_data, user_id)
-            flash("Heart prediction completed (not a real diagnosis).", "success")
-        except ValueError as e:
-            flash(str(e), "error")
-            return redirect(url_for("main.heart_disease"))
-        except RuntimeError as e:
-            flash(str(e), "error")
-            return redirect(url_for("main.heart_disease"))
-        except Exception as e:
-            print(f"[ERROR] Heart disease route: {type(e).__name__}")
-            flash("Heart disease prediction failed. Please try again later.", "error")
-            return redirect(url_for("main.heart_disease"))
-    
+            assessment = selected_assessment_service.assess_tabular("cardiovascular", form_data)
+            assessment["id"] = str(uuid4())
+            assessment["result"]["next_steps"] = assessment.get("next_steps", [])
+            stored = patient_workspace_service.create_assessment(user_id, assessment)
+            result = {
+                "classification": stored["result"]["classification"],
+                "model_score": stored["result"]["model_score"],
+                "decision_threshold": stored["result"]["decision_threshold"],
+                "next_steps": stored["result"]["next_steps"],
+                "report_url": url_for("api.assessment_report", assessment_id=stored["id"]),
+            }
+            flash("Cardiovascular screening completed. This is not a diagnosis.", "success")
+        except ValueError as error:
+            flash(str(error), "error")
+        except RuntimeError:
+            flash("The selected cardiovascular screening model is unavailable.", "error")
+        except Exception:
+            flash("Cardiovascular screening could not be completed.", "error")
+
     return render_template("heart_disease.html", result=result)
 
 # Removed custom route - now using static folder with url_for("static", ...)
@@ -373,15 +378,80 @@ def brain_image(filename: str):
         max_age=0,
     )
 
+def _active_session_user_id() -> int | None:
+    """Resolve only an active account ID from the trusted Flask session."""
+    raw_user_id = session.get("user_id")
+    if isinstance(raw_user_id, bool):
+        return None
+    try:
+        user_id = int(raw_user_id)
+    except (TypeError, ValueError):
+        return None
+    row = db_manager.fetch_one("SELECT id FROM users WHERE id = ? AND is_active = 1", (user_id,))
+    return int(row["id"]) if row is not None else None
+
+
+def _assistant_api_error(code: str, message: str, status: int):
+    return jsonify({"error": {"code": code, "message": message}}), status
+
+
+@main_bp.get("/api/assistant/csrf-token")
+def assistant_csrf_token():
+    """Issue a same-origin CSRF token for API clients using Flask sessions."""
+    return jsonify({"csrf_token": generate_csrf()})
+
+
+@main_bp.post("/api/assistant/chat")
+def assistant_chat_api():
+    """Authenticated structured medical-assistant endpoint for future clients."""
+    user_id = _active_session_user_id()
+    if user_id is None:
+        return _assistant_api_error("unauthorized", "Authentication required.", 401)
+    if not request.is_json:
+        return _assistant_api_error("unsupported_media_type", "Send a JSON request body.", 415)
+    body = request.get_json(silent=True)
+    try:
+        assistant_request = AssistantRequest.model_validate(body)
+    except ValidationError as error:
+        field = error.errors(include_input=False)[0]["loc"][:1]
+        messages = {
+            ("message",): "Enter a question between 1 and 4,000 characters.",
+            ("assessment_id",): "The selected assessment reference is invalid.",
+            ("conversation_history",): "The recent conversation could not be read.",
+        }
+        return _assistant_api_error(
+            "invalid_request", messages.get(field, "The assistant request is invalid."), 400
+        )
+
+    response = medical_agent.respond(
+        user_id,
+        assistant_request.message,
+        use_patient_context=(
+            assistant_request.use_patient_context
+            if "use_patient_context" in assistant_request.model_fields_set else True
+        ),
+        assessment_id=assistant_request.assessment_id,
+        conversation_history=assistant_request.conversation_history,
+    )
+    payload = response.model_dump(mode="json")
+    if response.status == "service_unavailable":
+        if any("rate-limit" in item.lower() for item in response.limitations):
+            return jsonify(payload), 429
+        return jsonify(payload), 503
+    return jsonify(payload), 200
+
+
 @main_bp.route("/chatbot", methods = ["GET", "POST"])
 def chatbot():  # AI Doctor Chatbot page
-    
-    if "user_id" not in session:
+
+    user_id = _active_session_user_id()
+    if user_id is None:
         flash("Please log in to access the AI doctor chatbot.", "error")
         return redirect(url_for("main.login"))
 
     user_message = None
     assistant_reply = None
+    assistant_response = None
     # Get mode from query parameter (GET) or form (POST), default to "chat"
     mode = request.args.get("mode") or request.form.get("mode", "chat")
     if mode not in ["chat", "symptoms"]:
@@ -399,37 +469,18 @@ def chatbot():  # AI Doctor Chatbot page
             flash("Please type a message before sending.", "error")
             return redirect(url_for("main.chatbot", mode=mode))
 
-        user_id = session.get("user_id")
-
-        try:
-            if mode == "symptoms":
-                # Use symptom analysis mode
-                assistant_reply = chatbot_service.analyze_symptoms(user_message, user_id)
-            else:
-                # Use regular chat mode
-                assistant_reply = chatbot_service.send_message(user_id, user_message)
-        except RuntimeError as e:
-            # Handle specific errors like missing API key
-            error_msg = str(e)
-            if "GROQ_API_KEY" in error_msg:
-                flash("Chatbot configuration error: GROQ_API_KEY environment variable is not set. Please set the GROQ_API_KEY environment variable before using the chatbot. You can get an API key from https://console.groq.com/", "error")
-            else:
-                flash(f"Chatbot error: {error_msg}", "error")
-            print(f"[ERROR] ChatbotService failed: {e}")
-            assistant_reply = None
-        except Exception as e:
-            # Handle other unexpected errors
-            error_msg = str(e)
-            flash("There was a problem contacting the AI doctor chatbot. Please try again later.", "error")
-            print(f"[ERROR] ChatbotService failed: {type(e).__name__}: {e}")
-            import traceback
-            print(f"[ERROR] Traceback: {traceback.format_exc()}")
-            assistant_reply = None
+        assistant_response = medical_agent.respond(
+            user_id,
+            user_message,
+            use_patient_context=request.form.get("use_patient_context") == "on",
+        )
+        assistant_reply = assistant_response.summary
 
     return render_template(
         "chatbot.html",
         user_message = user_message,
         assistant_reply = assistant_reply,
+        assistant_response = assistant_response,
         mode = mode,
     )
 
