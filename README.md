@@ -1,45 +1,72 @@
-<div align="center">
+<a id="top"></a>
 
-<img src="docs/images/banner.webp" alt="MDDS 2.0: health screening with five trained models, explained in plain language" width="100%" />
+<p align="center">
+  <img src="docs/images/banner.webp" alt="MDDS 2.0: health screening with five trained models, explained in plain language" width="100%" />
+</p>
 
-**A web app that screens for heart disease, diabetes, kidney disease and brain tumours with five trained models, then explains each result in plain language.**
+<p align="center">
+  <a href="https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/MahmoudNagiubX/MDDS-2.0/ci.yml?branch=main&style=flat-square&label=tests&logo=githubactions&logoColor=white" alt="Test status" /></a>
+  <img src="https://img.shields.io/badge/status-research%20prototype-0D6E6E?style=flat-square" alt="status: research prototype" />
+  <a href="https://github.com/MahmoudNagiubX/MDDS-2.0/releases/tag/models-v2.0.0"><img src="https://img.shields.io/badge/models-v2.0.0-0D6E6E?style=flat-square" alt="models: v2.0.0" /></a>
+</p>
 
-[![CI](https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml)
+<p align="center">
+  <a href="#overview"><b>Overview</b></a> &nbsp;•&nbsp; <a href="#features"><b>Features</b></a> &nbsp;•&nbsp; <a href="#screenshots"><b>Screenshots</b></a> &nbsp;•&nbsp; <a href="#model-results"><b>Results</b></a> &nbsp;•&nbsp; <a href="#getting-started"><b>Getting started</b></a> &nbsp;•&nbsp; <a href="#limitations"><b>Limitations</b></a>
+</p>
 
-<img src="https://img.shields.io/badge/React-0D6E6E?style=for-the-badge&logo=react&logoColor=white" alt="React" />
-<img src="https://img.shields.io/badge/Flask-0D6E6E?style=for-the-badge&logo=flask&logoColor=white" alt="Flask" />
-<img src="https://img.shields.io/badge/CatBoost-0D6E6E?style=for-the-badge" alt="CatBoost" />
-<img src="https://img.shields.io/badge/PyTorch-0D6E6E?style=for-the-badge&logo=pytorch&logoColor=white" alt="PyTorch" />
-<img src="https://img.shields.io/badge/SQLite-0D6E6E?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" />
+<p align="center">
+  <img src="docs/images/landing.webp" alt="MDDS 2.0 landing page with the headline Medical insight, with context" width="100%" />
+</p>
 
-[Screenshots](#screenshots) · [Results](#model-results) · [Architecture](#architecture) · [Run it](#run-it-locally) · [Limitations](#limitations)
+## Overview
 
-</div>
+MDDS 2.0, the Multi-Disease Detection System, is a web app that screens for heart disease, diabetes, kidney disease and brain tumours. Five trained models do the screening, and the app explains each result in plain language.
 
-> **Research prototype.** MDDS is academic software. Its results are educational, not a diagnosis, and it has not been clinically validated.
+> [!IMPORTANT]
+> This is a research prototype. Its results are educational, not a diagnosis, and it has not been clinically validated.
 
-## What it does
+## Features
 
-- **Three health questionnaires.** Heart, diabetes and kidney forms check their inputs, run a CatBoost model and list the recorded details behind the result.
-- **Brain MRI analysis.** One model classifies a 2D slice, a second outlines the suspicious region, and Grad-CAM shows where the classifier looked.
-- **PDF reports and history.** Every result is saved to the user's account and can be downloaded or deleted.
-- **Medical assistant.** An optional chat, run through Groq, answers general questions using MedlinePlus and DailyMed. It sees a user's health profile only if they opt in for that message.
+| Feature | What it does |
+| :--- | :--- |
+| **Health questionnaires** | Heart, diabetes and kidney forms check their inputs, run a CatBoost model and list the details behind the result |
+| **Brain MRI analysis** | One model classifies a 2D slice, a second outlines the suspicious region, and Grad-CAM shows where the classifier looked |
+| **Reports and history** | Every result is saved to your account and can be downloaded as a PDF or deleted |
+| **Medical assistant** | An optional chat that answers general questions using MedlinePlus and DailyMed |
+| **Privacy** | The assistant sees your health profile only if you opt in for that message |
 
 ## Screenshots
 
-Captured from the running app with made-up patient details.
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/dashboard.webp" alt="Overview page with saved assessments and vital signs" width="100%" /><br />
+      <sub><b>Overview</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/heart-result.webp" alt="Heart screening result with an explanation, next step and recorded details" width="100%" /><br />
+      <sub><b>Heart result</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/mri-viewer.webp" alt="MRI viewer with the segmented region highlighted in red" width="100%" /><br />
+      <sub><b>MRI viewer</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/assistant.webp" alt="Medical assistant start screen with suggested questions" width="100%" /><br />
+      <sub><b>Medical assistant</b></sub>
+    </td>
+  </tr>
+</table>
 
-<p align="center"><img src="docs/images/landing.webp" alt="MDDS 2.0 landing page with the headline Medical insight, with context" width="920" /></p>
+<p align="center">
+  <img src="docs/images/mobile-dashboard.webp" alt="Overview page on a phone" width="260" /><br />
+  <sub><b>On a phone</b></sub>
+</p>
 
-| Overview | Heart result |
-|---|---|
-| ![Overview page with saved assessments and vital signs](docs/images/dashboard.webp) | ![Heart screening result with an explanation, next step and recorded details](docs/images/heart-result.webp) |
-| **MRI viewer** | **Medical assistant** |
-| ![MRI viewer with the segmented region highlighted in red](docs/images/mri-viewer.webp) | ![Medical assistant start screen with suggested questions](docs/images/assistant.webp) |
-
-<p align="center"><img src="docs/images/mobile-dashboard.webp" alt="Overview page on a phone" width="260" /></p>
-
-The MRI slice comes from the [BRISC 2025](https://doi.org/10.1038/s41597-026-06753-y) research dataset, whose Kaggle page lists it under CC BY 4.0.
+> [!NOTE]
+> Captured from the running app with made-up patient details. The MRI slice comes from the [BRISC 2025](https://doi.org/10.1038/s41597-026-06753-y) research dataset, whose Kaggle page lists it under CC BY 4.0.
 
 ## Model results
 
@@ -55,7 +82,7 @@ Measured once on held-out test data. Full details are in the [training summary](
 
 The diabetes model was later reduced from 21 to 13 inputs. The table shows the original version; the [optimisation report](docs/DIABETES_KIDNEY_FEATURE_OPTIMIZATION_REPORT.md) covers the one now in use.
 
-## Architecture
+## How it works
 
 ```mermaid
 %%{init: {'theme':'base','themeVariables':{'primaryColor':'#e3f3f2','primaryTextColor':'#1b1f24','primaryBorderColor':'#0d6e6e','lineColor':'#0d6e6e','edgeLabelBackground':'#ffffff'}}}%%
@@ -70,18 +97,33 @@ flowchart LR
     G -.-> S[MedlinePlus and DailyMed]
 ```
 
-| Layer | Technology |
-|---|---|
-| Frontend | React 19, Vite, Recharts, Motion |
-| Backend | Python 3.12, Flask, SQLite, ReportLab |
-| Models | CatBoost, PyTorch, segmentation-models-pytorch |
-| Tests | pytest, Vitest, Playwright |
+The size and SHA-256 of each model file are checked against [the manifest](configs/model_selection_manifest.json) before it loads.
 
-Each model file's size and SHA-256 are checked against [the manifest](configs/model_selection_manifest.json) before it loads.
+## Built with
 
-## Run it locally
+<p align="center">
+  <img src="https://img.shields.io/badge/React-0D6E6E?style=for-the-badge&logo=react&logoColor=white" alt="React" />
+  <img src="https://img.shields.io/badge/Vite-0D6E6E?style=for-the-badge&logo=vite&logoColor=white" alt="Vite" />
+  <img src="https://img.shields.io/badge/Python-0D6E6E?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
+  <img src="https://img.shields.io/badge/Flask-0D6E6E?style=for-the-badge&logo=flask&logoColor=white" alt="Flask" />
+  <img src="https://img.shields.io/badge/SQLite-0D6E6E?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" />
+  <img src="https://img.shields.io/badge/CatBoost-0D6E6E?style=for-the-badge" alt="CatBoost" />
+  <img src="https://img.shields.io/badge/PyTorch-0D6E6E?style=for-the-badge&logo=pytorch&logoColor=white" alt="PyTorch" />
+  <img src="https://img.shields.io/badge/Playwright-0D6E6E?style=for-the-badge" alt="Playwright" />
+</p>
 
-You need Python 3.12 and Node.js 24. These steps run everything except MRI analysis.
+## Getting started
+
+These steps run everything except MRI analysis.
+
+### Requirements
+
+| Tool | Version |
+| :--- | :--- |
+| Python | 3.12 |
+| Node.js | 24 |
+
+### Installation
 
 ```bash
 git clone https://github.com/MahmoudNagiubX/MDDS-2.0.git
@@ -96,9 +138,18 @@ python run.py
 
 Open <http://127.0.0.1:5000/>.
 
-**Settings.** Copy `.env.example` to `.env` to set a permanent `SECRET_KEY` or a `GROQ_API_KEY` for the assistant. Keep `.env` out of Git.
+### Settings
 
-**MRI analysis.** Install `requirements-training.txt` and place the two PyTorch files as described in [models/README.md](models/README.md). They aren't published. Without them, the MRI page reports that the model is unavailable and the rest of the app works.
+Copy `.env.example` to `.env` to change these. Keep `.env` out of Git.
+
+| Setting | What it does |
+| :--- | :--- |
+| `SECRET_KEY` | Keeps people signed in after a restart |
+| `GROQ_API_KEY` | Turns on the medical assistant |
+
+### Add MRI analysis
+
+Install `requirements-training.txt` and place the two PyTorch files as described in [models/README.md](models/README.md). They aren't published. Without them, the MRI page reports that the model is unavailable and the rest of the app works.
 
 ### Run the tests
 
@@ -110,7 +161,7 @@ cd frontend && npm test
 
 CI installs the imaging libraries too, so it runs every backend test.
 
-## Public demo
+### Host a demo
 
 The [Dockerfile](Dockerfile) and [render.yaml](render.yaml) describe a small demo with the three questionnaires. It tells visitors to use made-up details, limits sign-in attempts, and erases accounts and results at every restart.
 
@@ -126,6 +177,11 @@ The [Dockerfile](Dockerfile) and [render.yaml](render.yaml) describe a small dem
 
 Dataset sources and licences are listed in [docs/DATASETS.md](docs/DATASETS.md). The heart dataset's page doesn't state a licence.
 
-## Author
+---
 
-[Mahmoud Nagiub](https://github.com/MahmoudNagiubX), Software Engineering student at the Egyptian Chinese University. MDDS 2.0 replaces an earlier version of the same project.
+<p align="center">
+  MDDS 2.0 replaces an earlier version of the same project.<br />
+  Built by <a href="https://github.com/MahmoudNagiubX"><b>Mahmoud Nagiub</b></a>, Software Engineering student at the Egyptian Chinese University
+  <br />
+  <a href="https://github.com/MahmoudNagiubX">GitHub</a> &nbsp;•&nbsp; <a href="https://www.linkedin.com/in/mahmoudnagiubb/">LinkedIn</a> &nbsp;•&nbsp; <a href="#top">Back to top</a>
+</p>
