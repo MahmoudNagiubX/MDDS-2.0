@@ -3069,3 +3069,10 @@ img, svg { max-width: 100%; }
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .ecg-wave-track, .hero-heart-beat, .hero-pulse-ring, .banner-pulse-ring { animation: none !important; }
 }
+
+/* Public demo builds only */
+.demo-notice { position: fixed; z-index: 60; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(880px, calc(100% - 24px)); display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--warning) 40%, var(--line)); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--shadow); font-size: 14px; line-height: 1.5; }
+.demo-notice > svg { flex: 0 0 auto; color: var(--warning); }
+.demo-notice p { flex: 1; margin: 0; }
+.demo-notice button { flex: 0 0 auto; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+@media (max-width: 600px) { .demo-notice { flex-wrap: wrap; } .demo-notice p { flex-basis: calc(100% - 30px); } .demo-notice button { margin-left: 30px; } }

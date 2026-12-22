@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from './context/AuthContext'
 import { ThemeProvider } from './context/ThemeContext'
 import { AppShell } from './components/AppShell'
 import { LoadingState } from './components/common'
+import { DemoNotice } from './components/DemoNotice'
 import { LandingPage, OnboardingPage, SignInPage, SignUpPage } from './pages/PublicPages'
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'))
@@ -46,5 +47,5 @@ function RouteTree() {
 
 export default function App() {
   const basename = import.meta.env.BASE_URL.replace(/\/$/, '') || '/'
-  return <ThemeProvider><AuthProvider><BrowserRouter basename={basename}><RouteTree /></BrowserRouter></AuthProvider></ThemeProvider>
+  return <ThemeProvider><AuthProvider><BrowserRouter basename={basename}><RouteTree /><DemoNotice /></BrowserRouter></AuthProvider></ThemeProvider>
 }
