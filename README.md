@@ -2,8 +2,6 @@
 
 <img src="docs/images/banner.webp" alt="MDDS 2.0: health screening with five trained models, explained in plain language" width="100%" />
 
-# MDDS 2.0: Multi-Disease Detection System
-
 **A web app that screens for heart disease, diabetes, kidney disease and brain tumours with five trained models, then explains each result in plain language.**
 
 [![CI](https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml)
