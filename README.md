@@ -1,14 +1,20 @@
 <div align="center">
 
+<img src="docs/images/banner.webp" alt="MDDS 2.0: health screening with five trained models, explained in plain language" width="100%" />
+
 # MDDS 2.0: Multi-Disease Detection System
 
 **A web app that screens for heart disease, diabetes, kidney disease and brain tumours with five trained models, then explains each result in plain language.**
 
 [![CI](https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MahmoudNagiubX/MDDS-2.0/actions/workflows/ci.yml)
 
-[Screenshots](#screenshots) · [Results](#model-results) · [Architecture](#architecture) · [Run it](#run-it-locally) · [Limitations](#limitations)
+<img src="https://img.shields.io/badge/React-0D6E6E?style=for-the-badge&logo=react&logoColor=white" alt="React" />
+<img src="https://img.shields.io/badge/Flask-0D6E6E?style=for-the-badge&logo=flask&logoColor=white" alt="Flask" />
+<img src="https://img.shields.io/badge/CatBoost-0D6E6E?style=for-the-badge" alt="CatBoost" />
+<img src="https://img.shields.io/badge/PyTorch-0D6E6E?style=for-the-badge&logo=pytorch&logoColor=white" alt="PyTorch" />
+<img src="https://img.shields.io/badge/SQLite-0D6E6E?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite" />
 
-<img src="docs/images/landing.webp" alt="MDDS 2.0 landing page with the headline Medical insight, with context" width="920" />
+[Screenshots](#screenshots) · [Results](#model-results) · [Architecture](#architecture) · [Run it](#run-it-locally) · [Limitations](#limitations)
 
 </div>
 
@@ -24,6 +30,8 @@
 ## Screenshots
 
 Captured from the running app with made-up patient details.
+
+<p align="center"><img src="docs/images/landing.webp" alt="MDDS 2.0 landing page with the headline Medical insight, with context" width="920" /></p>
 
 | Overview | Heart result |
 |---|---|
@@ -52,6 +60,7 @@ The diabetes model was later reduced from 21 to 13 inputs. The table shows the o
 ## Architecture
 
 ```mermaid
+%%{init: {'theme':'base','themeVariables':{'primaryColor':'#e3f3f2','primaryTextColor':'#1b1f24','primaryBorderColor':'#0d6e6e','lineColor':'#0d6e6e','edgeLabelBackground':'#ffffff'}}}%%
 flowchart LR
     U[Browser] --> R[React app]
     R -->|session + CSRF token| F[Flask API]
