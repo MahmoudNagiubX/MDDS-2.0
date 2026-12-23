@@ -22,6 +22,13 @@
 
 MDDS 2.0, the Multi-Disease Detection System, is a web app that screens for heart disease, diabetes, kidney disease and brain tumours. Five trained models do the screening, and the app explains each result in plain language.
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/animated/screening-dark.svg" />
+    <img src="docs/animated/screening-light.svg" alt="Heart, diabetes, kidney and brain MRI inputs flow into five models, which return a result with its reasons." width="100%" />
+  </picture>
+</p>
+
 > [!IMPORTANT]
 > This is a research prototype. Its results are educational, not a diagnosis, and it has not been clinically validated.
 
@@ -138,7 +145,9 @@ python run.py
 
 Open <http://127.0.0.1:5000/>.
 
-### Settings
+<details>
+<summary><b>Settings</b></summary>
+<br />
 
 Copy `.env.example` to `.env` to change these. Keep `.env` out of Git.
 
@@ -147,11 +156,19 @@ Copy `.env.example` to `.env` to change these. Keep `.env` out of Git.
 | `SECRET_KEY` | Keeps people signed in after a restart |
 | `GROQ_API_KEY` | Turns on the medical assistant |
 
-### Add MRI analysis
+</details>
+
+<details>
+<summary><b>Add MRI analysis</b></summary>
+<br />
 
 Install `requirements-training.txt` and place the two PyTorch files as described in [models/README.md](models/README.md). They aren't published. Without them, the MRI page reports that the model is unavailable and the rest of the app works.
 
-### Run the tests
+</details>
+
+<details>
+<summary><b>Run the tests</b></summary>
+<br />
 
 ```bash
 pip install pytest
@@ -161,11 +178,17 @@ cd frontend && npm test
 
 CI installs the imaging libraries too, so it runs every backend test.
 
-### Host a demo
+</details>
+
+<details>
+<summary><b>Host a demo</b></summary>
+<br />
 
 The [Dockerfile](Dockerfile) and [render.yaml](render.yaml) describe a small demo with the three questionnaires. It tells visitors to use made-up details, limits sign-in attempts, and erases accounts and results at every restart.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/MahmoudNagiubX/MDDS-2.0)
+
+</details>
 
 ## Limitations
 
